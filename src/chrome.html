@@ -9,6 +9,10 @@
     --good: #7fae7a; --warn: #d3a04a;
     --ease: cubic-bezier(.22,1,.36,1);
     --glow: 0 0 12px rgba(201,107,74,.4);
+    /* soft two-layer oxide bloom — used sparingly on active / primary things */
+    --bloom: 0 0 18px rgba(201,107,74,.40), 0 0 46px rgba(201,107,74,.16);
+    --bloom-soft: 0 0 14px rgba(201,107,74,.24);
+    --sheen: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0) 58%);
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {
@@ -17,6 +21,7 @@
     font-family: "Segoe UI", system-ui, sans-serif;
     font-size: 13px; color: var(--bone);
     user-select: none;
+    -webkit-font-smoothing: antialiased;
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 
@@ -62,7 +67,8 @@
   .edge {
     position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 30;
     background: linear-gradient(90deg, #6e3220, var(--oxide) 25%, var(--oxide-hi) 50%, var(--oxide) 75%, #6e3220);
-    box-shadow: 0 0 6px rgba(201,107,74,.25);
+    /* a touch of bloom under the molten edge */
+    box-shadow: 0 0 8px rgba(201,107,74,.40), 0 0 22px rgba(201,107,74,.22), 0 3px 26px rgba(201,107,74,.10);
     overflow: hidden;
   }
   .edge::after {
@@ -81,7 +87,7 @@
   .corner {
     grid-area: 1 / 1 / 3 / 2;
     display: flex; align-items: flex-start; justify-content: center; padding-top: 8px;
-    background: var(--steel);
+    background: linear-gradient(180deg, #1a1e24, var(--steel) 78%);
     -webkit-app-region: drag;
   }
   .cell {
@@ -95,17 +101,17 @@
   }
   .cell:hover {
     border-color: var(--oxide);
-    box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow);
+    box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
     transform: scale(1.04);
   }
   /* Fe cell stays lit while its Settings sheet is open (click again = close) */
   .cell.active {
     border-color: var(--oxide);
-    box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow);
+    box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.97); }
-  .cell .sym { font-weight: 600; font-size: 20px; letter-spacing: .5px; }
-  .cell .sym span { color: var(--oxide); }
+  .cell .sym { font-weight: 600; font-size: 20px; letter-spacing: .5px; text-shadow: 0 0 16px rgba(232,151,122,.22); }
+  .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
   .cell .num { font-size: 10px; color: var(--muted); font-family: Consolas, monospace; line-height: 1; }
 
   /* ---------- toolbar ---------- */
@@ -113,7 +119,7 @@
     grid-area: 1 / 2;
     display: flex; align-items: center; gap: 10px; height: 100%;
     padding: 0 0 0 10px;
-    background: var(--steel);
+    background: linear-gradient(180deg, #1a1e24, var(--steel) 82%);
     min-width: 0; /* let the 1fr grid column actually constrain the toolbar */
     -webkit-app-region: drag;
   }
@@ -137,15 +143,15 @@
   .pill {
     width: 100%; height: 36px; margin-left: 6px;
     display: flex; align-items: center;
-    background: var(--steel-lo);
+    background: linear-gradient(180deg, #0c0f12, var(--steel-lo) 70%);
     border: 1px solid var(--line); border-radius: 18px;
     padding: 0 17px;
-    box-shadow: inset 0 1px 3px rgba(0,0,0,.35);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.4), inset 0 -1px 0 rgba(255,255,255,.025);
     transition: border-color .2s var(--ease), box-shadow .2s var(--ease);
   }
   .pill:focus-within {
     border-color: var(--oxide);
-    box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 0 0 3px rgba(201,107,74,.16), var(--glow);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 0 0 3px rgba(201,107,74,.16), var(--glow), 0 0 28px rgba(201,107,74,.20);
   }
   .pill svg { width: 14px; height: 14px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; }
   input {
@@ -162,15 +168,17 @@
   .yt svg { width: 15px; height: 15px; }
   .yt:hover { border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow); }
 
-  .gauge.active { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim); }
+  .gauge.active { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
+  .gauge.active svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
 
   .ram {
     font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; color: var(--muted);
     border: 1px solid var(--line); border-radius: 13px; padding: 5px 12px;
     display: flex; align-items: center; gap: 6px; height: 28px;
-    background: var(--steel-lo);
+    background: linear-gradient(180deg, #0d1013, var(--steel-lo) 80%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
   }
-  .ram .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); transition: background .3s ease; }
+  .ram .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8), 0 0 14px rgba(201,107,74,.45); transition: background .3s ease; }
   .ram b { font-weight: 600; color: var(--bone); }
   .ram.calm .dot { background: var(--good); box-shadow: 0 0 6px rgba(127,174,122,.8); }
 
@@ -190,7 +198,7 @@
   .pill .star:not(:disabled):hover { color: var(--bone); background: var(--steel-hi); box-shadow: none; }
   .pill .star:not(:disabled):active { transform: scale(.9); }
   .pill .star.on { color: var(--oxide); }
-  .pill .star.on svg { fill: var(--oxide); stroke: var(--oxide-hi); }
+  .pill .star.on svg { fill: var(--oxide); stroke: var(--oxide-hi); filter: drop-shadow(0 0 6px rgba(201,107,74,.55)); }
   .pill .star.on:hover svg { transform: scale(1.12) rotate(-8deg); }
   .pill .star:disabled { opacity: .25; cursor: default; }
 
@@ -201,9 +209,10 @@
     color: var(--oxide-hi); background: rgba(201,107,74,.13);
     border: 1px solid var(--oxide-dim);
     display: inline-flex; align-items: center; justify-content: center;
+    box-shadow: 0 0 12px rgba(201,107,74,.16);
     animation: chipIn .22s var(--ease) backwards;
   }
-  .zoomchip:hover { background: rgba(201,107,74,.24); color: var(--bone); box-shadow: var(--glow); }
+  .zoomchip:hover { background: rgba(201,107,74,.24); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); }
   .zoomchip[hidden] { display: none; }
   @keyframes chipIn { from { opacity: 0; transform: translateY(3px) scale(.9); } to { opacity: 1; transform: none; } }
   .dlbtn { width: 34px; height: 34px; border-radius: 9px; gap: 6px; padding: 0 8px; }
@@ -213,9 +222,11 @@
   .dlbtn.busy { color: var(--oxide-hi); }
   .dlbtn.busy svg { animation: dlBounce .9s ease-in-out infinite; }
   .dlbtn.done { color: var(--good); }
+  .dlbtn.done svg { filter: drop-shadow(0 0 5px rgba(127,174,122,.55)); }
   .dlbtn.fail { color: #e07868; }
   /* downloads chip stays lit while the Downloads sheet is open */
-  .dlbtn.on { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim); }
+  .dlbtn.on { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
+  .dlbtn.on svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
   @keyframes dlBounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(2.5px); } }
 
   /* ---------- find in page (floats over the right end of the tab strip) ---------- */
@@ -225,7 +236,7 @@
     display: flex; align-items: center; gap: 3px;
     background: rgba(27,31,37,.97);
     border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05);
+    box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05), 0 0 22px rgba(201,107,74,.10);
     opacity: 0; visibility: hidden; pointer-events: none;
     transform: translateY(-4px) scale(.97); transform-origin: right top;
     transition: opacity .18s var(--ease), transform .2s var(--ease), visibility 0s linear .2s;
@@ -269,7 +280,7 @@
     grid-area: 2 / 2;
     display: flex; align-items: center; gap: 6px;
     padding: 0 10px;
-    background: var(--steel);
+    background: linear-gradient(180deg, #181c21, var(--steel));
     border-bottom: 1px solid var(--line);
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */
@@ -302,14 +313,14 @@
   .tab:hover .t-title { color: var(--bone); }
   .tab.active {
     background: linear-gradient(180deg, var(--steel-hi), var(--steel));
-    box-shadow: inset 0 0 0 1px var(--line);
+    box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.05), 0 0 16px rgba(201,107,74,.08);
   }
   .tab.active .t-title { color: var(--bone); }
   .tab.active::before {
     content: ''; position: absolute; left: 8px; right: 8px; top: 0; height: 2px;
     border-radius: 1px;
     background: linear-gradient(90deg, var(--oxide), var(--oxide-hi));
-    box-shadow: 0 0 8px rgba(201,107,74,.7);
+    box-shadow: 0 0 8px rgba(201,107,74,.75), 0 0 18px rgba(201,107,74,.42);
   }
   .tab .t-x {
     flex: none; width: 17px; height: 17px; border-radius: 5px;
@@ -324,7 +335,7 @@
   .newtab { flex: none; width: 28px; height: 28px; border-radius: 9px; position: relative; z-index: 1; }
   .newtab svg { width: 14px; height: 14px; transition: transform .28s var(--ease); }
   .newtab:hover svg { transform: rotate(90deg); }
-  .newtab:hover { color: var(--oxide); box-shadow: inset 0 0 0 1px var(--oxide-dim); }
+  .newtab:hover { color: var(--oxide); box-shadow: inset 0 0 0 1px var(--oxide-dim), 0 0 12px rgba(201,107,74,.22); }
   /* keep the + reachable at the right edge while tabs scroll under it */
   .newtab { position: sticky; right: 0; background: var(--steel); }
   .newtab:hover { background: var(--steel-hi); }
@@ -345,7 +356,7 @@
   }
   .rail button .glyph { transition: box-shadow .2s var(--ease), transform .18s var(--ease); }
   .rail button:hover .glyph {
-    box-shadow: 0 0 0 1px rgba(255,255,255,.22), 0 4px 12px rgba(0,0,0,.55);
+    box-shadow: 0 0 0 1px rgba(255,255,255,.25), 0 4px 14px rgba(0,0,0,.55), 0 0 18px rgba(201,107,74,.24);
     transform: scale(1.07);
   }
   .rail button:active .glyph { transform: scale(.95); }
@@ -364,10 +375,11 @@
   /* ---------- Fe Control panel ---------- */
   .panel {
     position: absolute; top: 90px; right: 0; bottom: 0; width: 300px;
-    background: rgba(20,23,27,.62);
+    background: linear-gradient(180deg, rgba(30,24,21,.55), rgba(20,23,27,.62) 140px);
     backdrop-filter: blur(4px);
     border-left: 1px solid var(--line);
-    box-shadow: -12px 0 30px rgba(0,0,0,.45);
+    border-top: 1px solid rgba(201,107,74,.22);
+    box-shadow: -12px 0 34px rgba(0,0,0,.5), -2px 0 22px rgba(201,107,74,.07);
     padding: 18px 18px 14px;
     display: flex; flex-direction: column; gap: 16px;
     transform: translateX(100%);
@@ -397,7 +409,7 @@
     background: linear-gradient(90deg, var(--bone), var(--oxide-hi));
     -webkit-background-clip: text; background-clip: text; color: transparent;
   }
-  .panel h2 .live { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.9); }
+  .panel h2 .live { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.9), 0 0 20px rgba(201,107,74,.45); }
   .panel.open h2 .live { animation: pulse 2s ease-in-out infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
   .panel .sub { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); margin-top: -12px; }
@@ -408,7 +420,7 @@
   .meter .val { font-family: Consolas, "Cascadia Mono", monospace; font-size: 21px; font-weight: 600; }
   .meter .val small { font-size: 11px; color: var(--muted); font-weight: 400; }
   .track { height: 7px; border-radius: 4px; background: var(--steel-hi); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.4); }
-  .track .fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, var(--oxide-dim), var(--oxide), var(--oxide-hi)); box-shadow: 0 0 8px rgba(201,107,74,.5); transition: width .4s ease; }
+  .track .fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, var(--oxide-dim), var(--oxide), var(--oxide-hi)); box-shadow: 0 0 8px rgba(201,107,74,.55), 0 0 20px rgba(201,107,74,.22); transition: width .4s ease; }
   canvas { width: 100%; height: 30px; display: block; border-radius: 5px; background: var(--steel-lo); }
 
   .procs { font-family: Consolas, monospace; font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; }
@@ -420,7 +432,7 @@
     transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease);
   }
   .trim { transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .12s ease; }
-  .trim:hover { background: rgba(201,107,74,.12); border-color: var(--oxide); color: var(--oxide-hi); box-shadow: var(--glow); }
+  .trim:hover { background: rgba(201,107,74,.12); border-color: var(--oxide); color: var(--oxide-hi); box-shadow: var(--glow), var(--bloom-soft); }
   .trim:active { transform: scale(.985); }
   .trim:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   .trim:disabled { opacity: .55; cursor: default; box-shadow: none; }
@@ -433,7 +445,7 @@
   .limiter .head .name { font-size: 12px; font-weight: 600; }
   .switch { position: relative; width: 36px; height: 19px; border-radius: 10px; background: var(--steel-hi); border: 1px solid var(--line); cursor: pointer; transition: background .2s ease, border-color .2s ease, box-shadow .2s ease; flex: none; }
   .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--muted); transition: transform .2s var(--ease), background .2s var(--ease); }
-  .switch.on { background: rgba(201,107,74,.25); border-color: var(--oxide-dim); box-shadow: inset 0 0 6px rgba(201,107,74,.3); }
+  .switch.on { background: rgba(201,107,74,.25); border-color: var(--oxide-dim); box-shadow: inset 0 0 6px rgba(201,107,74,.3), 0 0 10px rgba(201,107,74,.22); }
   .switch.on::after { transform: translateX(17px); background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.9); }
   .switch:hover { border-color: #3a424d; }
   .switch.on:hover { border-color: var(--oxide); }

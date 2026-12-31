@@ -10,6 +10,7 @@
     --good: #7fae7a; --warn: #d3a04a;
     --ease: cubic-bezier(.22,1,.36,1);
     --glow: 0 0 12px rgba(201,107,74,.4);
+    --bloom: 0 0 18px rgba(201,107,74,.40), 0 0 46px rgba(201,107,74,.16);
     --stroke: rgba(255,255,255,.08);
     --card: rgba(20,23,27,.62);
   }
@@ -29,6 +30,12 @@
     -webkit-font-smoothing: antialiased;
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  /* thin Ferrum scrollbars + oxide selection */
+  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #2a3038; border-radius: 6px; border: 2px solid #101216; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--oxide); }
+  ::selection { background: rgba(201,107,74,.45); }
   /* smooth entrance: top bar drops in, sections rise one after another */
   @keyframes topIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
   @keyframes secIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
@@ -41,7 +48,7 @@
     cursor: pointer; transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), transform .12s var(--ease);
   }
   .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-  .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3); }
+  .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3), 0 0 22px rgba(179,57,42,.16); }
   .sheetx:active { transform: scale(.92); }
   section.sec { animation: secIn .46s var(--ease) backwards; }
   section.sec:nth-of-type(1) { animation-delay: .05s; }
@@ -64,8 +71,8 @@
     backdrop-filter: blur(8px);
   }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
-  .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; }
-  .brand .fe span { color: var(--oxide); }
+  .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
+  .brand .fe span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.5); }
   .brand .sep { color: var(--line); font-size: 16px; }
   .brand .crumb { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
   .search {
@@ -81,7 +88,7 @@
   .search:focus-within {
     border-color: var(--oxide);
     background: rgba(20,23,27,.78);
-    box-shadow: 0 0 0 3px rgba(201,107,74,.16), var(--glow);
+    box-shadow: 0 0 0 3px rgba(201,107,74,.16), var(--glow), 0 0 26px rgba(201,107,74,.18);
   }
   .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease); }
   .search:focus-within svg { stroke: var(--oxide); }
@@ -117,12 +124,12 @@
   .side .item.active {
     color: var(--bone);
     background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
-    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18);
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08);
   }
   .side .item.active::before {
     content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
     border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
-    box-shadow: 0 0 8px rgba(201,107,74,.7);
+    box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
   }
   .side .item.active svg { stroke: var(--oxide-hi); }
 
@@ -133,15 +140,15 @@
   .sec h2 { font-size: 18px; font-weight: 600; letter-spacing: .2px; }
   .sec .kicker { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--oxide); letter-spacing: .6px; }
   .card {
-    background: var(--card);
+    background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0) 46%), var(--card);
     border: 1px solid var(--stroke);
     border-radius: 14px;
     backdrop-filter: blur(6px);
-    box-shadow: 0 12px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.04);
+    box-shadow: 0 12px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.045);
     overflow: hidden;
     transition: border-color .25s var(--ease), box-shadow .25s var(--ease);
   }
-  .card:hover { border-color: rgba(255,255,255,.13); }
+  .card:hover { border-color: rgba(255,255,255,.14); box-shadow: 0 12px 34px rgba(0,0,0,.3), 0 0 26px rgba(201,107,74,.07), inset 0 1px 0 rgba(255,255,255,.05); }
   .row {
     display: flex; align-items: center; gap: 18px;
     padding: 16px 18px;
@@ -172,7 +179,7 @@
   .switch.on {
     background: linear-gradient(180deg, #d97954, var(--oxide));
     border-color: var(--oxide-dim);
-    box-shadow: 0 0 12px rgba(201,107,74,.35), inset 0 1px 2px rgba(0,0,0,.25);
+    box-shadow: 0 0 12px rgba(201,107,74,.35), 0 0 26px rgba(201,107,74,.18), inset 0 1px 2px rgba(0,0,0,.25);
   }
   .switch.on .knob { transform: translateX(20px); background: #fff3ec; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
   .switch:active .knob { width: 20px; }
@@ -189,14 +196,14 @@
     transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease), transform .1s ease, color .16s var(--ease);
   }
   .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .btn:hover { border-color: var(--oxide); box-shadow: var(--glow); background: var(--steel-hi); }
+  .btn:hover { border-color: var(--oxide); box-shadow: var(--glow), 0 0 22px rgba(201,107,74,.16); background: var(--steel-hi); }
   .btn:active { transform: scale(.97); }
   .btn.oxide {
     border-color: var(--oxide-dim); color: #fff6f0;
     background: linear-gradient(180deg, #d07653, #b85b3d);
-    box-shadow: 0 2px 10px rgba(201,107,74,.28), inset 0 1px 0 rgba(255,255,255,.18);
+    box-shadow: 0 2px 10px rgba(201,107,74,.28), 0 0 18px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.18);
   }
-  .btn.oxide:hover { background: linear-gradient(180deg, #de8460, #c46445); border-color: var(--oxide); box-shadow: 0 0 16px rgba(201,107,74,.45); }
+  .btn.oxide:hover { background: linear-gradient(180deg, #de8460, #c46445); border-color: var(--oxide); box-shadow: 0 0 18px rgba(201,107,74,.5), 0 0 36px rgba(201,107,74,.2); }
   .btn.danger:hover, .btn.danger.armed {
     border-color: #b3392a; color: #fff;
     background: rgba(179,57,42,.28);
