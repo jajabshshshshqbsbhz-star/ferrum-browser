@@ -358,11 +358,13 @@
       s.style.top = (e.clientY - r.top) + 'px';
       host.appendChild(s);
       s.addEventListener('animationend', function () { s.remove(); });
+      setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
     }
     addEventListener('pointerdown', function (e) {
       // the search bar ignores ripples
       if (e.target && e.target.closest && e.target.closest('.search')) return;
       send('ripple|' + e.clientX + ',' + e.clientY);
+      if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
       var host = e.target && e.target.closest && e.target.closest('.tile, .bm-chip, .upd-x, .upd-ok');
       if (host && !host.disabled) spawnRipple(host, e);
     });
@@ -556,9 +558,18 @@
   // ---- bookmarks strip (the star in the address bar saves pages) ----
   var bm = document.getElementById('bm');
   var bmRow = document.getElementById('bmRow');
+  var bmSig = '';
   window.ferrumBookmarks = function (list) {
+    list = list || [];
+    // tab switches / pageshow re-ask for bookmarks: only rebuild when the list
+    // actually changed - otherwise every chip replays its rise animation and
+    // reloads its favicon each time Home comes back
+    var sig = JSON.stringify(list);
+    if (sig === bmSig) return;
+    bmSig = sig;
+    var first = bm.hidden; // stagger the chips only when the strip first appears
     bmRow.innerHTML = '';
-    if (!list || !list.length) { bm.hidden = true; return; }
+    if (!list.length) { bm.hidden = true; return; }
     list.forEach(function (b, i) {
       var host = b.h || '';
       var a = document.createElement('div');
@@ -566,7 +577,8 @@
       a.setAttribute('role', 'link');
       a.tabIndex = 0;
       a.title = (b.t || host) + '\n' + b.u;
-      a.style.animationDelay = Math.min(i, 8) * 35 + 'ms';
+      if (first) a.style.animationDelay = Math.min(i, 8) * 35 + 'ms';
+      else a.style.animation = 'none'; // add/remove edits update instantly, no replay
       var hue = 0;
       for (var j = 0; j < host.length; j++) hue = (hue * 31 + host.charCodeAt(j)) % 360;
       a.innerHTML =
@@ -590,7 +602,8 @@
         send('nav|' + b.u);
       };
       a.onkeydown = function (e) {
-        if (e.key === 'Enter') { e.preventDefault(); send('nav|' + b.u); }
+        // Enter on the remove button inside the chip deletes - it must not also navigate
+        if (e.key === 'Enter' && e.target === a) { e.preventDefault(); send('nav|' + b.u); }
       };
       bmRow.appendChild(a);
     });

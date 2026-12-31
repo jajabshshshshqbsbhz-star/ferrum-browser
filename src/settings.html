@@ -655,6 +655,7 @@
   // Material / YouTube-style touch ripple on buttons and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     var host = e.target && e.target.closest && e.target.closest('.btn, .totop, .segbtn, .side .item');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
@@ -666,6 +667,7 @@
     s.style.top = (e.clientY - r.top) + 'px';
     host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
+    setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
   // tell the shell this tab is the built-in Settings page
   send('internal|settings');
@@ -713,6 +715,8 @@
     var on = seg.querySelector('.segbtn.on');
     if (!on) { segInd.style.width = '0px'; return; }
     var sr = seg.getBoundingClientRect(), br = on.getBoundingClientRect();
+    // hidden by the settings search filter: keep the last geometry instead of collapsing to 0
+    if (!sr.width || !br.width) return;
     segInd.style.width = br.width + 'px';
     segInd.style.transform = 'translateX(' + (br.left - sr.left - seg.clientLeft) + 'px)';
   }
@@ -739,13 +743,23 @@
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   var clearBtn = document.getElementById('clearHistory');
+  var clearArm = 0; // auto-disarm the two-step confirm so it never stays stuck armed
+  function disarmClear() {
+    clearTimeout(clearArm);
+    clearBtn.dataset.armed = '';
+    clearBtn.classList.remove('armed');
+    if (!clearBtn.disabled) clearBtn.textContent = 'Clear history';
+  }
   clearBtn.onclick = function () {
     if (!clearBtn.dataset.armed) {
       clearBtn.dataset.armed = '1';
       clearBtn.classList.add('armed');
       clearBtn.textContent = 'Click again to clear';
+      clearTimeout(clearArm);
+      clearArm = setTimeout(disarmClear, 4000);
       return;
     }
+    clearTimeout(clearArm);
     clearBtn.dataset.armed = '';
     clearBtn.classList.remove('armed');
     clearBtn.textContent = 'History cleared';
@@ -760,15 +774,24 @@
   // ---- sidebar: smooth scroll + active section on scroll ----
   var links = Array.prototype.slice.call(document.querySelectorAll('.side .item'));
   var secs = links.map(function (a) { return document.getElementById(a.dataset.sec); });
+  // while a sidebar click is smooth-scrolling to its section the spy would
+  // light up every section it passes through - hold it off until the scroll lands
+  var spyLockUntil = 0, spyUnlock = 0;
   function setActive(idx) {
     links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
   }
   links.forEach(function (a, i) {
     a.addEventListener('click', function (e) {
       e.preventDefault();
-      // a search filter may be hiding the section — clear it first
+      // a search filter may be hiding the section - clear it first
       if (q.value) { q.value = ''; q.dispatchEvent(new Event('input')); }
       setActive(i);
+      spyLockUntil = Date.now() + 900;
+      clearTimeout(spyUnlock);
+      spyUnlock = setTimeout(function () {
+        spyLockUntil = 0;
+        if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
+      }, 900);
       if (secs[i]) secs[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
@@ -776,6 +799,7 @@
   var spyTick = false;
   function spy() {
     spyTick = false;
+    if (Date.now() < spyLockUntil) return;
     var best = 0;
     var lastVisible = 0;
     for (var i = 0; i < secs.length; i++) {
@@ -832,6 +856,7 @@
       sec.style.display = any ? '' : 'none';
     });
     noMatch.classList.toggle('show', !anyRow);
+    moveSeg(); // the engine control may have just been hidden or shown again
   });
 })();
 </script>

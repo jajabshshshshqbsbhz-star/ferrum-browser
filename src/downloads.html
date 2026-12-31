@@ -230,6 +230,7 @@
   // Material / YouTube-style touch ripple on buttons and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     var host = e.target && e.target.closest && e.target.closest('.btn, .hit, .act');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
@@ -241,6 +242,7 @@
     s.style.top = (e.clientY - r.top) + 'px';
     host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
+    setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
   send('internal|downloads');
 
@@ -323,13 +325,17 @@
   }
 
   var CLEAR_HTML = clearBtn.innerHTML;
+  var clearArm = 0; // auto-disarm the two-step confirm so it never stays stuck armed
   function restoreClear() {
+    clearTimeout(clearArm);
     clearBtn.innerHTML = CLEAR_HTML;
     clearBtn.classList.remove('armed');
+    clearBtn.dataset.armed = '';
     clearBtn.disabled = false;
   }
   clearBtn.onclick = function () {
     if (!DATA.length) {
+      clearTimeout(clearArm);
       clearBtn.textContent = 'Already empty';
       setTimeout(restoreClear, 1400);
       return;
@@ -338,8 +344,11 @@
       clearBtn.dataset.armed = '1';
       clearBtn.classList.add('armed');
       clearBtn.textContent = 'Click again to clear the list';
+      clearTimeout(clearArm);
+      clearArm = setTimeout(restoreClear, 4000);
       return;
     }
+    clearTimeout(clearArm);
     clearBtn.dataset.armed = '';
     clearBtn.classList.remove('armed');
     send('dlfile|clear');

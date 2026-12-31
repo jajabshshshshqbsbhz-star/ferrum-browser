@@ -342,6 +342,7 @@
   // Material / YouTube-style touch ripple on buttons and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     var host = e.target && e.target.closest && e.target.closest('.btn, .side .item, .hit');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
@@ -353,6 +354,7 @@
     s.style.top = (e.clientY - r.top) + 'px';
     host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
+    setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
   // tell the shell this tab is the built-in History page
   send('internal|history');
@@ -461,7 +463,8 @@
 
     row.onclick = function () { send('nav|' + e.u); };
     row.onkeydown = function (ev) {
-      if (ev.key === 'Enter') send('nav|' + e.u);
+      // Enter on the remove button inside the row must not also open the page
+      if (ev.key === 'Enter' && ev.target === row) send('nav|' + e.u);
     };
     return row;
   }
@@ -586,13 +589,17 @@
 
   // ---- clear browsing data (two-step confirm) ----
   var CLEAR_HTML = clearBtn.innerHTML;
+  var clearArm = 0; // auto-disarm the two-step confirm so it never stays stuck armed
   function restoreClear() {
+    clearTimeout(clearArm);
     clearBtn.innerHTML = CLEAR_HTML;
     clearBtn.classList.remove('armed');
+    clearBtn.dataset.armed = '';
     clearBtn.disabled = false;
   }
   clearBtn.onclick = function () {
     if (!DATA.length) {
+      clearTimeout(clearArm);
       clearBtn.textContent = 'Already empty';
       setTimeout(restoreClear, 1400);
       return;
@@ -601,8 +608,11 @@
       clearBtn.dataset.armed = '1';
       clearBtn.classList.add('armed');
       clearBtn.textContent = 'Click again to delete everything';
+      clearTimeout(clearArm);
+      clearArm = setTimeout(restoreClear, 4000);
       return;
     }
+    clearTimeout(clearArm);
     clearBtn.dataset.armed = '';
     clearBtn.classList.remove('armed');
     send('set|clearhistory');

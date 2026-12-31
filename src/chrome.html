@@ -372,7 +372,8 @@
     cursor: pointer;
     transition: background .18s var(--ease-std), box-shadow .18s var(--ease-std), color .18s var(--ease-std), transform .28s var(--ease-spring);
     position: relative;
-    animation: tabIn .32s var(--ease-dec) both;
+    /* backwards (not both): a retained finished animation would out-rank :active and kill the press scale */
+    animation: tabIn .32s var(--ease-dec) backwards;
   }
   /* tiny site tile: built-in glyph (Home / Settings / History / Downloads) or
      a coloured host letter for web tabs */
@@ -439,7 +440,7 @@
     background: #21262e;
     border: 1px solid rgba(255,255,255,.09);
     box-shadow: -6px 0 10px -4px rgba(13,16,20,.9);
-    transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease);
+    transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .3s var(--ease-spring);
   }
   .newtab svg { width: 13px; height: 13px; transition: transform .36s var(--ease-spring); }
   .newtab:hover svg { transform: rotate(90deg); }
@@ -513,13 +514,16 @@
     from { opacity: 0; transform: translateX(12px); }
     to { opacity: 1; transform: none; }
   }
-  .panel.open > * { animation: panelIn .34s var(--ease) backwards; }
-  .panel.open > *:nth-child(1) { animation-delay: .04s; }
-  .panel.open > *:nth-child(2) { animation-delay: .06s; }
-  .panel.open > *:nth-child(3) { animation-delay: .08s; }
-  .panel.open > *:nth-child(4) { animation-delay: .10s; }
-  .panel.open > *:nth-child(5) { animation-delay: .12s; }
-  .panel.open > *:nth-child(n+6) { animation-delay: .14s; }
+  /* the stagger only binds while the panel is opening (.opening is removed once
+     it has played): leaving panelIn on the children would restart the entrance
+     every time a child's own hover animation (Trim RAM's glow) ends */
+  .panel.opening.open > * { animation: panelIn .34s var(--ease) backwards; }
+  .panel.opening.open > *:nth-child(1) { animation-delay: .04s; }
+  .panel.opening.open > *:nth-child(2) { animation-delay: .06s; }
+  .panel.opening.open > *:nth-child(3) { animation-delay: .08s; }
+  .panel.opening.open > *:nth-child(4) { animation-delay: .10s; }
+  .panel.opening.open > *:nth-child(5) { animation-delay: .12s; }
+  .panel.opening.open > *:nth-child(n+6) { animation-delay: .14s; }
 
   .phead { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; }
   .ptitle { flex: 1; min-width: 0; }
@@ -885,6 +889,7 @@
   // Material / YouTube-style touch ripple on toolbar, tab strip and panel controls
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     var host = e.target && e.target.closest && e.target.closest(
       '.bar button, .cell, .tab, .newtab, .panel button, .zoomchip, .dlbtn, .findbar .fbtn, .modal-actions button'
     );
@@ -898,6 +903,7 @@
     s.style.top = (e.clientY - r.top) + 'px';
     host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
+    setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
 
   document.getElementById('back').onclick = function () { send('back|'); };
@@ -1178,8 +1184,10 @@
     // CPU: pause when the window loses focus (Rust tells us real OS focus),
     // adaptive fps — 60 fps while interacting, ~8 fps idle, 0 off the Home page
     window.ferrumFocus = function (on) {
-      document.body.classList.toggle('paused', !on);
-      blurred = !on;
+      var b = !on;
+      if (b === blurred) return; // unchanged - don't clear the idle timer and wake rAF every tick
+      document.body.classList.toggle('paused', b);
+      blurred = b;
       if (blurred) stop(); else kick();
     };
 
@@ -1213,10 +1221,18 @@
     shaderApi.setPage(isHomePage);
   };
 
+  var panelOpenAnim = 0;
   function togglePanel(force) {
     var open = (force !== undefined) ? force : !panel.classList.contains('open');
     var was = panel.classList.contains('open');
+    clearTimeout(panelOpenAnim);
     panel.classList.toggle('open', open);
+    if (open && !was) {
+      panel.classList.add('opening');
+      panelOpenAnim = setTimeout(function () { panel.classList.remove('opening'); }, 600);
+    } else if (!open) {
+      panel.classList.remove('opening');
+    }
     gauge.classList.toggle('active', open);
     gauge.setAttribute('aria-pressed', open ? 'true' : 'false');
     send('win|panel' + (open ? '1' : '0'));
@@ -1796,13 +1812,24 @@
   // Fe Control "Open history": closes the panel, then opens History as its own
   // tab (or switches to the existing one)
   document.getElementById('histBtn').onclick = function () { togglePanel(false); send('open|history'); };
+  // one shared timer: the shell's answer replaces the "trimming…" fallback, so
+  // the button can never flip back to "Trim RAM now" while still flashing green
+  var trimTimer = 0;
+  function resetTrim() {
+    clearTimeout(trimTimer);
+    var b = document.getElementById('trim');
+    b.classList.remove('flash');
+    b.disabled = false;
+    document.getElementById('trimLbl').textContent = 'Trim RAM now';
+  }
   document.getElementById('trim').onclick = function () {
     var b = this;
     if (b.disabled) return;
     b.disabled = true;
     document.getElementById('trimLbl').textContent = 'trimming…';
     send('stats|trim');
-    setTimeout(function () { b.disabled = false; document.getElementById('trimLbl').textContent = 'Trim RAM now'; }, 2600);
+    clearTimeout(trimTimer);
+    trimTimer = setTimeout(resetTrim, 3000); // fallback if the shell never answers
   };
   window.ferrumTrim = function (freedBytes) {
     var b = document.getElementById('trim');
@@ -1810,11 +1837,8 @@
     var mb = Math.round(freedBytes / 1048576);
     lbl.textContent = mb > 0 ? ('freed ' + mb + ' MB') : 'already lean';
     b.classList.add('flash');
-    setTimeout(function () {
-      b.classList.remove('flash');
-      lbl.textContent = 'Trim RAM now';
-      b.disabled = false;
-    }, 2600);
+    clearTimeout(trimTimer);
+    trimTimer = setTimeout(resetTrim, 2600);
   };
 
   // paint the filled part of a range track (uses --p on the track gradient)
