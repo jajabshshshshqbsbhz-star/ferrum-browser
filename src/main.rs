@@ -2268,7 +2268,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.0";
+const APP_VERSION: &str = "0.3.1";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2353,6 +2353,12 @@ const UPDATES: &[(&str, &[&str])] = &[
             "F11 — borderless fullscreen over the taskbar (Esc or F11 leaves)",
             "Ctrl+Shift+D — duplicate the current tab",
             "Settings has a new Startup & search section",
+        ],
+    ),
+    (
+        "0.3.1",
+        &[
+            "New Home shader — flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)",
         ],
     ),
 ];
