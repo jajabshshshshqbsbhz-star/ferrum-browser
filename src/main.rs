@@ -2513,7 +2513,7 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
         "0.3.8",
         &[
             ("Hover micro-motions everywhere", "Toolbar icons lean toward what they do on hover (back and forward nudge, reload and window close turn, home and gauge tilt), the Fe cell symbol pops, Trim RAM lifts, the Home search bar floats up on hover and focus, and the update dialog's chevrons nudge"),
-            ("History & Downloads rows come alive", "The oxide accent bar grows out from the middle of the row on hover, favicon and file-type tiles spring up a touch, the remove and Folder buttons slide in instead of fading, sidebar icons nudge like in Settings, and row subtext brightens"),
+            ("History & Downloads hover polish", "Hovering a row in History or Downloads grows an oxide accent bar from the middle of the row, scales the favicon / file-type tile slightly, and slides in the remove / Folder buttons instead of fading them in; sidebar icons nudge like in Settings and row subtext brightens"),
             ("Small extras", "Download chip text slides in when a download starts or finishes, bookmark remove buttons and the search magnifier pop on hover, and everything uses the spring / decelerate curves"),
         ],
     ),
