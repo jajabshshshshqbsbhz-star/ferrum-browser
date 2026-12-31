@@ -1,0 +1,501 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>History</title>
+<style>
+  :root {
+    --steel: #14171b; --steel-hi: #1f242b; --steel-lo: #0e1114; --line: #2a3038;
+    --bone: #e8e6e3; --muted: #98a0a8; --oxide: #c96b4a; --oxide-hi: #e8977a; --oxide-dim: #8a4a34;
+    --good: #7fae7a; --warn: #d3a04a;
+    --ease: cubic-bezier(.22,1,.36,1);
+    --glow: 0 0 12px rgba(201,107,74,.4);
+    --stroke: rgba(255,255,255,.08);
+    --card: rgba(20,23,27,.62);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { color-scheme: dark; }
+  html, body { min-height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 14px; color: var(--bone);
+    background:
+      radial-gradient(900px 520px at 88% -12%, rgba(201,107,74,.14), transparent 62%),
+      radial-gradient(760px 560px at -8% 112%, rgba(86,116,150,.15), transparent 60%),
+      radial-gradient(520px 420px at 50% 38%, rgba(255,255,255,.028), transparent 70%),
+      #101216;
+    background-attachment: fixed;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  button:focus-visible, input:focus-visible, a:focus-visible {
+    outline: 1px solid var(--oxide); outline-offset: 2px;
+  }
+
+  /* ---------- top bar ---------- */
+  .top {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 18px;
+    padding: 18px 36px 16px;
+    background: linear-gradient(180deg, rgba(16,18,22,.94) 65%, rgba(16,18,22,0));
+    backdrop-filter: blur(8px);
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
+  .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; }
+  .brand .fe span { color: var(--oxide); }
+  .brand .sep { color: var(--line); font-size: 16px; }
+  .brand .crumb { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
+  .search {
+    margin-left: auto; width: min(340px, 44vw); height: 36px;
+    display: flex; align-items: center;
+    background: rgba(20,23,27,.55);
+    border: 1px solid rgba(255,255,255,.10); border-radius: 18px;
+    padding: 0 15px;
+    backdrop-filter: blur(6px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+    transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease);
+  }
+  .search:focus-within {
+    border-color: var(--oxide);
+    background: rgba(20,23,27,.78);
+    box-shadow: 0 0 0 3px rgba(201,107,74,.16), var(--glow);
+  }
+  .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease); }
+  .search:focus-within svg { stroke: var(--oxide); }
+  .search input {
+    flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+    font: 13px Consolas, "Cascadia Mono", monospace; color: var(--bone);
+  }
+  .search input::placeholder { color: var(--muted); }
+
+  /* ---------- shell ---------- */
+  .shell {
+    max-width: 1120px; margin: 0 auto;
+    padding: 20px 36px 70px;
+    display: grid; grid-template-columns: 216px 1fr; gap: 34px;
+    align-items: start;
+  }
+  @media (max-width: 760px) { .shell { grid-template-columns: 1fr; gap: 18px; } .side { position: static !important; } }
+
+  /* ---------- sidebar ---------- */
+  .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
+  .side .lbl {
+    font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
+    color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
+  }
+  .side .lbl.dates { padding-top: 16px; }
+  .side .item {
+    position: relative; display: flex; align-items: center; gap: 9px;
+    padding: 9px 12px; border-radius: 9px;
+    color: var(--muted); text-decoration: none; font-size: 13px; cursor: pointer;
+    transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease);
+  }
+  .side .item svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .side .item .dl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side .item .cnt { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; }
+  .side .item:hover { background: var(--steel-hi); color: var(--bone); }
+  .side .item.active {
+    color: var(--bone);
+    background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18);
+  }
+  .side .item.active::before {
+    content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+    border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
+    box-shadow: 0 0 8px rgba(201,107,74,.7);
+  }
+  .side .item.active svg { stroke: var(--oxide-hi); }
+  .side .item.active .cnt { color: var(--oxide-hi); opacity: 1; }
+  .side .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: none; margin: 0 5px; transition: background .16s var(--ease), box-shadow .16s var(--ease); }
+  .side .item.active .dot { background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); }
+
+  /* ---------- main ---------- */
+  .main { min-width: 0; }
+  .pagehead { display: flex; align-items: flex-end; gap: 16px; margin: 0 2px 18px; }
+  .pagehead .txt { flex: 1; min-width: 0; }
+  .pagehead h1 { font-size: 22px; font-weight: 600; letter-spacing: .2px; }
+  .pagehead .sub { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 3px; }
+  .pagehead .sub b { color: var(--oxide-hi); font-weight: 600; }
+
+  .btn {
+    height: 34px; padding: 0 14px;
+    display: inline-flex; align-items: center; gap: 7px;
+    border-radius: 9px; border: 1px solid var(--line);
+    background: rgba(20,23,27,.6);
+    color: var(--bone); font-size: 13px; white-space: nowrap;
+    transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease), transform .1s ease, color .16s var(--ease);
+  }
+  .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .btn:hover { border-color: var(--oxide); box-shadow: var(--glow); background: var(--steel-hi); }
+  .btn:active { transform: scale(.97); }
+  .btn.danger:hover, .btn.danger.armed {
+    border-color: #b3392a; color: #fff;
+    background: rgba(179,57,42,.28);
+    box-shadow: 0 0 12px rgba(179,57,42,.35);
+  }
+  .btn:disabled { opacity: .55; cursor: default; box-shadow: none; transform: none; }
+
+  /* ---------- day groups ---------- */
+  .ghead { display: flex; align-items: baseline; gap: 10px; margin: 22px 2px 10px; }
+  .ghead:first-child { margin-top: 0; }
+  .ghead .gl { font-size: 14.5px; font-weight: 600; color: var(--bone); }
+  .ghead .gd { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
+  .ghead .gc { margin-left: auto; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--stroke);
+    border-radius: 14px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 12px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.04);
+    overflow: hidden;
+  }
+  .hit {
+    display: flex; align-items: center; gap: 13px;
+    padding: 11px 14px 11px 16px;
+    cursor: pointer; position: relative;
+    transition: background .15s var(--ease);
+  }
+  .hit + .hit { border-top: 1px solid rgba(255,255,255,.055); }
+  .hit:hover { background: rgba(255,255,255,.03); }
+  .hit:hover::before {
+    content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px;
+    border-radius: 1px; background: var(--oxide); opacity: .7; box-shadow: 0 0 8px rgba(201,107,74,.7);
+  }
+  .fav {
+    width: 26px; height: 26px; border-radius: 7px; flex: none; position: relative; overflow: hidden;
+    background: var(--steel-lo); border: 1px solid rgba(255,255,255,.07);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .fav img { width: 16px; height: 16px; display: block; position: relative; z-index: 1; }
+  .fav .fb {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 600 12px "Segoe UI", system-ui, sans-serif; z-index: 0;
+  }
+  .hit .meta { flex: 1; min-width: 0; }
+  .hit .t {
+    font-size: 13.5px; color: var(--bone); font-weight: 500;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    transition: color .15s var(--ease);
+  }
+  .hit:hover .t { color: var(--oxide-hi); }
+  .hit .s {
+    font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px;
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .hit .rm {
+    flex: none; width: 30px; height: 30px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); opacity: 0;
+    transition: opacity .15s var(--ease), background .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
+  }
+  .hit:hover .rm, .hit:focus-within .rm { opacity: 1; }
+  .hit .rm svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .hit .rm:hover { background: rgba(179,57,42,.3); color: #fff; box-shadow: 0 0 10px rgba(179,57,42,.35); }
+
+  /* ---------- empty ---------- */
+  .empty { display: none; text-align: center; padding: 34px 20px 40px; }
+  .empty.show { display: block; }
+  .empty .ring {
+    width: 58px; height: 58px; margin: 0 auto 16px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(20,23,27,.62); border: 1px solid var(--stroke);
+    box-shadow: 0 10px 26px rgba(0,0,0,.3), var(--glow);
+  }
+  .empty .ring svg { width: 26px; height: 26px; fill: none; stroke: var(--oxide); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .empty .big { font-size: 15px; color: var(--bone); font-weight: 500; margin-bottom: 4px; }
+  .empty .small { font-size: 12.5px; color: var(--muted); }
+
+  .foot { margin-top: 30px; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; opacity: .8; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="fe">Fe<span>rrum</span></span>
+    <span class="sep">/</span>
+    <span class="crumb">history</span>
+  </div>
+  <div class="search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="text" placeholder="Search history" spellcheck="false" autocomplete="off" aria-label="Search history">
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="side" id="side" aria-label="History filters">
+    <div class="lbl">History</div>
+    <a class="item active" data-day="all">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
+      <span class="dl">All history</span><span class="cnt" id="cntAll">{{COUNT}}</span>
+    </a>
+    <div class="lbl dates">By date</div>
+    <div id="dates" style="display:flex;flex-direction:column;gap:3px"></div>
+  </nav>
+
+  <main class="main">
+    <div class="pagehead">
+      <div class="txt">
+        <h1>History</h1>
+        <div class="sub"><b id="shownCount">{{COUNT}}</b> pages saved on this PC</div>
+      </div>
+      <button class="btn danger" id="clearBtn" title="Delete all history entries">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>
+        Clear browsing data
+      </button>
+    </div>
+
+    <div class="empty" id="empty">
+      <div class="ring">
+        <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
+      </div>
+      <div class="big" id="emptyTitle">Nothing here yet</div>
+      <div class="small" id="emptyText">Pages you visit will show up here.</div>
+    </div>
+
+    <div id="list"></div>
+
+    <div class="foot">Ferrum history · stored at %APPDATA%\ferrum\history.tsv · this PC only</div>
+  </main>
+</div>
+
+<script>
+(function () {
+  var DATA = {{DATA}};
+
+  function send(m) {
+    try { window.ipc.postMessage(m); }
+    catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
+  }
+  // tell the shell this tab is the built-in History page
+  send('internal|history');
+
+  var state = { q: '', day: 'all' };
+
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  function dayKey(ts) {
+    var d = new Date(ts * 1000);
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+  function dayParts(ts) {
+    var d = new Date(ts * 1000);
+    var today = new Date();
+    var yest = new Date(); yest.setDate(today.getDate() - 1);
+    if (sameDay(d, today)) return { label: 'Today', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
+    if (sameDay(d, yest)) return { label: 'Yesterday', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
+    var opts = { weekday: 'long', month: 'long', day: 'numeric' };
+    if (d.getFullYear() !== today.getFullYear()) opts.year = 'numeric';
+    return { label: d.toLocaleDateString('en-US', opts), sub: '' };
+  }
+  function timeStr(ts) {
+    try { return new Date(ts * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
+    catch (e) { return ''; }
+  }
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+
+  function favNode(host) {
+    var wrap = el('div', 'fav');
+    var fb = el('span', 'fb', ((host || '?').replace(/^www\./, '')[0] || '?').toUpperCase());
+    var hue = 0;
+    for (var i = 0; i < (host || '').length; i++) hue = (hue * 31 + host.charCodeAt(i)) % 360;
+    fb.style.background = 'hsl(' + hue + ', 26%, 25%)';
+    fb.style.color = 'hsl(' + hue + ', 55%, 78%)';
+    if (host) {
+      var img = document.createElement('img');
+      img.alt = ''; img.loading = 'lazy';
+      img.referrerPolicy = 'no-referrer';
+      img.onload = function () { if (img.naturalWidth > 1) fb.style.display = 'none'; };
+      img.onerror = function () { img.style.display = 'none'; };
+      img.src = 'https://www.google.com/s2/favicons?sz=32&domain=' + encodeURIComponent(host);
+      wrap.appendChild(img);
+    }
+    wrap.appendChild(fb);
+    return wrap;
+  }
+
+  var list = document.getElementById('list');
+  var dates = document.getElementById('dates');
+  var empty = document.getElementById('empty');
+  var emptyTitle = document.getElementById('emptyTitle');
+  var emptyText = document.getElementById('emptyText');
+  var shownCount = document.getElementById('shownCount');
+  var cntAll = document.getElementById('cntAll');
+  var clearBtn = document.getElementById('clearBtn');
+
+  function removeEntry(url) {
+    var out = [];
+    for (var i = 0; i < DATA.length; i++) if (DATA[i].u !== url) out.push(DATA[i]);
+    DATA = out;
+    // if the selected day has no entries left, fall back to All history
+    if (state.day !== 'all') {
+      var still = false;
+      for (var j = 0; j < DATA.length; j++) if (dayKey(DATA[j].ts) === state.day) { still = true; break; }
+      if (!still) state.day = 'all';
+    }
+    render();
+  }
+
+  function itemNode(e) {
+    var row = el('div', 'hit');
+    row.tabIndex = 0;
+    row.setAttribute('role', 'link');
+    row.title = e.u;
+    row.appendChild(favNode(e.h));
+    var meta = el('div', 'meta');
+    meta.appendChild(el('div', 't', e.t || e.u));
+    var sub = (e.h || '') + (e.ts ? '  ·  ' + timeStr(e.ts) : '');
+    meta.appendChild(el('div', 's', sub));
+    row.appendChild(meta);
+
+    var rm = el('button', 'rm');
+    rm.title = 'Remove from history';
+    rm.setAttribute('aria-label', 'Remove from history');
+    rm.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>';
+    rm.onclick = function (ev) {
+      ev.stopPropagation();
+      send('histdel|' + e.u);
+      removeEntry(e.u);
+    };
+    row.appendChild(rm);
+
+    row.onclick = function () { send('nav|' + e.u); };
+    row.onkeydown = function (ev) {
+      if (ev.key === 'Enter') send('nav|' + e.u);
+    };
+    return row;
+  }
+
+  function render() {
+    var q = state.q.trim().toLowerCase();
+    var counts = {};
+    var keys = [];
+    for (var i = 0; i < DATA.length; i++) {
+      var k = dayKey(DATA[i].ts);
+      if (!counts[k]) { counts[k] = 0; keys.push(k); }
+      counts[k]++;
+    }
+
+    // ---- sidebar date list ----
+    dates.innerHTML = '';
+    keys.forEach(function (k) {
+      var item = el('a', 'item' + (state.day === k ? ' active' : ''));
+      item.dataset.day = k;
+      item.appendChild(el('span', 'dot'));
+      item.appendChild(el('span', 'dl', dayParts(DAY_TS[k]).label));
+      item.appendChild(el('span', 'cnt', counts[k]));
+      item.onclick = function () { state.day = k; render(); };
+      dates.appendChild(item);
+    });
+    var allItem = document.querySelector('.side .item[data-day="all"]');
+    allItem.classList.toggle('active', state.day === 'all');
+    allItem.onclick = function () { state.day = 'all'; render(); };
+    cntAll.textContent = DATA.length;
+
+    // ---- build visible groups ----
+    var groups = [];
+    var map = {};
+    var n = 0;
+    for (var j = 0; j < DATA.length; j++) {
+      var e = DATA[j];
+      var kk = dayKey(e.ts);
+      if (state.day !== 'all' && kk !== state.day) continue;
+      if (q && (e.t + ' ' + e.u + ' ' + e.h).toLowerCase().indexOf(q) === -1) continue;
+      if (!map[kk]) { map[kk] = { key: kk, items: [] }; groups.push(map[kk]); }
+      map[kk].items.push(e);
+      n++;
+    }
+
+    list.innerHTML = '';
+    shownCount.textContent = n;
+
+    if (!groups.length) {
+      empty.classList.add('show');
+      if (!DATA.length) {
+        emptyTitle.textContent = 'Nothing here yet';
+        emptyText.textContent = 'Pages you visit will show up here.';
+      } else if (q) {
+        emptyTitle.textContent = 'No history matches “' + state.q.trim() + '”';
+        emptyText.textContent = 'Try a different search, or pick another day on the left.';
+      } else {
+        emptyTitle.textContent = 'No history for this day';
+        emptyText.textContent = 'Pick another day on the left, or All history.';
+      }
+      return;
+    }
+    empty.classList.remove('show');
+
+    groups.forEach(function (g) {
+      var ts = g.items[0].ts;
+      var p = dayParts(ts);
+      var head = el('div', 'ghead');
+      head.appendChild(el('span', 'gl', p.label));
+      if (p.sub) head.appendChild(el('span', 'gd', p.sub));
+      head.appendChild(el('span', 'gc', g.items.length + (g.items.length === 1 ? ' page' : ' pages')));
+      list.appendChild(head);
+
+      var card = el('div', 'card');
+      g.items.forEach(function (e) { card.appendChild(itemNode(e)); });
+      list.appendChild(card);
+    });
+  }
+
+  // first timestamp seen for each day key (for the sidebar labels)
+  var DAY_TS = {};
+  for (var i = 0; i < DATA.length; i++) {
+    var k = dayKey(DATA[i].ts);
+    if (!DAY_TS[k]) DAY_TS[k] = DATA[i].ts;
+  }
+
+  // ---- search ----
+  var q = document.getElementById('q');
+  q.addEventListener('input', function () { state.q = q.value; render(); });
+
+  // ---- clear browsing data (two-step confirm) ----
+  var CLEAR_HTML = clearBtn.innerHTML;
+  function restoreClear() {
+    clearBtn.innerHTML = CLEAR_HTML;
+    clearBtn.classList.remove('armed');
+    clearBtn.disabled = false;
+  }
+  clearBtn.onclick = function () {
+    if (!DATA.length) {
+      clearBtn.textContent = 'Already empty';
+      setTimeout(restoreClear, 1400);
+      return;
+    }
+    if (!clearBtn.dataset.armed) {
+      clearBtn.dataset.armed = '1';
+      clearBtn.classList.add('armed');
+      clearBtn.textContent = 'Click again to delete everything';
+      return;
+    }
+    clearBtn.dataset.armed = '';
+    clearBtn.classList.remove('armed');
+    send('set|clearhistory');
+    DATA = [];
+    state.day = 'all';
+    state.q = '';
+    q.value = '';
+    render();
+    clearBtn.disabled = true;
+    clearBtn.textContent = 'History cleared';
+    setTimeout(restoreClear, 1800);
+  };
+
+  render();
+})();
+</script>
+</body>
+</html>

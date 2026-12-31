@@ -1,0 +1,7 @@
+# Rust build output
+/target
+
+# User-specific
+*.pdb
+*.exe
+Thumbs.db

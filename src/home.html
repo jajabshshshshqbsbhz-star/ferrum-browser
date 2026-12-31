@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --steel: #14171b; --steel-hi: #1f242b; --line: #2a3038;
+    --bone: #e8e6e3; --muted: #98a0a8; --oxide: #c96b4a;
+    --ease: cubic-bezier(.22,1,.36,1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body {
+    height: 100%;
+    background: transparent;
+    font-family: "Segoe UI", system-ui, sans-serif;
+    color: var(--bone);
+    user-select: none;
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  a.tile:focus-visible, .search:focus-within { outline: none; }
+  a.tile:focus-visible { border-color: var(--oxide); box-shadow: 0 0 0 2px rgba(201,107,74,.35), 0 8px 22px rgba(0,0,0,.4); }
+  /* small windows: tighten the vertical rhythm so the grid never clips */
+  @media (max-height: 560px) {
+    .wrap { padding-top: 5vh; }
+    .brand { margin-bottom: 16px; }
+    .brand .fe { font-size: 38px; }
+    .search { height: 46px; margin-bottom: 24px; }
+    .tile { height: 92px; }
+    .grid { gap: 14px; }
+  }
+
+  .wrap { position: relative; z-index: 1; min-height: 100%; display: flex; flex-direction: column; align-items: center; padding-top: 10vh; }
+
+  .brand { display: flex; align-items: baseline; gap: 12px; margin-bottom: 32px; }
+  .brand .fe { font-size: 48px; font-weight: 700; letter-spacing: 1px; line-height: 1; }
+  .brand .fe span { color: var(--oxide); }
+  .brand .tag { font-family: Consolas, monospace; font-size: 12px; color: var(--muted); }
+
+  .search {
+    width: min(600px, 88vw); height: 52px;
+    display: flex; align-items: center;
+    background: rgba(20,23,27,.50);
+    border: 1px solid rgba(255,255,255,.12); border-radius: 26px;
+    padding: 0 22px; margin-bottom: 52px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 4px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+    transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease);
+  }
+  .search:hover { border-color: rgba(255,255,255,.2); }
+  .search:focus-within {
+    border-color: var(--oxide);
+    background: rgba(20,23,27,.72);
+    box-shadow: 0 0 0 4px rgba(201,107,74,.16), 0 0 26px rgba(201,107,74,.28), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .search svg { width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 14px; flex: none; transition: stroke .2s var(--ease); }
+  .search:focus-within svg { stroke: var(--oxide); }
+  .search input {
+    flex: 1; background: none; border: none; outline: none;
+    font: 16px Consolas, "Cascadia Mono", monospace; color: var(--bone);
+    letter-spacing: .2px;
+  }
+  .search input::placeholder { color: var(--muted); }
+  .search kbd {
+    font: 11px Consolas, monospace; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 5px;
+    padding: 2px 6px; margin-left: 10px; flex: none;
+    transition: opacity .2s var(--ease);
+  }
+  .search:focus-within kbd { opacity: .45; }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 104px); gap: 20px; }
+  @media (max-width: 520px) { .grid { grid-template-columns: repeat(2, 104px); } }
+  .tile {
+    height: 104px; border-radius: 12px;
+    background: rgba(20,23,27,.62); border: 1px solid rgba(255,255,255,.08);
+    backdrop-filter: blur(4px);
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 11px;
+    cursor: pointer; text-decoration: none; color: var(--bone);
+    transition: transform .18s var(--ease), border-color .18s var(--ease), box-shadow .18s var(--ease);
+  }
+  .tile:hover { transform: translateY(-3px); border-color: var(--oxide); background: rgba(31,36,43,.65); box-shadow: 0 8px 22px rgba(0,0,0,.4), 0 0 14px rgba(201,107,74,.25); }
+  .tile:active { transform: translateY(-1px); }
+
+  .glyph { width: 52px; height: 52px; border-radius: 11px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 2px 8px rgba(0,0,0,.35);
+    transition: transform .18s var(--ease); }
+  .tile:hover .glyph { transform: scale(1.06); }
+  .glyph svg { width: 52px; height: 52px; display: block; }
+  .glyph.txt { font: 700 30px Georgia, serif; color: #fff; }
+
+  .name { font-size: 12px; color: var(--muted); transition: color .18s var(--ease); }
+  .tile:hover .name { color: var(--bone); }
+
+  .foot {
+    margin-top: auto; align-self: flex-end; padding: 22px 20px 16px;
+    font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
+    letter-spacing: .3px;
+  }
+
+  /* ---- update popup: real dialog on top of everything ---- */
+  .upd { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
+    background: rgba(8,10,12,.64); backdrop-filter: blur(3px); }
+  .upd.show { display: flex; }
+  .upd-card { width: 460px; max-width: 90vw; max-height: 80vh; overflow-y: auto;
+    background: rgba(16,19,22,.98); border: 1px solid var(--line); border-top: 2px solid var(--oxide);
+    border-radius: 14px; padding: 16px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.65); }
+  .upd-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+  .upd-ver { font-family: Consolas, monospace; font-size: 16px; font-weight: 600; color: var(--oxide); }
+  .upd-lbl { flex: 1; font-size: 11px; color: var(--muted); }
+  .upd-x { width: 28px; height: 28px; border-radius: 7px; background: transparent;
+    border: 1px solid var(--line); color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; }
+  .upd-x:hover { color: var(--bone); border-color: var(--oxide); }
+  .upd h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 14px 0 6px;
+    padding-top: 12px; border-top: 1px solid var(--line); }
+  .upd h3:first-child { border-top: none; padding-top: 0; margin-top: 4px; }
+  .upd-x:hover { background: rgba(179,57,42,.25); border-color: #b3392a; color: #fff; }
+  .upd ul { margin: 0; padding-left: 0; list-style: none; }
+  .upd li { position: relative; padding-left: 16px; font-size: 12px; line-height: 1.55; color: var(--bone); }
+  .upd li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 5px; height: 5px;
+    border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="brand">
+    <div class="fe">Fe<span>rrum</span></div>
+    <div class="tag">a browser built in rust</div>
+  </div>
+
+  <div class="search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="text" placeholder="Search Google or type a URL" spellcheck="false" autocomplete="off" autofocus>
+    <kbd>Enter</kbd>
+  </div>
+
+  <div class="grid" id="grid"></div>
+
+  <div class="foot" id="foot"></div>
+</div>
+
+<div class="upd" id="upd" role="dialog" aria-modal="true" aria-label="What's new">
+  <div class="upd-card">
+    <div class="upd-head">
+      <span class="upd-ver" id="updVer"></span>
+      <span class="upd-lbl">what's new</span>
+      <button class="upd-x" id="updClose" title="Close" aria-label="Close">✕</button>
+    </div>
+    <div id="updBody"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  // ---- pointer relay: the WebGL shader itself lives in the chrome layer
+  // (chrome.html) and only runs while this Home page is the active tab ----
+  (function () {
+    var lpx = -1, lpy = -1, lastRelay = 0;
+    addEventListener('pointermove', function (e) {
+      var now = performance.now();
+      if (now - lastRelay < 40) return; // throttle IPC to ~25 Hz
+      if (Math.abs(e.clientX - lpx) + Math.abs(e.clientY - lpy) < 6) return;
+      lastRelay = now;
+      lpx = e.clientX; lpy = e.clientY;
+      send('pointer|' + e.clientX + ',' + e.clientY);
+    });
+    addEventListener('pointerdown', function (e) {
+      // the search bar ignores ripples
+      if (e.target && e.target.closest && e.target.closest('.search')) return;
+      send('ripple|' + e.clientX + ',' + e.clientY);
+    });
+  })();
+
+  function send(m) {
+    try { window.ipc.postMessage(m); }
+    catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
+  }
+  // this document is the built-in Home page (keeps tab state right on reload)
+  send('internal|home');
+
+  // official brand marks (Simple Icons, CC0)
+  var P = {
+    youtube: 'M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z',
+    twitch:  'M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z',
+    discord: 'M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z',
+    roblox:  'M18.926 23.998 0 18.892 5.075.002 24 5.108ZM15.348 10.09l-5.282-1.453-1.414 5.273 5.282 1.453z',
+    reddit:  'M12 0C5.373 0 0 5.373 0 12c0 3.314 1.343 6.314 3.515 8.485l-2.286 2.286C.775 23.225 1.097 24 1.738 24H12c6.627 0 12-5.373 12-12S18.627 0 12 0Zm4.388 3.199c1.104 0 1.999.895 1.999 1.999 0 1.105-.895 2-1.999 2-.946 0-1.739-.657-1.947-1.539v.002c-1.147.162-2.032 1.15-2.032 2.341v.007c1.776.067 3.4.567 4.686 1.363.473-.363 1.064-.58 1.707-.58 1.547 0 2.802 1.254 2.802 2.802 0 1.117-.655 2.081-1.601 2.531-.088 3.256-3.637 5.876-7.997 5.876-4.361 0-7.905-2.617-7.998-5.87-.954-.447-1.614-1.415-1.614-2.538 0-1.548 1.255-2.802 2.803-2.802.645 0 1.239.218 1.712.585 1.275-.79 2.881-1.291 4.64-1.365v-.01c0-1.663 1.263-3.034 2.88-3.207.188-.911.993-1.595 1.959-1.595Zm-8.085 8.376c-.784 0-1.459.78-1.506 1.797-.047 1.016.64 1.429 1.426 1.429.786 0 1.371-.369 1.418-1.385.047-1.017-.553-1.841-1.338-1.841Zm7.406 0c-.786 0-1.385.824-1.338 1.841.047 1.017.634 1.385 1.418 1.385.785 0 1.473-.413 1.426-1.429-.046-1.017-.721-1.797-1.506-1.797Zm-3.703 4.013c-.974 0-1.907.048-2.77.135-.147.015-.241.168-.183.305.483 1.154 1.622 1.964 2.953 1.964 1.33 0 2.47-.81 2.953-1.964.057-.137-.037-.29-.184-.305-.863-.087-1.795-.135-2.769-.135Z',
+    steam:   'M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z',
+    github:  'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'
+  };
+  function svg(p, bg) {
+    return '<svg viewBox="-3 -3 30 30" style="background:' + bg + '"><path fill="#fff" d="' + p + '"/></svg>';
+  }
+  function icon(kind, bg) {
+    if (P[kind]) return svg(P[kind], bg);
+    return null;
+  }
+
+  var sites = [
+    ['YouTube',   icon('youtube', '#d00'),    'https://www.youtube.com'],
+    ['Twitch',    icon('twitch',  '#9146ff'), 'https://www.twitch.tv'],
+    ['Discord',   icon('discord', '#5865f2'), 'https://discord.com/app'],
+    ['Roblox',    icon('roblox',  '#e2231a'), 'https://www.roblox.com'],
+    ['Reddit',    icon('reddit',  '#ff4500'), 'https://www.reddit.com'],
+    ['Steam',     icon('steam',   'linear-gradient(180deg,#2a475e,#171a21)'), 'https://store.steampowered.com'],
+    ['GitHub',    icon('github',  '#24292e'), 'https://github.com'],
+    ['Wikipedia', null,                       'https://www.wikipedia.org']
+  ];
+  var grid = document.getElementById('grid');
+  sites.forEach(function (s) {
+    var a = document.createElement('a');
+    a.className = 'tile';
+    a.href = s[2];
+    var inner = s[1]
+      ? '<span class="glyph">' + s[1] + '</span>'
+      : '<span class="glyph txt" style="background:#101418;font-weight:700">W</span>';
+    a.innerHTML = inner + '<span class="name">' + s[0] + '</span>';
+    a.onclick = function (e) { e.preventDefault(); send('nav|' + s[2]); };
+    grid.appendChild(a);
+  });
+
+  document.getElementById('q').addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      var v = e.target.value.trim();
+      if (!v) return;
+      e.target.value = '';
+      send('nav|' + v);
+    }
+  });
+
+  // version in the bottom-right corner (no clock/timer any more)
+  if (window.__FE_UPDATE__) {
+    document.getElementById('foot').textContent = 'v' + window.__FE_UPDATE__.ver;
+  }
+
+  // ---- update popup: shown once per version, lists every update so far ----
+  // Rust answers the live query (seen-version file), so Home/reload never
+  // re-shows it — unlike the old baked-in flag.
+  (function () {
+    var data = window.__FE_UPDATE__;
+    if (!data) return;
+    var body = document.getElementById('updBody');
+    var entries = data.entries || [];
+    for (var i = entries.length - 1; i >= 0; i--) {
+      var h = document.createElement('h3');
+      h.textContent = 'v' + entries[i][0];
+      body.appendChild(h);
+      var ul = document.createElement('ul');
+      entries[i][1].forEach(function (c) {
+        var li = document.createElement('li');
+        li.textContent = c;
+        ul.appendChild(li);
+      });
+      body.appendChild(ul);
+    }
+    document.getElementById('updVer').textContent = 'v' + data.ver;
+    var box = document.getElementById('upd');
+    window.ferrumUpdate = function (show) { box.classList.toggle('show', !!show); };
+    document.getElementById('updClose').onclick = function () {
+      box.classList.remove('show');
+      send('update|seen');
+    };
+    send('update|query');
+  })();
+})();
+</script>
+</body>
+</html>

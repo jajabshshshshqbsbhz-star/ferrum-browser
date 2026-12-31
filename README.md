@@ -1,0 +1,127 @@
+<div align="center">
+
+<img src="docs/icon.png" width="96" alt="Ferrum — Fe tile icon" />
+
+# Ferrum
+
+**A browser built in Rust.**
+
+Lean, dark, and in charge of its own resources —
+tabs that cost no RAM until you look at them, live CPU/RAM meters,
+and CPU/RAM limiters enforced by Windows itself.
+
+[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.1.0-c96b4a?style=for-the-badge)](../../releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-2a3038?style=for-the-badge)](LICENSE)
+
+![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows_10%2F11-0078D6)
+![Language: Rust](https://img.shields.io/badge/language-Rust-dea584)
+![Engine: WebView2](https://img.shields.io/badge/engine-WebView2-0f7a3d)
+
+</div>
+
+![Ferrum home screen — speed-dial tiles, search bar, live resource meters](docs/screenshot.png)
+
+---
+
+## Why Ferrum?
+
+Most browsers treat RAM like an all-you-can-eat buffet. Ferrum is a small,
+fast Windows browser built on one idea: **a tab you aren't looking at should
+cost you nothing.**
+
+The result is a browser that idles light, stays out of your way, and —
+uniquely — lets *you* cap its CPU and RAM with limits the operating system
+actually enforces.
+
+## ✨ Features
+
+### 👻 Ghost tabs
+A tab you haven't looked at doesn't exist as an engine process — it's just
+state. The web view is only created the moment a tab becomes active, so
+opening ten tabs costs the RAM of one until you actually view them. When
+Ferrum is in the background, tabs you haven't viewed in a minute are put back
+to sleep automatically (they reload instantly when you click them).
+
+### 🎛️ Fe Control
+A built-in panel with live CPU and RAM meters, a one-click **Trim RAM**
+button, and **real CPU and RAM limiters** — enforced by Windows Job Objects,
+not wishful thinking. Cap Ferrum at 10% CPU or 1.5 GB of RAM and the OS holds
+that line, even if a page misbehaves.
+
+### 🔒 Password vault
+Import your passwords from Chrome's password export (CSV) — they're stored
+**DPAPI-encrypted** (only your Windows account can ever decrypt them) and
+autofill on sign-in pages. Optional, and you can turn it off in Settings.
+
+### 🏠 Built-in pages, Ferrum design
+- **Speed-dial home** with a search bar and quick tiles
+- **History** — searchable, grouped, delete single entries or clear everything
+- **Settings** — autofill & history toggles, clear browsing data
+
+### 🌑 Dark by design
+Pages load on steel `#171a1f` — never a white flash. The whole UI is a
+reactive dark steel/oxide theme, including the frameless window, animated
+oxide edge and transparent sidebar.
+
+### 🪶 Light on your disk
+A ~1.2 MB download. The browser cache is capped at 50 MB and regenerable
+WebView2 caches are cleared at startup — Ferrum doesn't quietly fill your
+drive.
+
+### 📊 Honest numbers
+The RAM meter shows exactly what Task Manager shows — the process tree's
+*private working set*, not a flattering approximation. In Task Manager, every
+engine process shows up as **Ferrum** with the Fe tile icon.
+
+## ⬇️ Download
+
+1. Grab **`Ferrum-v0.1.0-win64.zip`** from the [Releases](../../releases/latest) page
+2. Unzip it and run `ferrum.exe` — no installer, no admin rights
+3. Requires **Windows 10 or 11** (uses the built-in WebView2 runtime;
+   on an out-of-date Windows 10 you may need the one-time
+   [WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) install)
+
+> **SmartScreen note:** Ferrum is a brand-new unsigned app, so Windows may
+> show a "Windows protected your PC" prompt the first time. Click
+> **More info → Run anyway**.
+
+## 🔨 Build from source
+
+```bash
+git clone https://github.com/jajabshshshshqbsbhz-star/ferrum-browser.git
+cd ferrum-browser
+cargo build --release
+```
+
+The exe lands in `target\release\ferrum.exe`. Requires the
+[Rust toolchain (MSVC)](https://rustup.rs/).
+
+## 🧱 How it's built
+
+Ferrum is a thin, sharp Rust shell around the WebView2 engine:
+
+| Piece | What it is |
+| --- | --- |
+| **Shell** | Rust + [`tao`](https://crates.io/crates/tao) — frameless window, event loop, custom chrome |
+| **Engine** | WebView2 via [`wry`](https://crates.io/crates/wry) — one web view per *visible* tab |
+| **UI** | The toolbar, tab strip, sidebar rail and Fe Control panel are HTML/CSS in a web view of their own |
+| **Ghost tabs** | Background tabs are plain state (`Option<WebView>`) — no renderer process exists until you look |
+| **Resource caps** | Windows **Job Objects** (`SetInformationJobObject`) enforce the CPU rate and RAM ceiling |
+| **RAM accounting** | PDH *private working set* counters, matched to the browser's process tree by PID |
+| **Vault** | Windows **DPAPI** (`CryptProtectData`) — encrypted at rest, decrypted only for your user |
+
+There's also `wv2patch.cs`, a small helper that patches a copy of the
+WebView2 runtime so its processes are branded "Ferrum" in Task Manager —
+optional, and Ferrum runs fine with the system runtime.
+
+## 🗺️ Roadmap
+
+- [ ] Keyboard shortcuts (Ctrl+T, Ctrl+W, Ctrl+L, …)
+- [ ] Bookmarks
+- [ ] Per-site dark mode toggle
+- [ ] Custom speed-dial tiles
+- [ ] Multiple search engines
+
+## 📄 License
+
+Ferrum is released under the [MIT License](LICENSE).

@@ -1,0 +1,477 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Settings</title>
+<style>
+  :root {
+    --steel: #14171b; --steel-hi: #1f242b; --steel-lo: #0e1114; --line: #2a3038;
+    --bone: #e8e6e3; --muted: #98a0a8; --oxide: #c96b4a; --oxide-hi: #e8977a; --oxide-dim: #8a4a34;
+    --good: #7fae7a; --warn: #d3a04a;
+    --ease: cubic-bezier(.22,1,.36,1);
+    --glow: 0 0 12px rgba(201,107,74,.4);
+    --stroke: rgba(255,255,255,.08);
+    --card: rgba(20,23,27,.62);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { color-scheme: dark; }
+  html, body { min-height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 14px; color: var(--bone);
+    background:
+      radial-gradient(900px 520px at 88% -12%, rgba(201,107,74,.14), transparent 62%),
+      radial-gradient(760px 560px at -8% 112%, rgba(86,116,150,.15), transparent 60%),
+      radial-gradient(520px 420px at 50% 38%, rgba(255,255,255,.028), transparent 70%),
+      #101216;
+    background-attachment: fixed;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  button:focus-visible, input:focus-visible, a:focus-visible {
+    outline: 1px solid var(--oxide); outline-offset: 2px;
+  }
+
+  /* ---------- top bar ---------- */
+  .top {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 18px;
+    padding: 18px 36px 16px;
+    background: linear-gradient(180deg, rgba(16,18,22,.94) 65%, rgba(16,18,22,0));
+    backdrop-filter: blur(8px);
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
+  .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; }
+  .brand .fe span { color: var(--oxide); }
+  .brand .sep { color: var(--line); font-size: 16px; }
+  .brand .crumb { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
+  .search {
+    margin-left: auto; width: min(300px, 40vw); height: 36px;
+    display: flex; align-items: center;
+    background: rgba(20,23,27,.55);
+    border: 1px solid rgba(255,255,255,.10); border-radius: 18px;
+    padding: 0 15px;
+    backdrop-filter: blur(6px);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+    transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease);
+  }
+  .search:focus-within {
+    border-color: var(--oxide);
+    background: rgba(20,23,27,.78);
+    box-shadow: 0 0 0 3px rgba(201,107,74,.16), var(--glow);
+  }
+  .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease); }
+  .search:focus-within svg { stroke: var(--oxide); }
+  .search input {
+    flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+    font: 13px Consolas, "Cascadia Mono", monospace; color: var(--bone);
+  }
+  .search input::placeholder { color: var(--muted); }
+
+  /* ---------- shell ---------- */
+  .shell {
+    max-width: 1120px; margin: 0 auto;
+    padding: 20px 36px 70px;
+    display: grid; grid-template-columns: 216px 1fr; gap: 34px;
+    align-items: start;
+  }
+  @media (max-width: 760px) { .shell { grid-template-columns: 1fr; gap: 18px; } .side { position: static !important; display: flex; flex-wrap: wrap; gap: 4px; } }
+
+  .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
+  .side .lbl {
+    font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
+    color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
+  }
+  .side .item {
+    position: relative; display: flex; align-items: center; gap: 10px;
+    padding: 9px 12px; border-radius: 9px;
+    color: var(--muted); text-decoration: none; font-size: 13.5px;
+    transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease);
+  }
+  .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .side .item:hover { background: var(--steel-hi); color: var(--bone); }
+  .side .item.active {
+    color: var(--bone);
+    background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18);
+  }
+  .side .item.active::before {
+    content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+    border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
+    box-shadow: 0 0 8px rgba(201,107,74,.7);
+  }
+  .side .item.active svg { stroke: var(--oxide-hi); }
+
+  /* ---------- sections + cards ---------- */
+  .main { min-width: 0; }
+  .sec { margin-bottom: 36px; scroll-margin-top: 86px; } /* clears the sticky top bar */
+  .sec .head { display: flex; align-items: baseline; gap: 12px; margin: 0 2px 12px; }
+  .sec h2 { font-size: 18px; font-weight: 600; letter-spacing: .2px; }
+  .sec .kicker { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--oxide); letter-spacing: .6px; }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--stroke);
+    border-radius: 14px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 12px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.04);
+    overflow: hidden;
+  }
+  .row {
+    display: flex; align-items: center; gap: 18px;
+    padding: 16px 18px;
+    transition: background .16s var(--ease);
+  }
+  .row + .row { border-top: 1px solid rgba(255,255,255,.06); }
+  .row:hover { background: rgba(255,255,255,.022); }
+  .row .txt { flex: 1; min-width: 0; }
+  .row .t { font-size: 14px; font-weight: 500; color: var(--bone); }
+  .row .s { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; max-width: 580px; }
+  .row .ctl { flex: none; display: flex; align-items: center; gap: 10px; }
+
+  /* ---------- switch ---------- */
+  .switch {
+    position: relative; flex: none;
+    width: 44px; height: 24px; border-radius: 12px;
+    background: var(--steel-lo);
+    border: 1px solid var(--line);
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.4);
+    transition: background .2s var(--ease), border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+  .switch .knob {
+    position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--muted);
+    transition: transform .22s var(--ease), background .22s var(--ease), box-shadow .22s var(--ease);
+  }
+  .switch:hover { border-color: #3a424d; }
+  .switch.on {
+    background: linear-gradient(180deg, #d97954, var(--oxide));
+    border-color: var(--oxide-dim);
+    box-shadow: 0 0 12px rgba(201,107,74,.35), inset 0 1px 2px rgba(0,0,0,.25);
+  }
+  .switch.on .knob { transform: translateX(20px); background: #fff3ec; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+  .switch:active .knob { width: 20px; }
+  .switch.off:active .knob { transform: translateX(0); }
+  .switch.on:active .knob { transform: translateX(18px); }
+
+  /* ---------- buttons / pills ---------- */
+  .btn {
+    height: 34px; padding: 0 14px;
+    display: inline-flex; align-items: center; gap: 7px;
+    border-radius: 9px; border: 1px solid var(--line);
+    background: rgba(20,23,27,.6);
+    color: var(--bone); font-size: 13px; white-space: nowrap;
+    transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease), transform .1s ease, color .16s var(--ease);
+  }
+  .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .btn:hover { border-color: var(--oxide); box-shadow: var(--glow); background: var(--steel-hi); }
+  .btn:active { transform: scale(.97); }
+  .btn.oxide {
+    border-color: var(--oxide-dim); color: #fff6f0;
+    background: linear-gradient(180deg, #d07653, #b85b3d);
+    box-shadow: 0 2px 10px rgba(201,107,74,.28), inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  .btn.oxide:hover { background: linear-gradient(180deg, #de8460, #c46445); border-color: var(--oxide); box-shadow: 0 0 16px rgba(201,107,74,.45); }
+  .btn.danger:hover, .btn.danger.armed {
+    border-color: #b3392a; color: #fff;
+    background: rgba(179,57,42,.28);
+    box-shadow: 0 0 12px rgba(179,57,42,.35);
+  }
+  .btn:disabled { opacity: .55; cursor: default; box-shadow: none; transform: none; }
+  .pillstat {
+    display: inline-flex; align-items: center; gap: 6px;
+    font: 12px Consolas, "Cascadia Mono", monospace; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 999px;
+    padding: 5px 12px; background: var(--steel-lo); white-space: nowrap;
+  }
+  .pillstat b { color: var(--oxide-hi); font-weight: 600; }
+  .pillstat.good b { color: var(--good); }
+
+  /* ---------- about hero ---------- */
+  .hero { display: flex; align-items: center; gap: 18px; padding: 20px 18px; }
+  .hero .mark {
+    width: 54px; height: 54px; border-radius: 12px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(20,23,27,.8); border: 1px solid rgba(255,255,255,.10);
+    font-size: 27px; font-weight: 700; letter-spacing: .5px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  .hero .mark span { color: var(--oxide); }
+  .hero .name { font-size: 16px; font-weight: 600; display: flex; align-items: baseline; gap: 10px; }
+  .hero .ver { font: 12px Consolas, "Cascadia Mono", monospace; color: var(--oxide); }
+  .hero .tag { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+  .hero .chips { display: flex; gap: 6px; margin-top: 9px; flex-wrap: wrap; }
+  .chip { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; background: var(--steel-lo); }
+
+  .foot { margin-top: 6px; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; opacity: .8; }
+  .empty { display: none; text-align: center; padding: 60px 20px; color: var(--muted); }
+  .empty.show { display: block; }
+  .empty .big { font-size: 15px; color: var(--bone); margin-bottom: 4px; }
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">
+    <span class="fe">Fe<span>rrum</span></span>
+    <span class="sep">/</span>
+    <span class="crumb">settings</span>
+  </div>
+  <div class="search">
+    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+    <input id="q" type="text" placeholder="Search settings" spellcheck="false" autocomplete="off" aria-label="Search settings">
+  </div>
+</header>
+
+<div class="shell">
+  <nav class="side" id="nav" aria-label="Settings sections">
+    <div class="lbl">Settings</div>
+    <a class="item active" href="#autofill" data-sec="autofill">
+      <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>
+      <span>Autofill and passwords</span>
+    </a>
+    <a class="item" href="#privacy" data-sec="privacy">
+      <svg viewBox="0 0 24 24"><path d="M12 3l7 3v5c0 4.5-2.9 8.2-7 10-4.1-1.8-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>
+      <span>Privacy and security</span>
+    </a>
+    <a class="item" href="#performance" data-sec="performance">
+      <svg viewBox="0 0 24 24"><path d="M4.5 17a8 8 0 1115 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.2"/></svg>
+      <span>Performance</span>
+    </a>
+    <a class="item" href="#appearance" data-sec="appearance">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 8a4 4 0 010 8" fill="currentColor" stroke="none"/></svg>
+      <span>Appearance</span>
+    </a>
+    <a class="item" href="#about" data-sec="about">
+      <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r=".8" fill="currentColor" stroke="none"/></svg>
+      <span>About Ferrum</span>
+    </a>
+  </nav>
+
+  <main class="main" id="main">
+    <div class="empty" id="noMatch">
+      <div class="big">No settings match</div>
+      <div>Try a different word.</div>
+    </div>
+
+    <section class="sec" id="autofill">
+      <div class="head"><h2>Autofill and passwords</h2><span class="kicker">01</span></div>
+      <div class="card">
+        <div class="row">
+          <div class="txt">
+            <div class="t">Password autofill</div>
+            <div class="s">Automatically fills your saved username and password on sign-in pages. Nothing is sent anywhere — the vault stays on this PC, encrypted with Windows DPAPI.</div>
+          </div>
+          <div class="ctl">
+            <button class="switch {{AUTOFILL_CLASS}}" id="swAutofill" role="switch" aria-checked="{{AUTOFILL_ARIA}}" aria-label="Password autofill"><span class="knob"></span></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Saved passwords</div>
+            <div class="s">Imported from your Chrome password export. Ferrum fills them in for you; just press Log in.</div>
+          </div>
+          <div class="ctl"><span class="pillstat"><b>{{VAULT}}</b> saved</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="privacy">
+      <div class="head"><h2>Privacy and security</h2><span class="kicker">02</span></div>
+      <div class="card">
+        <div class="row">
+          <div class="txt">
+            <div class="t">Browsing history</div>
+            <div class="s">Remembers the pages you visit so you can find them again. Turn it off and new visits won't be recorded.</div>
+          </div>
+          <div class="ctl">
+            <button class="switch {{HISTORY_CLASS}}" id="swHistory" role="switch" aria-checked="{{HISTORY_ARIA}}" aria-label="Browsing history"><span class="knob"></span></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">History</div>
+            <div class="s">Search, reopen and remove the pages you've visited.</div>
+          </div>
+          <div class="ctl">
+            <button class="btn" id="openHistory">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+              Open history
+            </button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Clear browsing data</div>
+            <div class="s">Deletes the entire history list from this PC. Can't be undone.</div>
+          </div>
+          <div class="ctl">
+            <button class="btn danger" id="clearHistory">Clear history</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="performance">
+      <div class="head"><h2>Performance</h2><span class="kicker">03</span></div>
+      <div class="card">
+        <div class="row">
+          <div class="txt">
+            <div class="t">Fe Control</div>
+            <div class="s">Live CPU and RAM meters, a CPU limiter, a RAM ceiling and a Trim&nbsp;RAM button — all in one side panel.</div>
+          </div>
+          <div class="ctl">
+            <button class="btn oxide" id="openFe">
+              <svg viewBox="0 0 24 24"><path d="M4.5 17a8 8 0 1115 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.2"/></svg>
+              Open Fe Control
+            </button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Memory saver</div>
+            <div class="s">Background tabs idle for more than 60 seconds are put to sleep while Ferrum isn't in front, and wake up when you click them.</div>
+          </div>
+          <div class="ctl"><span class="pillstat good"><b>On</b> automatic</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="appearance">
+      <div class="head"><h2>Appearance</h2><span class="kicker">04</span></div>
+      <div class="card">
+        <div class="row">
+          <div class="txt">
+            <div class="t">Theme</div>
+            <div class="s">Dark steel with oxide accents — a molten edge, glass cards and a shader background that follows your pointer.</div>
+          </div>
+          <div class="ctl"><span class="pillstat"><b>Ferrum</b> dark · steel / oxide</span></div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Motion</div>
+            <div class="s">Page fade-ins, tab glow and the top-edge sweep. Follows Windows "Show animations" (reduce motion turns it off).</div>
+          </div>
+          <div class="ctl"><span class="pillstat"><b>On</b> system</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="about">
+      <div class="head"><h2>About Ferrum</h2><span class="kicker">05</span></div>
+      <div class="card">
+        <div class="hero">
+          <div class="mark">Fe<span>.</span></div>
+          <div>
+            <div class="name">Ferrum <span class="ver">{{VERSION}}</span></div>
+            <div class="tag">A browser built in Rust — fast, quiet, and yours.</div>
+            <div class="chips"><span class="chip">rust</span><span class="chip">webview2</span><span class="chip">job-objects</span><span class="chip">dpapi vault</span></div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Settings are local</div>
+            <div class="s">Saved on this PC in <span style="font-family:Consolas,monospace">%APPDATA%\ferrum\settings.txt</span>. Nothing syncs to a cloud account.</div>
+          </div>
+          <div class="ctl"><span class="pillstat">this PC only</span></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="foot">Ferrum {{VERSION}} · settings</div>
+  </main>
+</div>
+
+<script>
+(function () {
+  function send(m) {
+    try { window.ipc.postMessage(m); }
+    catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
+  }
+  // tell the shell this tab is the built-in Settings page
+  send('internal|settings');
+
+  // ---- switches ----
+  function wireSwitch(id, key) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('click', function () {
+      var on = !el.classList.contains('on');
+      el.classList.toggle('on', on);
+      el.classList.toggle('off', !on);
+      el.setAttribute('aria-checked', on ? 'true' : 'false');
+      send('set|' + key + ':' + (on ? 1 : 0));
+    });
+  }
+  wireSwitch('swAutofill', 'autofill');
+  wireSwitch('swHistory', 'history');
+
+  // ---- actions ----
+  document.getElementById('openHistory').onclick = function () { send('nav|history'); };
+  document.getElementById('openFe').onclick = function () { send('openpanel|'); };
+
+  var clearBtn = document.getElementById('clearHistory');
+  clearBtn.onclick = function () {
+    if (!clearBtn.dataset.armed) {
+      clearBtn.dataset.armed = '1';
+      clearBtn.classList.add('armed');
+      clearBtn.textContent = 'Click again to clear';
+      return;
+    }
+    clearBtn.dataset.armed = '';
+    clearBtn.classList.remove('armed');
+    clearBtn.textContent = 'History cleared';
+    clearBtn.disabled = true;
+    send('set|clearhistory');
+    setTimeout(function () {
+      clearBtn.textContent = 'Clear history';
+      clearBtn.disabled = false;
+    }, 2000);
+  };
+
+  // ---- sidebar: smooth scroll + active section on scroll ----
+  var links = Array.prototype.slice.call(document.querySelectorAll('.side .item'));
+  var secs = links.map(function (a) { return document.getElementById(a.dataset.sec); });
+  function setActive(idx) {
+    links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
+  }
+  links.forEach(function (a, i) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      setActive(i);
+      if (secs[i]) secs[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+  addEventListener('scroll', function () {
+    var best = 0;
+    for (var i = 0; i < secs.length; i++) {
+      if (!secs[i]) continue;
+      if (secs[i].getBoundingClientRect().top <= 130) best = i;
+    }
+    setActive(best);
+  }, { passive: true });
+
+  // ---- search settings: filter rows ----
+  var q = document.getElementById('q');
+  var noMatch = document.getElementById('noMatch');
+  q.addEventListener('input', function () {
+    var s = q.value.trim().toLowerCase();
+    var anyRow = false;
+    Array.prototype.forEach.call(document.querySelectorAll('.row'), function (row) {
+      var hit = !s || row.textContent.toLowerCase().indexOf(s) !== -1;
+      row.style.display = hit ? '' : 'none';
+      if (hit) anyRow = true;
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.sec'), function (sec) {
+      var any = Array.prototype.some.call(sec.querySelectorAll('.row'), function (r) {
+        return r.style.display !== 'none';
+      });
+      sec.style.display = any ? '' : 'none';
+    });
+    noMatch.classList.toggle('show', !anyRow);
+  });
+})();
+</script>
+</body>
+</html>
