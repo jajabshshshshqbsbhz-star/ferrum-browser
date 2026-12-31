@@ -3337,15 +3337,19 @@ fn init_script() -> String {
     });
   }
 
-  // Ferrum theme touches on every page: dark scrollbars + oxide selection
+  // Ferrum theme touches on every page: same dark, arrow-less, floating pill
+  // scrollbar as the built-in pages (opaque dark track here so light sites can
+  // never show white through the lane) + oxide selection
   var fc = document.createElement('style');
   fc.textContent = [
-    '::-webkit-scrollbar{width:11px;height:11px}',
+    '::-webkit-scrollbar{width:11px;height:11px;background:#14171b}',
     '::-webkit-scrollbar-track{background:#14171b}',
-    '::-webkit-scrollbar-thumb{background:#2a3038;border-radius:6px;border:2px solid #14171b}',
-    '::-webkit-scrollbar-thumb:hover{background:#c96b4a}',
-    '::-webkit-scrollbar-corner{background:transparent;width:0;height:0}',
-    '::-webkit-scrollbar-button{display:none}',
+    '::-webkit-scrollbar-track-piece{background:#14171b}',
+    '::-webkit-scrollbar-button{display:none;width:0;height:0}',
+    '::-webkit-scrollbar-corner{background:#14171b}',
+    '::-webkit-scrollbar-thumb{background-color:#343d48;border:3px solid transparent;border-radius:99px;background-clip:padding-box;min-height:40px;min-width:40px}',
+    '::-webkit-scrollbar-thumb:hover{background-color:#c96b4a}',
+    '::-webkit-scrollbar-thumb:active{background-color:#e8977a}',
     '::selection{background:rgba(201,107,74,.55)}'
   ].join('');
   (document.head || document.documentElement).appendChild(fc);

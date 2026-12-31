@@ -34,11 +34,21 @@
     -webkit-font-smoothing: antialiased;
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-  /* thin Ferrum scrollbars + oxide selection */
-  ::-webkit-scrollbar { width: 11px; height: 11px; }
+  /* unified Ferrum scrollbars + oxide selection: dark, thin, arrow-less, floating pill thumb */
+  ::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #2a3038; border-radius: 6px; border: 2px solid #101216; }
-  ::-webkit-scrollbar-thumb:hover { background: var(--oxide); }
+  ::-webkit-scrollbar-track-piece { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background-color: #343d48;
+    border: 3px solid transparent;
+    border-radius: 99px;
+    background-clip: padding-box;
+    min-height: 40px; min-width: 40px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--oxide); }
+  ::-webkit-scrollbar-thumb:active { background-color: var(--oxide-hi); }
   input { caret-color: var(--oxide-hi); }
   ::selection { background: rgba(201,107,74,.45); }
   /* smooth entrance: top bar drops in, sections rise one after another */

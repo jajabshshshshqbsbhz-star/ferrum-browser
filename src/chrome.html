@@ -18,6 +18,7 @@
     --bloom: 0 0 18px rgba(201,107,74,.40), 0 0 46px rgba(201,107,74,.16);
     --bloom-soft: 0 0 14px rgba(201,107,74,.24);
     --sheen: linear-gradient(180deg, rgba(255,255,255,.05), rgba(255,255,255,0) 58%);
+    color-scheme: dark;
   }
   * { margin: 0; padding: 0; box-sizing: border-box; }
   html, body {
@@ -29,6 +30,23 @@
     -webkit-font-smoothing: antialiased;
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+  /* unified Ferrum scrollbars: dark, thin, arrow-less, floating pill thumb that warms to oxide on hover.
+     Buttons are explicitly zeroed so no classic Windows arrow buttons can ever appear. */
+  ::-webkit-scrollbar { width: 11px; height: 11px; background: transparent; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-track-piece { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-thumb {
+    background-color: #343d48;
+    border: 3px solid transparent;
+    border-radius: 99px;
+    background-clip: padding-box;
+    min-height: 40px; min-width: 40px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--oxide); }
+  ::-webkit-scrollbar-thumb:active { background-color: var(--oxide-hi); }
 
   body { display: grid; grid-template-columns: 56px 1fr; grid-template-rows: 56px 34px 1fr; }
   #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
@@ -481,7 +499,7 @@
     border-left: 1px solid var(--line);
     border-top: 1px solid rgba(201,107,74,.25);
     box-shadow: -14px 0 38px rgba(0,0,0,.5), -2px 0 22px rgba(201,107,74,.07);
-    padding: 12px 14px 12px;
+    padding: 12px 8px 12px 14px;
     display: flex; flex-direction: column; gap: 8px;
     transform: translateX(100%);
     visibility: hidden; /* keeps backdrop-filter off the compositor while closed */
@@ -502,9 +520,6 @@
   .panel.open > *:nth-child(4) { animation-delay: .10s; }
   .panel.open > *:nth-child(5) { animation-delay: .12s; }
   .panel.open > *:nth-child(n+6) { animation-delay: .14s; }
-  .panel::-webkit-scrollbar { width: 6px; }
-  .panel::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
-  .panel::-webkit-scrollbar-thumb:hover { background: var(--oxide-dim); }
 
   .phead { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; }
   .ptitle { flex: 1; min-width: 0; }
