@@ -118,7 +118,6 @@
   .cell .sym { font-weight: 700; font-size: 18px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
   .cell:hover .sym { transform: scale(1.12); }
   .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
-  .cell .num { font-size: 10px; color: var(--muted); font-family: Consolas, monospace; line-height: 1; }
 
   /* ---------- toolbar ---------- */
   .bar {
@@ -205,10 +204,6 @@
 
   .right { display: flex; align-items: center; gap: 6px; flex: none; }
   .right .gauge { width: 34px; height: 34px; border-radius: 9px; }
-
-  .yt { width: auto; height: 32px; padding: 0 14px; gap: 7px; font-family: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 16px; }
-  .yt svg { width: 15px; height: 15px; }
-  .yt:hover { border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow); }
 
   .gauge.active { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
   .gauge.active svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
@@ -417,19 +412,19 @@
   .tab .t-x:hover { background: #b3392a; color: #fff; opacity: 1; transform: scale(1.08); }
   .tab .t-x svg { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
-  .newtab { flex: none; width: 26px; height: 26px; border-radius: 8px; position: relative; z-index: 1; }
-  .newtab svg { width: 13px; height: 13px; transition: transform .36s var(--ease-spring); }
-  .newtab:hover svg { transform: rotate(90deg); }
-  /* keep the + reachable at the right edge while tabs scroll under it */
+  /* keep the + reachable at the right edge while tabs scroll under it; the
+     opaque fill stops tabs scrolling underneath from bleeding through */
   .newtab {
+    flex: none; width: 26px; height: 26px; border-radius: 8px; z-index: 1;
     position: sticky; right: 0;
     color: var(--muted);
-    /* opaque so tabs scrolling underneath never bleed through */
     background: #21262e;
     border: 1px solid rgba(255,255,255,.09);
     box-shadow: -6px 0 10px -4px rgba(13,16,20,.9);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease);
   }
+  .newtab svg { width: 13px; height: 13px; transition: transform .36s var(--ease-spring); }
+  .newtab:hover svg { transform: rotate(90deg); }
   .newtab:hover {
     color: var(--oxide-hi);
     background: #2a2529;
@@ -724,7 +719,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.3.8</b></div>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.3.9</b></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1205,12 +1200,18 @@
 
   // address bar: never overwrite what the user is typing; apply the real URL
   // when the field loses focus. Esc cancels the edit.
-  var addrDirty = false, addrPending = null;
+  var addrDirty = false, addrPending = null, lastUrl = '';
   addr.addEventListener('focus', function () { addr.select(); });
   addr.addEventListener('input', function () { addrDirty = true; });
   addr.addEventListener('blur', function () {
+    var wasDirty = addrDirty;
     addrDirty = false;
-    if (addrPending !== null) { addr.value = addrPending; addrPending = null; }
+    if (addrPending !== null) {
+      lastUrl = addrPending; addr.value = addrPending; addrPending = null;
+    } else if (wasDirty) {
+      // clicked away without pressing Enter → revert to the real URL, like Chrome
+      addr.value = lastUrl;
+    }
   });
   addr.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
@@ -1221,7 +1222,8 @@
       addr.blur();
       showPour(true);
     } else if (e.key === 'Escape') {
-      addrDirty = false;
+      addrDirty = false; addrPending = null;
+      addr.value = lastUrl; // Esc always puts the current URL back
       addr.blur();
     }
   });
@@ -1403,6 +1405,7 @@
   window.ferrumUrl = function (u) {
     showPour(false);
     if (document.activeElement === addr && addrDirty) { addrPending = u; return; }
+    lastUrl = u;
     addr.value = u;
     addrDirty = false; addrPending = null;
     starEnable(u);

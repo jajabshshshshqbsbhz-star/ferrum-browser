@@ -448,13 +448,17 @@
     return row;
   }
 
+  // first timestamp seen for each day key (sidebar labels) — rebuilt on every
+  // render so removing entries can never leave a stale label behind
+  var DAY_TS = {};
   function render() {
     var q = state.q.trim().toLowerCase();
     var counts = {};
     var keys = [];
+    DAY_TS = {};
     for (var i = 0; i < DATA.length; i++) {
       var k = dayKey(DATA[i].ts);
-      if (!counts[k]) { counts[k] = 0; keys.push(k); }
+      if (!counts[k]) { counts[k] = 0; keys.push(k); DAY_TS[k] = DATA[i].ts; }
       counts[k]++;
     }
 
@@ -532,13 +536,6 @@
       list.appendChild(head);
       list.appendChild(card);
     });
-  }
-
-  // first timestamp seen for each day key (for the sidebar labels)
-  var DAY_TS = {};
-  for (var i = 0; i < DATA.length; i++) {
-    var k = dayKey(DATA[i].ts);
-    if (!DAY_TS[k]) DAY_TS[k] = DATA[i].ts;
   }
 
   // ---- search ----

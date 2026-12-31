@@ -8,13 +8,12 @@ fn main() {
         res.set_icon("icon.ico");
         res.set("FileDescription", "Ferrum");
         res.set("ProductName", "Ferrum");
-        res.set("FileVersion", "0.3.8");
-        res.set("ProductVersion", "0.3.8");
+        res.set("FileVersion", "0.3.9");
+        res.set("ProductVersion", "0.3.9");
         res.set("OriginalFilename", "ferrum.exe");
         res.set("LegalCopyright", "Ferrum");
-        match res.compile() {
-            Ok(()) => println!("cargo:warning=winresource: icon + version embedded"),
-            Err(e) => println!("cargo:warning=winresource failed: {e}"),
+        if let Err(e) = res.compile() {
+            println!("cargo:warning=winresource failed: {e}");
         }
     }
     println!("cargo:rerun-if-changed=icon.ico");

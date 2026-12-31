@@ -66,7 +66,6 @@ enum Msg {
     /// Ctrl+Shift+T — reopen the last closed tab
     ReopenClosed,
     TabSwitch(u64),
-    TabHome(u64),
     TabClose(u64),
     Trimmed(u64),
     /// periodic memory-saver tick
@@ -78,7 +77,6 @@ enum Msg {
 /// The last few closed tabs, so Ctrl+Shift+T can bring them back.
 struct ClosedTab {
     url: String,
-    title: String,
     internal: String,
 }
 
@@ -88,6 +86,8 @@ struct Tab {
     view: Option<Rc<WebView>>,
     title: String,
     url: String,
+    /// last URL written to history.tsv from this tab (dedupes title updates)
+    hist_url: String,
     is_home: bool,
     /// built-in page shown in this tab: "home", "history", "settings",
     /// "downloads" or ""
@@ -169,29 +169,30 @@ fn main() -> wry::Result<()> {
     }));
 
     // ---- Job Object: kill-children-on-exit + real CPU/RAM limiters ----
+    // The handle stays open for the life of the process (the OS closes it at
+    // exit, and KILL_ON_JOB_CLOSE then takes the engine tree down with us).
+    let mut job_armed = false;
     let job: Rc<HANDLE> = {
         let j = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         if !j.is_null() {
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = unsafe { std::mem::zeroed() };
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let ok = unsafe {
+            let configured = unsafe {
                 SetInformationJobObject(
                     j,
                     JobObjectExtendedLimitInformation,
                     &info as *const _ as *const std::ffi::c_void,
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
                 )
-            };
-            if ok == 1 {
-                unsafe { AssignProcessToJobObject(j, GetCurrentProcess()) };
-                std::mem::forget(j); // never close: KILL_ON_JOB_CLOSE would end the tree
-            }
+            } == 1;
+            job_armed = configured
+                && unsafe { AssignProcessToJobObject(j, GetCurrentProcess()) } == 1;
             Rc::new(j)
         } else {
             Rc::new(std::ptr::null_mut())
         }
     };
-    let job_ok = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(!job.is_null()));
+    let job_ok = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(job_armed));
 
     // ---------------- chrome webview (toolbar + tab strip + rail) -------
     let ch_slot = chrome_slot.clone();
@@ -357,7 +358,6 @@ fn main() -> wry::Result<()> {
                             } else if let Some((what, val)) = arg.split_once(':') {
                                 let msg = match what {
                                     "switch" => val.parse::<u64>().ok().map(Msg::TabSwitch),
-                                    "home" => val.parse::<u64>().ok().map(Msg::TabHome),
                                     "close" => val.parse::<u64>().ok().map(Msg::TabClose),
                                     _ => None,
                                 };
@@ -476,7 +476,7 @@ fn main() -> wry::Result<()> {
         // One persistent PDH query (it used to open/close the query and re-add
         // both wildcard counters every second). Tree pids are snapshotted once
         // per tick and every process handle is opened once, for RAM + CPU.
-        let mut pdh = PdhPrivateWs::new();
+        let pdh = PdhPrivateWs::new();
         let mut last_cpu = tree_totals(&tree_pids()).2;
         let mut last_t = std::time::Instant::now();
         loop {
@@ -522,16 +522,10 @@ fn main() -> wry::Result<()> {
     }
 
     let panel_open = Rc::new(std::cell::Cell::new(false));
-    // idle auto-trim: unfocused for 5s → drop working sets (pill sinks to
-    // the ~100 MB range Task Manager shows for backgrounded browsers)
-    let focus_gen = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
-    let focused = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
     let tabs_run = tabs.clone();
     let chrome_run = chrome.clone();
     let init_run = init.clone();
     let chrome_slot_run = chrome_slot.clone();
-    let focus_gen_run = focus_gen.clone();
-    let focused_run = focused.clone();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -540,7 +534,6 @@ fn main() -> wry::Result<()> {
                 // event flips false when focus moves into a child webview, which
                 // made the trim loop and shader pause run while browsing).
                 let fg = is_foreground(window.hwnd());
-                focused_run.store(fg, Ordering::Relaxed);
                 // one WebView2 evaluate per tick instead of three: the chrome
                 // layer's ferrumTick() fans out to stats + RAM pill + focus.
                 let stats = format!(
@@ -628,7 +621,6 @@ fn main() -> wry::Result<()> {
                 materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run);
                 let s = window.inner_size();
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
-                let _ = chrome_run.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
             }
             Event::UserEvent(Msg::ReopenClosed) => {
                 let reopened = tabs_run.borrow_mut().closed.pop();
@@ -702,7 +694,6 @@ fn main() -> wry::Result<()> {
                 // memory saver: only while Ferrum is NOT the foreground window —
                 // never discard/trim things the user is actively looking at
                 let fg = is_foreground(window.hwnd());
-                focused_run.store(fg, Ordering::Relaxed);
                 if !fg {
                     let now = std::time::Instant::now();
                     let active = tabs_run.borrow().active;
@@ -727,38 +718,6 @@ fn main() -> wry::Result<()> {
                     let _ = trim_tree();
                 }
             }
-            Event::UserEvent(Msg::TabHome(id)) => {
-                // clicking the active tab goes to the Ferrum home screen —
-                // and never reloads if it's already there
-                let is_home = match tabs_run.borrow().tabs.iter().find(|t| t.id == id) {
-                    Some(t) => t.is_home,
-                    None => true,
-                };
-                if !is_home {
-                    reset_find(&chrome_run, &tabs_run);
-                    tabs_run.borrow_mut().active = id;
-                    {
-                        let mut ts = tabs_run.borrow_mut();
-                        if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
-                            t.is_home = true;
-                            t.internal = "home".to_string();
-                            t.url.clear();
-                            t.title = "Home".to_string();
-                        }
-                    }
-                    let view = tabs_run
-                        .borrow()
-                        .tabs
-                        .iter()
-                        .find(|t| t.id == id)
-                        .and_then(|t| t.view.clone());
-                    if let Some(v) = view {
-                        let _ = v.load_html(&home_page_html());
-                    }
-                    let s = window.inner_size();
-                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
-                }
-            }
             Event::UserEvent(Msg::TabClose(id)) => {
                 if tabs_run.borrow().active == id {
                     reset_find(&chrome_run, &tabs_run);
@@ -768,7 +727,6 @@ fn main() -> wry::Result<()> {
                     // remember what was closed so Ctrl+Shift+T can reopen it
                     let closed_info = ts.tabs.iter().find(|t| t.id == id).map(|t| ClosedTab {
                         url: t.url.clone(),
-                        title: t.title.clone(),
                         internal: t.internal.clone(),
                     });
                     if let Some(c) = closed_info {
@@ -869,6 +827,7 @@ fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
         view: None,
         title,
         url,
+        hist_url: String::new(),
         is_home,
         internal: internal.to_string(),
         zoom: 1.0,
@@ -884,23 +843,40 @@ fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
     let id = ts.next_id;
     ts.next_id += 1;
     ts.active = id;
-    let title = match kind {
-        "settings" => "Settings",
-        "history" => "History",
-        "downloads" => "Downloads",
-        _ => "Home",
-    };
+    let title = internal_title(kind);
     ts.tabs.push(Tab {
         id,
         view: None,
         title: title.to_string(),
         url: String::new(),
+        hist_url: String::new(),
         is_home: kind == "home",
         internal: kind.to_string(),
         zoom: 1.0,
         last_active: std::time::Instant::now(),
     });
     id
+}
+
+/// Display title for a built-in page tab.
+fn internal_title(kind: &str) -> &'static str {
+    match kind {
+        "settings" => "Settings",
+        "history" => "History",
+        "downloads" => "Downloads",
+        _ => "Home",
+    }
+}
+
+/// HTML document for a built-in page ("home" / "settings" / "history" / "downloads").
+fn internal_page_html(kind: &str) -> Option<String> {
+    match kind {
+        "home" => Some(home_page_html()),
+        "settings" => Some(settings_page_html()),
+        "history" => Some(history_page_html()),
+        "downloads" => Some(downloads_page_html()),
+        _ => None,
+    }
 }
 
 /// Give a built-in page its own tab: focus the existing Settings / History /
@@ -940,12 +916,7 @@ fn open_internal_tab(
     materialize_tab(window, tabs, chrome_slot, init, id, proxy);
     if was_live {
         // already running: reload the built-in page so its data is up to date
-        let html = match kind {
-            "settings" => Some(settings_page_html()),
-            "history" => Some(history_page_html()),
-            "downloads" => Some(downloads_page_html()),
-            _ => None,
-        };
+        let html = internal_page_html(kind);
         let view = tabs
             .borrow()
             .tabs
@@ -989,7 +960,7 @@ fn materialize_tab(
     let proxy_dl1 = proxy.clone();
     let proxy_dl2 = proxy.clone();
     let proxy_nav = proxy.clone();
-    let mut builder = WebViewBuilder::new()
+    let builder = WebViewBuilder::new()
         .with_bounds(Rect {
             position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
                 .into(),
@@ -1062,6 +1033,7 @@ fn materialize_tab(
                             let mut ts = tabs_cl.borrow_mut();
                             if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
                                 t.url = arg.to_string();
+                                t.hist_url.clear(); // new navigation → next title logs a visit
                                 t.is_home = false;
                                 t.internal.clear();
                                 t.title = host_of(arg).unwrap_or_else(|| arg.to_string());
@@ -1094,18 +1066,27 @@ fn materialize_tab(
                         }
                     }
                     "title" => {
-                        let mut ts = tabs_cl.borrow_mut();
-                        if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
-                            if !arg.is_empty() {
-                                let mut s = arg.chars().take(46).collect::<String>();
-                                if arg.chars().count() > 46 {
-                                    s.push('…');
+                        let mut logged: Option<(String, String)> = None;
+                        {
+                            let mut ts = tabs_cl.borrow_mut();
+                            if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
+                                if !arg.is_empty() {
+                                    let mut s = arg.chars().take(46).collect::<String>();
+                                    if arg.chars().count() > 46 {
+                                        s.push('…');
+                                    }
+                                    t.title = s;
+                                    // one history row per navigation, not per title change
+                                    if !t.url.is_empty() && t.hist_url != t.url {
+                                        t.hist_url = t.url.clone();
+                                        logged = Some((t.url.clone(), arg.to_string()));
+                                    }
                                 }
-                                t.title = s;
-                                record_history(&t.url, arg);
                             }
                         }
-                        drop(ts);
+                        if let Some((url, title)) = logged {
+                            record_history(&url, &title);
+                        }
                         push_tabs(&ch_cl, &tabs_cl);
                         save_session(&tabs_cl);
                     }
@@ -1339,32 +1320,23 @@ fn materialize_tab(
                 }
             }
         });
-    let view = Rc::new(if internal == "settings" {
-        builder
-            .with_html(settings_page_html())
-            .build_as_child(window)
-            .expect("create tab webview")
-    } else if internal == "history" {
-        builder
-            .with_html(history_page_html())
-            .build_as_child(window)
-            .expect("create tab webview")
-    } else if internal == "downloads" {
-        builder
-            .with_html(downloads_page_html())
-            .build_as_child(window)
-            .expect("create tab webview")
+    let page = internal_page_html(&internal);
+    let built = if let Some(html) = page {
+        builder.with_html(&html).build_as_child(window)
     } else if start_url.is_empty() {
-        builder
-            .with_html(&home_page_html())
-            .build_as_child(window)
-            .expect("create tab webview")
+        builder.with_html(&home_page_html()).build_as_child(window)
     } else {
-        builder
-            .with_url(start_url)
-            .build_as_child(window)
-            .expect("create tab webview")
-    });
+        builder.with_url(start_url).build_as_child(window)
+    };
+    // never crash the whole browser if the engine refuses a view — the tab
+    // simply stays a ghost and retries the next time it is clicked
+    let view = match built {
+        Ok(v) => Rc::new(v),
+        Err(e) => {
+            eprintln!("ferrum: could not create tab webview: {e}");
+            return;
+        }
+    };
     // restore this tab's zoom (ghosted tabs come back at their last zoom)
     if (zoom - 1.0).abs() > 0.001 {
         let _ = view.zoom(zoom);
@@ -1542,14 +1514,8 @@ fn apply_internal_state(tabs: &Shared<TabsState>, id: u64, arg: &str) {
                 t.internal = arg.to_string();
                 t.is_home = arg == "home";
                 t.url.clear();
-                t.title = match arg {
-                    "home" => "Home",
-                    "history" => "History",
-                    "settings" => "Settings",
-                    "downloads" => "Downloads",
-                    _ => "",
-                }
-                .to_string();
+                t.hist_url.clear();
+                t.title = internal_title(arg).to_string();
             }
             _ => {
                 t.internal.clear();
@@ -1569,20 +1535,11 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
         .find(|t| t.id == active)
         .map(|t| (t.view.clone(), t.internal.clone()));
     if let Some((Some(v), internal)) = found {
-        match internal.as_str() {
-            "home" => {
-                let _ = v.load_html(&home_page_html());
+        match internal_page_html(&internal) {
+            Some(html) => {
+                let _ = v.load_html(&html);
             }
-            "history" => {
-                let _ = v.load_html(&history_page_html());
-            }
-            "settings" => {
-                let _ = v.load_html(&settings_page_html());
-            }
-            "downloads" => {
-                let _ = v.load_html(&downloads_page_html());
-            }
-            _ => {
+            None => {
                 let _ = v.evaluate_script("location.reload()");
             }
         }
@@ -1596,23 +1553,8 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
 // --- helpers ---------------------------------------------------------
 
 fn do_nav(view: &WebView, arg: &str, chrome: Option<&WebView>) {
-    if arg == "home" {
-        let _ = view.load_html(&home_page_html());
-        if let Some(c) = chrome {
-            let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
-        }
-    } else if arg == "history" {
-        let _ = view.load_html(&history_page_html());
-        if let Some(c) = chrome {
-            let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
-        }
-    } else if arg == "settings" {
-        let _ = view.load_html(&settings_page_html());
-        if let Some(c) = chrome {
-            let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
-        }
-    } else if arg == "downloads" {
-        let _ = view.load_html(&downloads_page_html());
+    if let Some(html) = internal_page_html(arg) {
+        let _ = view.load_html(&html);
         if let Some(c) = chrome {
             let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
         }
@@ -1625,11 +1567,14 @@ fn do_nav(view: &WebView, arg: &str, chrome: Option<&WebView>) {
     }
 }
 
-/// "https://www.youtube.com/watch?v=x" -> "youtube.com"
+/// "https://www.youtube.com:443/watch?v=x" -> "youtube.com"
 fn host_of(url: &str) -> Option<String> {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
-    let host = rest.split(['/', '?', '#']).next()?;
-    let host = host.strip_prefix("www.").unwrap_or(host);
+    let authority = rest.split(['/', '?', '#']).next()?;
+    let hostport = authority.rsplit('@').next()?; // drop any "user:pass@"
+    let raw = hostport.split(':').next()?; // drop ":port"
+    let lower = raw.to_lowercase(); // before stripping "www." so "WWW." matches too
+    let host = lower.strip_prefix("www.").unwrap_or(&lower);
     if host.is_empty() {
         None
     } else {
@@ -1637,30 +1582,46 @@ fn host_of(url: &str) -> Option<String> {
     }
 }
 
+/// Escape a string for a double-quoted JS string literal inside evaluate_script.
+/// Astral characters (emoji in URLs / passwords / titles) become surrogate
+/// pairs; control characters are escaped too so nothing can break out.
 fn js_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str(" "),
+            '\n' => out.push(' '),
             '\r' => {}
-            _ => {
-                if (c as u32) < 128 || c.is_alphanumeric() {
-                    out.push(c);
-                } else {
-                    out.push_str(&format!("\\u{:04x}", c as u32));
-                }
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) > 0xFFFF => {
+                let v = c as u32 - 0x10000;
+                out.push_str(&format!(
+                    "\\u{:04x}\\u{:04x}",
+                    0xD800 + (v >> 10),
+                    0xDC00 + (v & 0x3FF)
+                ));
             }
+            c if (c as u32) < 128 || c.is_alphanumeric() => out.push(c),
+            c => out.push_str(&format!("\\u{:04x}", c as u32)),
         }
     }
     out
 }
 
+/// Home page of the search engine picked in Settings (empty address bar).
+fn search_home() -> &'static str {
+    match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => "https://duckduckgo.com",
+        2 => "https://www.bing.com",
+        _ => "https://www.google.com",
+    }
+}
+
 fn normalize_input(s: &str) -> String {
     let s = s.trim();
     if s.is_empty() {
-        return "https://www.google.com".to_string();
+        return search_home().to_string();
     }
     let looks_like_url = !s.contains(' ') && (s.contains('.') || s.contains(':'));
     if looks_like_url {
@@ -1670,16 +1631,16 @@ fn normalize_input(s: &str) -> String {
             format!("https://{}", s)
         }
     } else {
-        let q: String = s
-            .chars()
-            .map(|c| {
-                if c.is_ascii_alphanumeric() || "._-".contains(c) {
-                    c.to_string()
-                } else {
-                    format!("%{:02X}", c as u32)
-                }
-            })
-            .collect();
+        // percent-encode the UTF-8 bytes (letters, digits and . _ - stay readable)
+        // — the old char-as-hex code mangled non-ASCII searches ("中" → %4E2D)
+        let mut q = String::with_capacity(s.len() * 2);
+        for b in s.bytes() {
+            if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-') {
+                q.push(b as char);
+            } else {
+                q.push_str(&format!("%{:02X}", b));
+            }
+        }
         match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
             1 => format!("https://duckduckgo.com/?q={}", q),
             2 => format!("https://www.bing.com/search?q={}", q),
@@ -1932,52 +1893,54 @@ impl Drop for PdhPrivateWs {
     }
 }
 
-unsafe fn read_pdh_array(
+fn read_pdh_array(
     counter: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
 ) -> Option<Vec<(String, f64)>> {
     use windows_sys::Win32::System::Performance::*;
-    let mut size: u32 = 0;
-    let mut count: u32 = 0;
-    let st = PdhGetFormattedCounterArrayW(
-        counter,
-        PDH_FMT_DOUBLE,
-        &mut size,
-        &mut count,
-        std::ptr::null_mut(),
-    );
-    if st != PDH_MORE_DATA && st != 0 {
-        return None;
-    }
-    if size == 0 {
-        return Some(Vec::new());
-    }
-    // u64-backed buffer → 8-byte aligned, as PDH_FMT_COUNTERVALUE_ITEM_W requires
-    let mut buf: Vec<u64> = vec![0u64; (size as usize + 7) / 8];
-    let st2 = PdhGetFormattedCounterArrayW(
-        counter,
-        PDH_FMT_DOUBLE,
-        &mut size,
-        &mut count,
-        buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W,
-    );
-    if st2 != 0 {
-        return None;
-    }
-    let items = buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W;
-    let mut out = Vec::with_capacity(count as usize);
-    for i in 0..count as usize {
-        let it = &*items.add(i);
-        if it.szName.is_null() {
-            continue;
+    unsafe {
+        let mut size: u32 = 0;
+        let mut count: u32 = 0;
+        let st = PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut size,
+            &mut count,
+            std::ptr::null_mut(),
+        );
+        if st != PDH_MORE_DATA && st != 0 {
+            return None;
         }
-        let mut len = 0usize;
-        while *it.szName.add(len) != 0 {
-            len += 1;
+        if size == 0 {
+            return Some(Vec::new());
         }
-        let name = String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, len));
-        out.push((name, it.FmtValue.Anonymous.doubleValue));
+        // u64-backed buffer → 8-byte aligned, as PDH_FMT_COUNTERVALUE_ITEM_W requires
+        let mut buf: Vec<u64> = vec![0u64; (size as usize + 7) / 8];
+        let st2 = PdhGetFormattedCounterArrayW(
+            counter,
+            PDH_FMT_DOUBLE,
+            &mut size,
+            &mut count,
+            buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W,
+        );
+        if st2 != 0 {
+            return None;
+        }
+        let items = buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W;
+        let mut out = Vec::with_capacity(count as usize);
+        for i in 0..count as usize {
+            let it = &*items.add(i);
+            if it.szName.is_null() {
+                continue;
+            }
+            let mut len = 0usize;
+            while *it.szName.add(len) != 0 {
+                len += 1;
+            }
+            let name = String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, len));
+            out.push((name, it.FmtValue.Anonymous.doubleValue));
+        }
+        Some(out)
     }
-    Some(out)
 }
 
 /// Drop every tree process's working set, measuring each process right
@@ -2103,7 +2066,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.8";
+const APP_VERSION: &str = "0.3.9";
 
 /// Every update ever shipped: (version, [(headline, details)]). The what's-new
 /// dialog shows the newest release front and centre and folds older ones away.
@@ -2255,6 +2218,15 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             ("Small extras", "Download chip text slides in when a download starts or finishes, bookmark remove buttons and the search magnifier pop on hover, and everything uses the spring / decelerate curves"),
         ],
     ),
+    (
+        "0.3.9",
+        &[
+            ("Bug hunt: navigation & search", "Non-ASCII searches (café, 中文, emoji) now percent-encode as UTF-8 instead of broken %XXXX codes, astral characters survive the URL / password bridge intact (surrogate pairs instead of garbled escapes), and an empty submit opens the search engine you actually picked instead of always Google"),
+            ("Bug hunt: address bar & session", "Esc or clicking away from a half-typed address now puts the current URL back like Chrome does, and toggling 'Reopen tabs when Ferrum starts' off and back on writes the session file again instead of silently waiting for the next navigation"),
+            ("Bug hunt: privacy & robustness", "Password autofill only matches the exact host or a parent domain (never the reverse), Open / Show in folder canonicalizes paths so nothing outside Downloads can be reached, host parsing strips ports and user:info, and the app no longer panics if the engine refuses to create a tab view"),
+            ("Code health", "History is logged once per navigation per tab instead of on every title change (no more duplicate rows caused by other tabs), internal page loading is de-duplicated into one helper, dead code (TabHome, unused focus atomics, dead CSS, unused page hook) is gone, unit tests cover the tricky string helpers, and the build compiles with zero warnings"),
+        ],
+    ),
 ];
 
 fn version_seen_file() -> Option<std::path::PathBuf> {
@@ -2359,9 +2331,8 @@ fn clean_tsv(s: &str) -> String {
     s.replace('\t', " ").replace('\n', " ").replace('\r', " ")
 }
 
-static LAST_HISTORY_URL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
-
-/// Records one visit (deduped: only when the URL changes).
+/// Append one visit to history.tsv (the caller dedupes per tab, so title
+/// updates never spam the file).
 fn record_history(url: &str, title: &str) {
     if !SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) {
         return;
@@ -2369,13 +2340,6 @@ fn record_history(url: &str, title: &str) {
     let url = url.trim();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return;
-    }
-    {
-        let mut last = LAST_HISTORY_URL.lock().unwrap_or_else(|e| e.into_inner());
-        if last.as_deref() == Some(url) {
-            return;
-        }
-        *last = Some(url.to_string());
     }
     if let Some(p) = history_file() {
         if let Some(parent) = p.parent() {
@@ -2400,6 +2364,7 @@ fn json_str(s: &str) -> String {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' | '\r' | '\t' => out.push(' '),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
             '<' => out.push_str("\\u003c"),
             '>' => out.push_str("\\u003e"),
             '&' => out.push_str("\\u0026"),
@@ -2453,6 +2418,8 @@ fn handle_set(arg: &str) {
                     if let Some(p) = session_file() {
                         let _ = std::fs::remove_file(p);
                     }
+                    // forget the last snapshot so re-enabling writes the file again
+                    LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner()).clear();
                 }
             }
             "engine" => SEARCH_ENGINE.store(
@@ -2537,13 +2504,17 @@ fn handle_dlfile(arg: &str) {
             let _ = std::fs::write(p, "");
         }
     } else if let Some((what, path)) = arg.split_once('\t') {
+        // only files that really live inside the user's Downloads folder —
+        // canonicalized, so "Downloads\..\..\x" style paths can't escape it
         let p = std::path::PathBuf::from(path);
-        // only files inside the user's Downloads folder
-        if p.starts_with(downloads_dir()) && p.exists() {
+        let (Ok(real), Ok(root)) = (p.canonicalize(), downloads_dir().canonicalize()) else {
+            return;
+        };
+        if real.starts_with(&root) && real.is_file() {
             if what == "open" {
-                open_path(&p);
+                open_path(&real);
             } else {
-                reveal_path(&p);
+                reveal_path(&real);
             }
         }
     }
@@ -2796,8 +2767,10 @@ fn open_path(p: &std::path::Path) {
 /// Open Explorer with the file selected.
 fn reveal_path(p: &std::path::Path) {
     use std::os::windows::process::CommandExt;
+    // a literal quote would break explorer's /select,"..." argument
+    let clean = p.to_string_lossy().replace('"', "'");
     let _ = std::process::Command::new("explorer")
-        .raw_arg(format!("/select,\"{}\"", p.display()))
+        .raw_arg(format!("/select,\"{}\"", clean))
         .spawn();
 }
 
@@ -2992,16 +2965,10 @@ fn parse_csv_rows(text: &str) -> Vec<Vec<String>> {
 
 fn host_from_url(u: &str) -> Option<String> {
     let u = u.trim();
-    let rest = u
-        .strip_prefix("https://")
-        .or_else(|| u.strip_prefix("http://"))?;
-    let host = rest.split(['/', '?', '#']).next()?.trim();
-    let host = host.strip_prefix("www.").unwrap_or(host).to_lowercase();
-    if host.is_empty() {
-        None
-    } else {
-        Some(host)
+    if !(u.starts_with("https://") || u.starts_with("http://")) {
+        return None;
     }
+    host_of(u)
 }
 
 fn import_chrome_csv(text: &str) -> Vec<Cred> {
@@ -3103,11 +3070,11 @@ fn vault_lookup(hostname: &str) -> Option<(String, String)> {
     if h.is_empty() {
         return None;
     }
+    // only the exact host or a parent domain of the page (page "mail.x.com"
+    // matches saved "x.com") — never the other way round, so a password saved
+    // for one subdomain is never offered to the bare domain
     for c in vault() {
-        if c.host == h
-            || h.ends_with(&format!(".{}", c.host))
-            || c.host.ends_with(&format!(".{}", h))
-        {
+        if c.host == h || h.ends_with(&format!(".{}", c.host)) {
             return Some((c.user.clone(), c.pass.clone()));
         }
     }
@@ -3294,12 +3261,6 @@ fn init_script() -> String {
     var feStyle = document.createElement('style');
     feStyle.textContent =
       'html.fe-init{opacity:0} html{transition:opacity .6s cubic-bezier(.22,1,.36,1)}';
-    window.__feDip = function () {
-      var h = document.documentElement;
-      h.style.transition = 'none'; h.style.opacity = '0';
-      void h.offsetWidth;
-      h.style.transition = 'opacity .35s ease'; h.style.opacity = '1';
-    };
     document.documentElement.classList.add('fe-init');
     (document.head || document.documentElement).appendChild(feStyle);
     window.addEventListener('load', function () {
@@ -3412,3 +3373,55 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION,
     PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_input_keeps_urls_and_encodes_queries() {
+        // no test here touches SEARCH_ENGINE, so the default (Google) is stable
+        assert_eq!(normalize_input("example.com"), "https://example.com");
+        assert_eq!(normalize_input("https://example.com/x"), "https://example.com/x");
+        assert_eq!(normalize_input("  hello world "), "https://www.google.com/search?q=hello%20world");
+        // UTF-8 percent-encoding: café 中 used to become %E9 %4E2D garbage
+        assert_eq!(normalize_input("café 中"), "https://www.google.com/search?q=caf%C3%A9%20%E4%B8%AD");
+        assert_eq!(normalize_input("a+b&c=d"), "https://www.google.com/search?q=a%2Bb%26c%3Dd");
+        assert_eq!(normalize_input(""), "https://www.google.com");
+    }
+
+    #[test]
+    fn host_parsing_is_clean() {
+        assert_eq!(host_of("https://www.YouTube.com:443/watch?v=1").as_deref(), Some("youtube.com"));
+        assert_eq!(host_of("http://user:pw@example.com:8080/x").as_deref(), Some("example.com"));
+        assert_eq!(host_of("https://sub.example.com/").as_deref(), Some("sub.example.com"));
+        assert_eq!(host_of(""), None);
+        assert_eq!(host_from_url("ftp://example.com"), None);
+        assert_eq!(host_from_url("https://WWW.Example.com:8443/login").as_deref(), Some("example.com"));
+    }
+
+    #[test]
+    fn js_str_handles_astral_chars_and_quotes() {
+        assert_eq!(js_str("a\"b\\c"), "a\\\"b\\\\c");
+        // astral characters must become UTF-16 surrogate pairs, not \ud83d + "e00"
+        assert_eq!(js_str("x\u{1F600}y"), "x\\ud83d\\ude00y");
+        assert_eq!(js_str("line\nbreak"), "line break");
+        assert_eq!(js_str("a\u{0001}b"), "a\\u0001b");
+    }
+
+    #[test]
+    fn json_str_escapes_script_breakers() {
+        assert_eq!(json_str("</script>"), "\\u003c/script\\u003e");
+        assert_eq!(json_str("a\u{0007}b"), "a\\u0007b");
+        assert_eq!(json_str("x\u{2028}y"), "x\\u2028y");
+    }
+
+    #[test]
+    fn internal_pages_have_titles() {
+        assert_eq!(internal_title("settings"), "Settings");
+        assert_eq!(internal_title("history"), "History");
+        assert_eq!(internal_title("downloads"), "Downloads");
+        assert_eq!(internal_title("home"), "Home");
+        assert_eq!(internal_title("nonsense"), "Home");
+    }
+}
