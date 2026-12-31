@@ -402,13 +402,28 @@
     grid.appendChild(a);
   });
 
-  document.getElementById('q').addEventListener('keydown', function (e) {
+  var homeQ = document.getElementById('q');
+  homeQ.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
-      var v = e.target.value.trim();
+      var v = homeQ.value.trim();
       if (!v) return;
-      e.target.value = '';
+      homeQ.value = '';
       send('nav|' + v);
+    } else if (e.key === 'Escape' && homeQ.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      homeQ.value = '';
     }
+  });
+  // "/" jumps back into the search bar from anywhere on Home (like Settings / History)
+  addEventListener('keydown', function (e) {
+    if (e.key !== '/' || document.activeElement === homeQ) return;
+    var tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (document.getElementById('upd').classList.contains('show')) return;
+    e.preventDefault();
+    homeQ.focus();
+    homeQ.select();
   });
 
   // version in the bottom-right corner (no clock/timer any more)

@@ -719,7 +719,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.4.1</b></div>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.4.2</b></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1234,6 +1234,7 @@
     var name = '';
     if (e.key === 'F5' && !mod) name = 'reload';
     else if (e.key === 'F11' && !mod) name = 'fullscreen';
+    else if (mod && e.key === 'Tab') name = e.shiftKey ? 'prevtab' : 'nexttab';
     else if (mod && e.shiftKey && k === 't') name = 'reopen';
     else if (mod && e.shiftKey && k === 'd') name = 'duplicate';
     else if (mod && !e.shiftKey && k === 'l') name = 'locate';
@@ -1554,12 +1555,23 @@
   };
 
   // ---------- shortcuts (chrome keys + relayed from pages) ----------
+  // Ctrl+Tab / Ctrl+Shift+Tab: next / previous tab, wrapping around at both ends
+  function cycleTab(dir) {
+    var els = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+    if (els.length < 2) return;
+    var at = -1;
+    for (var i = 0; i < els.length; i++) if (els[i].classList.contains('active')) { at = i; break; }
+    var nxt = els[(at + dir + els.length) % els.length];
+    if (nxt && nxt.dataset.id) send('tab|switch:' + nxt.dataset.id);
+  }
   window.ferrumShortcut = function (name) {
     switch (name) {
       case 'newtab': send('tab|new'); break;
       case 'reopen': send('tab|reopen'); break;
       case 'duplicate': send('tab|duplicate'); break;
       case 'fullscreen': send('win|fullscreen'); break;
+      case 'nexttab': cycleTab(1); break;
+      case 'prevtab': cycleTab(-1); break;
       case 'close': if (activeTabId) send('tab|close:' + activeTabId); break;
       case 'reload': send('reload|'); break;
       case 'locate': addr.focus(); addr.select(); break;

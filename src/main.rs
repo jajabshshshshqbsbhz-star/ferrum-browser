@@ -1050,11 +1050,15 @@ fn materialize_tab(
                         {
                             let mut ts = tabs_cl.borrow_mut();
                             if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
+                                // only fall back to the hostname when the URL really
+                                // changed — same-URL reloads / replaceState keep the title
+                                if t.url != arg {
+                                    t.title = host_of(arg).unwrap_or_else(|| arg.to_string());
+                                    t.hist_url.clear(); // new navigation → next title logs a visit
+                                }
                                 t.url = arg.to_string();
-                                t.hist_url.clear(); // new navigation → next title logs a visit
                                 t.is_home = false;
                                 t.internal.clear();
-                                t.title = host_of(arg).unwrap_or_else(|| arg.to_string());
                             }
                             drop(ts);
                             push_tabs(&ch_cl, &tabs_cl);
@@ -2095,7 +2099,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.4.1";
+const APP_VERSION: &str = "0.4.2";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.
@@ -2272,6 +2276,14 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
         "0.4.1",
         &[
             ("Page titles reach the tab right away", "The title watcher used to attach to the existing <title> element before the page had parsed it and only retried after 1.5 seconds — any title change before then (and any swap of the title node) was silently missed, so tabs could stay stuck on the hostname. Tabs now follow the real page title from the first moment, through SPA routes, counters and late title swaps, via a cheap 500 ms title check"),
+        ],
+    ),
+    (
+        "0.4.2",
+        &[
+            ("Ctrl+Tab switches tabs", "Ctrl+Tab jumps to the next tab and Ctrl+Shift+Tab to the previous one, wrapping around at both ends — works from the browser chrome and while a page has keyboard focus"),
+            ("Home gets the same keyboard manners as Settings and History", "Press / anywhere on Home to jump back into the search bar (unless the What's-new dialog is open), and Esc clears typed text in the field"),
+            ("Tab titles stop flickering on same-URL updates", "Reloads and in-page replaceState calls no longer reset a tab's title to the hostname for a moment — it only falls back to the host when the URL actually changes"),
         ],
     ),
 ];
@@ -3148,6 +3160,7 @@ fn init_script() -> String {
     else if (e.altKey && !mod && e.key === 'ArrowRight') name = 'forward';
     else if (e.key === 'F5' && !mod) name = 'reload';
     else if (e.key === 'F11' && !mod) name = 'fullscreen';
+    else if (mod && e.key === 'Tab') name = e.shiftKey ? 'prevtab' : 'nexttab';
     else if (mod && e.shiftKey && k === 't') name = 'reopen';
     else if (mod && e.shiftKey && k === 'd') name = 'duplicate';
     else if (mod && !e.shiftKey && k === 't') name = 'newtab';
