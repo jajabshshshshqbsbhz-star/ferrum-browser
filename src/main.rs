@@ -2120,7 +2120,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.1.0";
+const APP_VERSION: &str = "0.2.0";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2152,18 +2152,24 @@ const UPDATES: &[(&str, &[&str])] = &[
         &[
             "First public release — source and downloads on GitHub",
             "Password vault — imports Chrome's exported passwords, DPAPI-encrypted, autofill on sign-in pages",
-            "History page — your Chrome history imported, grouped by day with search, favicons and per-entry remove",
-            "Settings page in its own tab (click the Fe cell) — autofill/history switches, clear browsing data, Open history, Open Fe Control",
+            "History page — your Chrome history imported, grouped by day with search",
+            "Settings page — autofill/history switches, clear browsing data",
             "Shader runs only on the Home page — zero GPU on YouTube and other sites, a cheap CSS ambient takes over elsewhere",
-            "UI polish — flicker-free tab strip, drag the window from the tab bar, address bar never overwrites while typing",
-            "Faster everything — Settings/History reuse the current tab and open instantly, lighter 1 Hz stats, smooth entrance animations",
-            "Find in page (Ctrl+F) with highlighted matches, match counter and Enter / Shift+Enter stepping",
-            "Zoom controls (Ctrl + / - / 0) with a toolbar zoom chip — each tab keeps its own zoom",
-            "Bookmarks — star in the address bar; saved bookmarks show up as a strip on the Home page",
-            "Downloads — saved to the Downloads folder with automatic unique names, live toolbar chip and a Downloads page",
-            "Shortcuts work inside pages too — Ctrl+T/W/L/R/F, Ctrl+Shift+T reopens closed tabs, Alt+Left/Right, F5",
-            "Closing with the window ✕ now flushes WebView2 data too (your sign-ins survive a restart)",
             "Disk-saver — WebView2 caches cleared at startup, disk cache capped at 50 MB",
+        ],
+    ),
+    (
+        "0.2.0",
+        &[
+            "Settings, History and Downloads open as a sheet over the page — not a tab. Your tabs stay exactly where they are (✕, Esc or Back closes it)",
+            "Find in page (Ctrl+F) — highlighted matches, live 3/17 counter, Enter / Shift+Enter stepping",
+            "Zoom — Ctrl + / − / 0; a toolbar chip shows the level and every tab keeps its own zoom",
+            "Bookmarks — star in the address bar; saved pages show up as a strip on the Home page",
+            "Downloads — saved to your Downloads folder with unique names, live toolbar chip and a Downloads page (Open / Show in folder)",
+            "Shortcuts work inside pages too — Ctrl+Shift+T reopens closed tabs, Ctrl+T/W/L/R/F, Alt+←/→, F5",
+            "History page: per-entry remove, clear browsing data, day filters",
+            "UI polish — oxide bloom, sheen cards, glowing switches, custom scrollbars, smooth entrance animations",
+            "Much lower CPU — the shader idles on a timer instead of 60 Hz wakeups, no-op blurs removed, off-screen list rows skip work (same look, same fps)",
         ],
     ),
 ];
