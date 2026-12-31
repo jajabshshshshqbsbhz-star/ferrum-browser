@@ -2095,7 +2095,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.4.0";
+const APP_VERSION: &str = "0.4.1";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.
@@ -2266,6 +2266,12 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             ("Changelog is always one click away", "Settings → About Ferrum has a new 'View changes' button: it jumps to Home and pops the full What's-new dialog (latest release plus every older one) so the version notes can be reread any time after the first-run popup is dismissed"),
             ("History search catches up with Settings", "Press / anywhere on the History page to jump to the search box (with the matching key hint in the field), and Esc clears the filter first before it falls through to closing the find bar or Fe Control panel"),
             ("Small polish", "Oxide text selection on Home too, and the new About row matches the rest of the Settings cards"),
+        ],
+    ),
+    (
+        "0.4.1",
+        &[
+            ("Page titles reach the tab right away", "The title watcher used to attach to the existing <title> element before the page had parsed it and only retried after 1.5 seconds — any title change before then (and any swap of the title node) was silently missed, so tabs could stay stuck on the hostname. Tabs now follow the real page title from the first moment, through SPA routes, counters and late title swaps, via a cheap 500 ms title check"),
         ],
     ),
 ];
@@ -3262,11 +3268,23 @@ fn init_script() -> String {
   // website hooks below (title watching, dark-page CSS, autofill, YouTube
   // tweaks) are only for real http(s) sites. Bail out early — zero extra work.
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+  var lastTitle = null, urlReported = false;
+  function reportTitle() {
+    // never send a title before the URL it belongs to — the shell resets the
+    // tab title to the hostname on every "url", so the order is url → title
+    if (!urlReported) return;
+    try {
+      var tt = document.title;
+      if (tt !== lastTitle) { lastTitle = tt; post('title|' + tt); }
+    } catch (e) {}
+  }
   function report() {
     var u = (location.protocol === 'http:' || location.protocol === 'https:')
       ? location.href : '';
+    urlReported = true;
     post('url|' + u);
-    try { post('title|' + document.title); } catch (e) {}
+    lastTitle = null; // url reset the tab title — always re-apply the real one
+    reportTitle();
   }
 
   window.addEventListener('load', report);
@@ -3275,16 +3293,11 @@ fn init_script() -> String {
   history.pushState = function () { hs.apply(history, arguments); report(); };
   var rs = history.replaceState;
   history.replaceState = function () { rs.apply(history, arguments); report(); };
-  var t = document.querySelector.bind(document);
-  function watchTitle() {
-    var el = t('title');
-    if (!el) return;
-    new MutationObserver(function () {
-      try { post('title|' + document.title); } catch (e) {}
-    }).observe(el, { childList: true, characterData: true, subtree: true });
-  }
-  watchTitle();
-  setTimeout(watchTitle, 1500);
+  // Titles can change at any moment (SPA routes, media session, counters) —
+  // even before load. A cheap 500 ms poll never misses one; the old
+  // MutationObserver only attached to an already-parsed <title>, so early
+  // and late title swaps were silently dropped.
+  setInterval(reportTitle, 500);
 
   // Ferrum dark pages: color-scheme dark (scrollbars, controls, and sites
   // like Google/YouTube that follow it natively), guaranteed dark
