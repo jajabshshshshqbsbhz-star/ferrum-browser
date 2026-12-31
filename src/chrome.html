@@ -640,7 +640,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.2.3</b></div>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.3.0</b></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1061,7 +1061,9 @@
     var code = e.code || '';
     var name = '';
     if (e.key === 'F5' && !mod) name = 'reload';
+    else if (e.key === 'F11' && !mod) name = 'fullscreen';
     else if (mod && e.shiftKey && k === 't') name = 'reopen';
+    else if (mod && e.shiftKey && k === 'd') name = 'duplicate';
     else if (mod && !e.shiftKey && k === 'l') name = 'locate';
     else if (mod && !e.shiftKey && k === 't') name = 'newtab';
     else if (mod && !e.shiftKey && k === 'w') name = 'close';
@@ -1072,7 +1074,8 @@
     else if (mod && (k === '0' || code === 'Numpad0')) name = 'zoomreset';
     else if (e.key === 'Escape') {
       if (findOpen) { closeFind(); return; }
-      if (panel.classList.contains('open')) togglePanel(false);
+      if (panel.classList.contains('open')) { togglePanel(false); return; }
+      if (isFullscreen) send('win|fullscreen');
       return;
     }
     if (!name) return;
@@ -1337,6 +1340,8 @@
     switch (name) {
       case 'newtab': send('tab|new'); break;
       case 'reopen': send('tab|reopen'); break;
+      case 'duplicate': send('tab|duplicate'); break;
+      case 'fullscreen': send('win|fullscreen'); break;
       case 'close': if (activeTabId) send('tab|close:' + activeTabId); break;
       case 'reload': send('reload|'); break;
       case 'locate': addr.focus(); addr.select(); break;
@@ -1348,6 +1353,10 @@
       case 'zoomreset': send('zoom|reset'); break;
     }
   };
+
+  // Rust keeps this in sync when F11 toggles fullscreen
+  var isFullscreen = false;
+  window.ferrumFullscreen = function (on) { isFullscreen = !!on; };
 
   // Esc hierarchy: close find bar, then Fe Control panel, then the sheet
   window.ferrumEsc = function () {

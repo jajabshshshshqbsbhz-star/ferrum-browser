@@ -51,6 +51,8 @@ enum Msg {
     WinMin,
     WinMax,
     WinClose,
+    /// F11 — toggle borderless fullscreen
+    Fullscreen,
     Drag,
     Panel(bool),
     /// chrome-layer modal opened/closed → hide the content webview so the
@@ -381,6 +383,21 @@ fn main() -> wry::Result<()> {
                                 proxy_ch.send_event(Msg::TabNew).map_err(|_| ())
                             } else if arg == "reopen" {
                                 proxy_ch.send_event(Msg::ReopenClosed).map_err(|_| ())
+                            } else if arg == "duplicate" {
+                                // Ctrl+Shift+D — same URL (or Home) in a fresh tab
+                                let active = tabs_ch.borrow().active;
+                                let url = tabs_ch
+                                    .borrow()
+                                    .tabs
+                                    .iter()
+                                    .find(|t| t.id == active)
+                                    .map(|t| t.url.clone())
+                                    .unwrap_or_default();
+                                let id = new_ghost_tab(
+                                    &tabs_ch,
+                                    if url.is_empty() { None } else { Some(url.as_str()) },
+                                );
+                                proxy_ch.send_event(Msg::TabSwitch(id)).map_err(|_| ())
                             } else if let Some((what, val)) = arg.split_once(':') {
                                 let msg = match what {
                                     "switch" => val.parse::<u64>().ok().map(Msg::TabSwitch),
@@ -402,6 +419,7 @@ fn main() -> wry::Result<()> {
                                 "min" => proxy_ch.send_event(Msg::WinMin),
                                 "max" => proxy_ch.send_event(Msg::WinMax),
                                 "close" => proxy_ch.send_event(Msg::WinClose),
+                                "fullscreen" => proxy_ch.send_event(Msg::Fullscreen),
                                 "drag" => proxy_ch.send_event(Msg::Drag),
                                 "panel1" => proxy_ch.send_event(Msg::Panel(true)),
                                 "panel0" => proxy_ch.send_event(Msg::Panel(false)),
@@ -482,8 +500,10 @@ fn main() -> wry::Result<()> {
     *chrome_slot.borrow_mut() = Some(chrome.clone());
 
     // ---------------- first tab ------------------------------------------
+    // Reopens last session's tabs as ghost tabs (only the active one gets a
+    // webview now) — or a single fresh Home tab.
     let proxy_run = proxy.clone();
-    let first = new_ghost_tab(&tabs, None);
+    let first = restore_session_or_home(&tabs);
     materialize_tab(&window, &tabs, &chrome_slot, &sheet, &init, first, &proxy);
     layout_tabs(&tabs, &chrome, w, h, false, &sheet);
 
@@ -595,7 +615,22 @@ fn main() -> wry::Result<()> {
                 let _ = chrome_run
                     .evaluate_script(&format!("window.ferrumMax && window.ferrumMax({})", m));
             }
-            Event::UserEvent(Msg::WinClose) => begin_close(&window),
+            Event::UserEvent(Msg::Fullscreen) => {
+                if window.fullscreen().is_some() {
+                    window.set_fullscreen(None);
+                } else {
+                    window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+                }
+                let fs = window.fullscreen().is_some();
+                let _ = chrome_run.evaluate_script(&format!(
+                    "window.ferrumFullscreen && window.ferrumFullscreen({})",
+                    fs
+                ));
+            }
+            Event::UserEvent(Msg::WinClose) => {
+                save_session(&tabs_run);
+                begin_close(&window);
+            }
             Event::UserEvent(Msg::Drag) => {
                 let _ = window.drag_window();
             }
@@ -891,7 +926,10 @@ fn main() -> wry::Result<()> {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => begin_close(&window),
+            } => {
+                save_session(&tabs_run);
+                begin_close(&window);
+            }
             _ => {}
         }
     })
@@ -1086,6 +1124,7 @@ fn materialize_tab(
                             }
                             drop(ts);
                             push_tabs(&ch_cl, &tabs_cl);
+                            save_session(&tabs_cl);
                             // don't touch the chrome bar while a sheet covers the page
                             if active == id && !sheet_cl.borrow().open {
                                 if let Some(c) = &chrome {
@@ -1125,6 +1164,7 @@ fn materialize_tab(
                         }
                         drop(ts);
                         push_tabs(&ch_cl, &tabs_cl);
+                        save_session(&tabs_cl);
                     }
                     // built-in pages navigate their own tab (home page, history
                     // entries, "Open history", ...)
@@ -1541,6 +1581,7 @@ fn layout_tabs(
     }
     push_page_mode(chrome, tabs, sheet);
     push_tabs_slot(chrome, tabs);
+    save_session(tabs);
 }
 
 /// Tell the chrome layer what kind of page is visible. The WebGL shader only
@@ -1811,8 +1852,92 @@ fn normalize_input(s: &str) -> String {
                 }
             })
             .collect();
-        format!("https://www.google.com/search?q={}", q)
+        match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
+            1 => format!("https://duckduckgo.com/?q={}", q),
+            2 => format!("https://www.bing.com/search?q={}", q),
+            _ => format!("https://www.google.com/search?q={}", q),
+        }
     }
+}
+
+// ---- session restore (%APPDATA%\ferrum\session.tsv: active \t url \t title) ----
+
+fn session_file() -> Option<std::path::PathBuf> {
+    std::env::var("APPDATA")
+        .ok()
+        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("session.tsv"))
+}
+
+static LAST_SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+/// Persist the open tabs so the next launch can bring them back as ghost tabs.
+/// Skips the disk write when nothing changed (title updates call this a lot).
+fn save_session(tabs: &Shared<TabsState>) {
+    if !SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) {
+        return;
+    }
+    let mut out = String::new();
+    {
+        let ts = tabs.borrow();
+        for t in ts.tabs.iter().take(30) {
+            if t.url.is_empty() && t.internal != "home" {
+                continue;
+            }
+            out.push_str(if t.id == ts.active { "1\t" } else { "0\t" });
+            out.push_str(&clean_tsv(&t.url));
+            out.push('\t');
+            out.push_str(&clean_tsv(&t.title));
+            out.push('\n');
+        }
+    }
+    {
+        let mut last = LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner());
+        if *last == out {
+            return;
+        }
+        *last = out.clone();
+    }
+    if let Some(p) = session_file() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(p, out);
+    }
+}
+
+/// First tab at startup: restore the last session's tabs as ghost tabs (only the
+/// saved active tab gets a webview), or a fresh Home tab when there is none.
+fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
+    if SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) {
+        if let Some(p) = session_file() {
+            if let Ok(t) = std::fs::read_to_string(p) {
+                let mut ids: Vec<(u64, bool)> = Vec::new();
+                for line in t.lines().take(30) {
+                    let mut it = line.splitn(3, '\t');
+                    let act = it.next().unwrap_or("0") == "1";
+                    let url = it.next().unwrap_or("");
+                    let title = it.next().unwrap_or("");
+                    let id = new_ghost_tab(tabs, if url.is_empty() { None } else { Some(url) });
+                    if !title.is_empty() {
+                        if let Some(tab) = tabs.borrow_mut().tabs.iter_mut().find(|x| x.id == id) {
+                            tab.title = title.to_string();
+                        }
+                    }
+                    ids.push((id, act));
+                }
+                if !ids.is_empty() {
+                    let active = ids
+                        .iter()
+                        .find(|(_, a)| *a)
+                        .map(|(id, _)| *id)
+                        .unwrap_or(ids[0].0);
+                    tabs.borrow_mut().active = active;
+                    return active;
+                }
+            }
+        }
+    }
+    new_ghost_tab(tabs, None)
 }
 
 // --- process-tree accounting (the browser's true cost) ------------------
@@ -2143,7 +2268,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.2.3";
+const APP_VERSION: &str = "0.3.0";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2220,6 +2345,16 @@ const UPDATES: &[(&str, &[&str])] = &[
             "Fe Control panel is more compact — more fits without scrolling",
         ],
     ),
+    (
+        "0.3.0",
+        &[
+            "Session restore — Ferrum reopens your tabs from last time as ghost tabs, so they cost no RAM until clicked (toggle in Settings → Startup & search)",
+            "Search engine choice — Google, DuckDuckGo or Bing for the Home bar and the address bar",
+            "F11 — borderless fullscreen over the taskbar (Esc or F11 leaves)",
+            "Ctrl+Shift+D — duplicate the current tab",
+            "Settings has a new Startup & search section",
+        ],
+    ),
 ];
 
 fn version_seen_file() -> Option<std::path::PathBuf> {
@@ -2256,6 +2391,9 @@ fn update_popup_script() -> String {
 
 static SETTING_AUTOFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static SETTING_HISTORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SETTING_SESSION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// 0 = Google, 1 = DuckDuckGo, 2 = Bing
+static SEARCH_ENGINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 fn settings_file() -> Option<std::path::PathBuf> {
     std::env::var("APPDATA").ok().map(|d| std::path::PathBuf::from(d).join("ferrum").join("settings.txt"))
@@ -2270,6 +2408,15 @@ fn load_settings() {
                     match k.trim() {
                         "autofill" => SETTING_AUTOFILL.store(on, std::sync::atomic::Ordering::Relaxed),
                         "history" => SETTING_HISTORY.store(on, std::sync::atomic::Ordering::Relaxed),
+                        "session" => SETTING_SESSION.store(on, std::sync::atomic::Ordering::Relaxed),
+                        "engine" => SEARCH_ENGINE.store(
+                            match v.trim() {
+                                "ddg" => 1,
+                                "bing" => 2,
+                                _ => 0,
+                            },
+                            std::sync::atomic::Ordering::Relaxed,
+                        ),
                         _ => {}
                     }
                 }
@@ -2286,9 +2433,15 @@ fn save_settings() {
         let _ = std::fs::write(
             p,
             format!(
-                "autofill={}\nhistory={}\n",
+                "autofill={}\nhistory={}\nsession={}\nengine={}\n",
                 SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed) as u8,
-                SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) as u8
+                SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) as u8,
+                SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) as u8,
+                match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
+                    1 => "ddg",
+                    2 => "bing",
+                    _ => "google",
+                }
             ),
         );
     }
@@ -2392,6 +2545,22 @@ fn handle_set(arg: &str) {
         match k {
             "autofill" => SETTING_AUTOFILL.store(on, std::sync::atomic::Ordering::Relaxed),
             "history" => SETTING_HISTORY.store(on, std::sync::atomic::Ordering::Relaxed),
+            "session" => {
+                SETTING_SESSION.store(on, std::sync::atomic::Ordering::Relaxed);
+                if !on {
+                    if let Some(p) = session_file() {
+                        let _ = std::fs::remove_file(p);
+                    }
+                }
+            }
+            "engine" => SEARCH_ENGINE.store(
+                match v {
+                    "ddg" => 1,
+                    "bing" => 2,
+                    _ => 0,
+                },
+                std::sync::atomic::Ordering::Relaxed,
+            ),
             _ => {}
         }
         save_settings();
@@ -2402,7 +2571,7 @@ fn handle_set(arg: &str) {
 /// the Fe Control panel switches and the Settings page can never disagree.
 fn broadcast_setting(tabs: &Shared<TabsState>, sheet: &SharedSheet, arg: &str) {
     if let Some((k, v)) = arg.split_once(':') {
-        if k == "autofill" || k == "history" {
+        if k == "autofill" || k == "history" || k == "session" {
             let view = {
                 let sh = sheet.borrow();
                 if sh.open && sh.kind == "settings" && sh.view.is_some() {
@@ -2452,6 +2621,8 @@ fn handle_dlfile(arg: &str) {
 fn settings_page_html() -> String {
     let autofill = SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed);
     let history = SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed);
+    let session = SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed);
+    let engine = SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed);
     include_str!("settings.html")
         .replace("{{VERSION}}", APP_VERSION)
         .replace("{{VAULT}}", &vault().len().to_string())
@@ -2459,6 +2630,11 @@ fn settings_page_html() -> String {
         .replace("{{HISTORY_CLASS}}", if history { "on" } else { "off" })
         .replace("{{AUTOFILL_ARIA}}", if autofill { "true" } else { "false" })
         .replace("{{HISTORY_ARIA}}", if history { "true" } else { "false" })
+        .replace("{{SESSION_CLASS}}", if session { "on" } else { "off" })
+        .replace("{{SESSION_ARIA}}", if session { "true" } else { "false" })
+        .replace("{{ENG_GOOGLE}}", if engine == 0 { "on" } else { "" })
+        .replace("{{ENG_DDG}}", if engine == 1 { "on" } else { "" })
+        .replace("{{ENG_BING}}", if engine == 2 { "on" } else { "" })
 }
 
 /// The built-in History page: entries are embedded as JSON (newest first,
@@ -3024,7 +3200,9 @@ fn init_script() -> String {
     if (e.altKey && !mod && e.key === 'ArrowLeft') name = 'back';
     else if (e.altKey && !mod && e.key === 'ArrowRight') name = 'forward';
     else if (e.key === 'F5' && !mod) name = 'reload';
+    else if (e.key === 'F11' && !mod) name = 'fullscreen';
     else if (mod && e.shiftKey && k === 't') name = 'reopen';
+    else if (mod && e.shiftKey && k === 'd') name = 'duplicate';
     else if (mod && !e.shiftKey && k === 't') name = 'newtab';
     else if (mod && !e.shiftKey && k === 'w') name = 'close';
     else if (mod && !e.shiftKey && k === 'l') name = 'locate';

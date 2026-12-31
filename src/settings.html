@@ -56,8 +56,9 @@
   section.sec:nth-of-type(3) { animation-delay: .15s; }
   section.sec:nth-of-type(4) { animation-delay: .20s; }
   section.sec:nth-of-type(5) { animation-delay: .25s; }
+  section.sec:nth-of-type(6) { animation-delay: .30s; }
   .page-title { animation: secIn .42s .01s var(--ease) backwards; }
-  .foot { animation: secIn .5s .3s var(--ease) backwards; }
+  .foot { animation: secIn .5s .35s var(--ease) backwards; }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
   button:focus-visible, input:focus-visible, a:focus-visible {
     outline: 1px solid var(--oxide); outline-offset: 2px;
@@ -242,6 +243,24 @@
   }
   .pillstat b { color: var(--oxide-hi); font-weight: 600; }
   .pillstat.good b { color: var(--good); }
+  /* segmented control (search engine) */
+  .seg {
+    display: inline-flex; padding: 3px; gap: 3px; border-radius: 11px;
+    background: rgba(10,13,16,.6); border: 1px solid var(--line);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.4);
+  }
+  .segbtn {
+    height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent;
+    font: 600 11.5px "Segoe UI", system-ui, sans-serif; color: var(--muted); background: transparent;
+    transition: color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), border-color .16s var(--ease);
+  }
+  .segbtn:hover { color: var(--bone); }
+  .segbtn.on {
+    color: var(--bone);
+    background: linear-gradient(180deg, rgba(201,107,74,.38), rgba(201,107,74,.2));
+    border-color: var(--oxide-dim);
+    box-shadow: 0 0 12px rgba(201,107,74,.22), inset 0 1px 0 rgba(255,255,255,.1);
+  }
 
   /* ---------- about hero ---------- */
   .hero { display: flex; align-items: center; gap: 18px; padding: 20px 18px; }
@@ -300,6 +319,10 @@
     <a class="item" href="#appearance" data-sec="appearance">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 4v16"/><path d="M12 8a4 4 0 010 8" fill="currentColor" stroke="none"/></svg>
       <span>Appearance</span>
+    </a>
+    <a class="item" href="#startup" data-sec="startup">
+      <svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0114-5.3"/><path d="M4 5v4h4"/><path d="M20 12a8 8 0 01-14 5.3"/><path d="M20 19v-4h-4"/></svg>
+      <span>Startup &amp; search</span>
     </a>
     <a class="item" href="#about" data-sec="about">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r=".8" fill="currentColor" stroke="none"/></svg>
@@ -447,10 +470,49 @@
       </div>
     </section>
 
+    <section class="sec" id="startup">
+      <div class="head">
+        <span class="hicon"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 0114-5.3"/><path d="M4 5v4h4"/><path d="M20 12a8 8 0 01-14 5.3"/><path d="M20 19v-4h-4"/></svg></span>
+        <h2>Startup &amp; search</h2><span class="kicker">05</span>
+      </div>
+      <div class="card">
+        <div class="row">
+          <div class="txt">
+            <div class="t">Reopen tabs when Ferrum starts</div>
+            <div class="s">Picks up your tabs from last time. They come back as ghost tabs — no RAM cost until you click one.</div>
+          </div>
+          <div class="ctl">
+            <span class="state {{SESSION_CLASS}}" id="sessionState"></span>
+            <button class="switch {{SESSION_CLASS}}" id="swSession" role="switch" aria-checked="{{SESSION_ARIA}}" aria-label="Reopen tabs when Ferrum starts"><span class="knob"></span></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Search engine</div>
+            <div class="s">Used when you search from the Home bar or the address bar.</div>
+          </div>
+          <div class="ctl">
+            <div class="seg" id="engineSeg" role="radiogroup" aria-label="Search engine">
+              <button class="segbtn {{ENG_GOOGLE}}" data-engine="google">Google</button>
+              <button class="segbtn {{ENG_DDG}}" data-engine="ddg">DuckDuckGo</button>
+              <button class="segbtn {{ENG_BING}}" data-engine="bing">Bing</button>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Shortcuts</div>
+            <div class="s">F11 toggles borderless fullscreen over the taskbar. Ctrl+Shift+D duplicates the current tab.</div>
+          </div>
+          <div class="ctl"><span class="pillstat"><b>F11</b> fullscreen</span><span class="pillstat"><b>Ctrl+Shift+D</b> duplicate</span></div>
+        </div>
+      </div>
+    </section>
+
     <section class="sec" id="about">
       <div class="head">
         <span class="hicon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><circle cx="12" cy="7.6" r=".8" fill="currentColor" stroke="none"/></svg></span>
-        <h2>About Ferrum</h2><span class="kicker">05</span>
+        <h2>About Ferrum</h2><span class="kicker">06</span>
       </div>
       <div class="card">
         <div class="hero">
@@ -498,7 +560,8 @@
 
   // ---- switches ----
   function paintState(key, on) {
-    var st = document.getElementById(key === 'autofill' ? 'autofillState' : 'historyState');
+    var st = document.getElementById(key === 'autofill' ? 'autofillState'
+      : key === 'history' ? 'historyState' : 'sessionState');
     if (st) { st.textContent = on ? 'On' : 'Off'; st.classList.toggle('on', on); }
   }
   function wireSwitch(id, key) {
@@ -516,17 +579,28 @@
   }
   wireSwitch('swAutofill', 'autofill');
   wireSwitch('swHistory', 'history');
+  wireSwitch('swSession', 'session');
   // Rust calls this when the Fe Control panel flips a switch while Settings is
   // open, so the two UIs can never disagree
   window.ferrumApplySetting = function (key, on) {
     var el = key === 'autofill' ? document.getElementById('swAutofill')
-      : key === 'history' ? document.getElementById('swHistory') : null;
+      : key === 'history' ? document.getElementById('swHistory')
+      : key === 'session' ? document.getElementById('swSession') : null;
     if (!el) return;
     el.classList.toggle('on', !!on);
     el.classList.toggle('off', !on);
     el.setAttribute('aria-checked', on ? 'true' : 'false');
     paintState(key, !!on);
   };
+
+  // ---- search engine segmented control ----
+  var segBtns = Array.prototype.slice.call(document.querySelectorAll('#engineSeg .segbtn'));
+  segBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      segBtns.forEach(function (x) { x.classList.toggle('on', x === b); });
+      send('set|engine:' + b.dataset.engine);
+    });
+  });
 
   // ---- actions ----
   document.getElementById('openHistory').onclick = function () { send('nav|history'); };
