@@ -347,7 +347,7 @@
     box-shadow: 0 0 8px rgba(201,107,74,.75), 0 0 18px rgba(201,107,74,.42);
   }
   .tab .t-x {
-    flex: none; width: 18px; height: 18px; border-radius: 5px;
+    flex: none; width: 18px; height: 18px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     color: var(--muted); opacity: 0;
     transition: opacity .16s var(--ease), background .16s var(--ease), color .16s var(--ease);
@@ -356,13 +356,13 @@
   .tab .t-x:hover { background: #b3392a; color: #fff; }
   .tab .t-x svg { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
-  .newtab { flex: none; width: 28px; height: 28px; border-radius: 9px; position: relative; z-index: 1; }
-  .newtab svg { width: 14px; height: 14px; transition: transform .28s var(--ease); }
+  .newtab { flex: none; width: 26px; height: 26px; border-radius: 8px; position: relative; z-index: 1; }
+  .newtab svg { width: 13px; height: 13px; transition: transform .28s var(--ease); }
   .newtab:hover svg { transform: rotate(90deg); }
-  .newtab:hover { color: var(--oxide); box-shadow: inset 0 0 0 1px var(--oxide-dim), 0 0 12px rgba(201,107,74,.22); }
+  .newtab:hover { color: var(--oxide-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), 0 0 12px rgba(201,107,74,.22); }
   /* keep the + reachable at the right edge while tabs scroll under it */
-  .newtab { position: sticky; right: 0; background: var(--steel); }
-  .newtab:hover { background: var(--steel-hi); }
+  .newtab { position: sticky; right: 0; background: rgba(20,23,27,.55); border: 1px solid rgba(255,255,255,.07); }
+  .newtab:hover { background: var(--steel-hi); border-color: var(--oxide-dim); }
 
   /* ---------- left rail ---------- */
   .rail {
@@ -399,13 +399,15 @@
   /* ---------- Fe Control panel ---------- */
   .panel {
     position: absolute; top: 90px; right: 0; bottom: 0; width: 300px;
-    background: linear-gradient(180deg, rgba(30,24,21,.55), rgba(20,23,27,.62) 140px);
-    backdrop-filter: blur(4px);
+    background:
+      radial-gradient(240px 170px at 100% 0%, rgba(201,107,74,.13), transparent 70%),
+      linear-gradient(180deg, rgba(22,25,29,.93), rgba(14,17,20,.95));
+    backdrop-filter: blur(10px);
     border-left: 1px solid var(--line);
-    border-top: 1px solid rgba(201,107,74,.22);
-    box-shadow: -12px 0 34px rgba(0,0,0,.5), -2px 0 22px rgba(201,107,74,.07);
-    padding: 18px 18px 14px;
-    display: flex; flex-direction: column; gap: 16px;
+    border-top: 1px solid rgba(201,107,74,.25);
+    box-shadow: -14px 0 38px rgba(0,0,0,.5), -2px 0 22px rgba(201,107,74,.07);
+    padding: 14px 14px 16px;
+    display: flex; flex-direction: column; gap: 11px;
     transform: translateX(100%);
     visibility: hidden; /* keeps backdrop-filter off the compositor while closed */
     transition: transform .26s var(--ease), visibility 0s linear .26s;
@@ -427,64 +429,94 @@
   .panel.open > *:nth-child(n+6) { animation-delay: .14s; }
   .panel::-webkit-scrollbar { width: 6px; }
   .panel::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+  .panel::-webkit-scrollbar-thumb:hover { background: var(--oxide-dim); }
 
-  .panel h2 {
-    font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px;
-    background: linear-gradient(90deg, var(--bone), var(--oxide-hi));
-    -webkit-background-clip: text; background-clip: text; color: transparent;
-  }
-  .panel h2 .live { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.9), 0 0 20px rgba(201,107,74,.45); }
+  .phead { display: flex; align-items: flex-start; gap: 8px; padding: 2px 2px 0; }
+  .ptitle { flex: 1; min-width: 0; }
+  .panel h2 { font-size: 15px; font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; color: var(--bone); }
+  .panel h2 .live { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.9), 0 0 20px rgba(201,107,74,.45); flex: none; }
   .panel.open h2 .live { animation: pulse 2s ease-in-out infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-  .panel .sub { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); margin-top: -12px; }
+  .panel .sub { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); margin-top: 3px; }
+  .panel .sub b { color: var(--oxide-hi); font-weight: 600; }
+  .pclose { width: 26px; height: 26px; border-radius: 8px; flex: none; color: var(--muted); background: rgba(20,23,27,.5); border: 1px solid var(--line); padding: 0; }
+  .pclose svg { width: 11px; height: 11px; stroke-width: 2.2; }
+  .pclose:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3); }
 
-  .meter { display: flex; flex-direction: column; gap: 6px; }
+  .pcard {
+    background: rgba(11,14,17,.55);
+    border: 1px solid rgba(255,255,255,.065);
+    border-radius: 12px;
+    padding: 11px 12px 10px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .meter { display: flex; flex-direction: column; gap: 7px; }
   .meter .row { display: flex; justify-content: space-between; align-items: baseline; }
-  .meter .label { font-size: 11px; color: var(--muted); letter-spacing: .4px; }
-  .meter .val { font-family: Consolas, "Cascadia Mono", monospace; font-size: 21px; font-weight: 600; }
-  .meter .val small { font-size: 11px; color: var(--muted); font-weight: 400; }
-  .track { height: 7px; border-radius: 4px; background: var(--steel-hi); overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.4); }
-  .track .fill { height: 100%; width: 0%; border-radius: 4px; background: linear-gradient(90deg, var(--oxide-dim), var(--oxide), var(--oxide-hi)); box-shadow: 0 0 8px rgba(201,107,74,.55), 0 0 20px rgba(201,107,74,.22); transition: width .4s ease; }
-  canvas { width: 100%; height: 30px; display: block; border-radius: 5px; background: var(--steel-lo); }
+  .meter .label { font-family: Consolas, "Cascadia Mono", monospace; font-size: 10px; color: var(--muted); letter-spacing: 1.1px; text-transform: uppercase; }
+  .meter .val { font-family: Consolas, "Cascadia Mono", monospace; font-size: 22px; font-weight: 600; letter-spacing: -.2px; }
+  .meter .val small { font-size: 11px; color: var(--muted); font-weight: 400; letter-spacing: .4px; }
+  .track { height: 6px; border-radius: 3px; background: #0a0d10; overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.03); }
+  .track .fill { height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(90deg, var(--oxide-dim), var(--oxide), var(--oxide-hi)); box-shadow: 0 0 8px rgba(201,107,74,.55), 0 0 20px rgba(201,107,74,.22); transition: width .4s ease; }
+  canvas { width: 100%; height: 36px; display: block; border-radius: 8px; background: linear-gradient(180deg, #0a0d10, #0d1014); border: 1px solid rgba(255,255,255,.05); }
 
-  .procs { font-family: Consolas, monospace; font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; }
+  .procs { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; letter-spacing: .2px; }
+  .pstats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .pstat { background: rgba(11,14,17,.55); border: 1px solid rgba(255,255,255,.065); border-radius: 10px; padding: 8px 10px 7px; display: flex; flex-direction: column; gap: 2px; }
+  .pstat .k { font-family: Consolas, monospace; font-size: 9px; color: var(--muted); letter-spacing: .6px; text-transform: uppercase; }
+  .pstat .v { font-family: Consolas, monospace; font-size: 16px; font-weight: 600; color: var(--bone); }
 
   .trim {
-    width: 100%; height: 36px;
-    background: transparent; border: 1px solid var(--oxide-dim); border-radius: 9px;
-    color: var(--oxide); font-family: inherit; font-size: 12.5px; font-weight: 500;
-    transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease);
+    width: 100%; height: 38px; padding: 0 12px;
+    display: flex; align-items: center; justify-content: center; gap: 7px;
+    background: linear-gradient(180deg, #d27653, #b95c3e);
+    border: 1px solid var(--oxide-dim); border-radius: 11px;
+    color: #fff7f2; font-family: inherit; font-size: 13px; font-weight: 600; letter-spacing: .2px;
+    box-shadow: 0 3px 12px rgba(0,0,0,.32), 0 0 16px rgba(201,107,74,.22), inset 0 1px 0 rgba(255,255,255,.2);
+    transition: filter .16s var(--ease), box-shadow .16s var(--ease), transform .12s ease, background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease);
   }
-  .trim { transition: background .16s var(--ease), color .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .12s ease; }
-  .trim:hover { background: rgba(201,107,74,.12); border-color: var(--oxide); color: var(--oxide-hi); box-shadow: var(--glow), var(--bloom-soft); }
+  .trim:hover { filter: brightness(1.08); box-shadow: 0 4px 14px rgba(0,0,0,.35), 0 0 22px rgba(201,107,74,.45), inset 0 1px 0 rgba(255,255,255,.25); }
   .trim:active { transform: scale(.985); }
   .trim:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
-  .trim:disabled { opacity: .55; cursor: default; box-shadow: none; }
-  .trim.flash { background: rgba(127,174,122,.18); border-color: var(--good); color: var(--good); }
+  .trim:disabled { opacity: .6; cursor: default; filter: none; box-shadow: none; }
+  .trim.flash { background: linear-gradient(180deg, #5f9a5c, #4c7f49); border-color: var(--good); color: #fff; box-shadow: 0 0 18px rgba(127,174,122,.4); }
+  .trim.ghost { height: 36px; background: rgba(20,23,27,.4); border-color: var(--line); color: var(--bone); font-weight: 500; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+  .trim.ghost:hover { background: var(--steel-hi); border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); filter: none; }
 
-  .divider { height: 1px; background: var(--line); }
+  .divider { height: 1px; background: linear-gradient(90deg, transparent, var(--line) 12%, var(--line) 88%, transparent); margin: 2px 0; }
 
-  .limiter { display: flex; flex-direction: column; gap: 8px; }
-  .limiter .head { display: flex; justify-content: space-between; align-items: center; }
-  .limiter .head .name { font-size: 12px; font-weight: 600; }
-  .switch { position: relative; width: 36px; height: 19px; border-radius: 10px; background: var(--steel-hi); border: 1px solid var(--line); cursor: pointer; transition: background .2s ease, border-color .2s ease, box-shadow .2s ease; flex: none; }
-  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--muted); transition: transform .2s var(--ease), background .2s var(--ease); }
-  .switch.on { background: rgba(201,107,74,.25); border-color: var(--oxide-dim); box-shadow: inset 0 0 6px rgba(201,107,74,.3), 0 0 10px rgba(201,107,74,.22); }
-  .switch.on::after { transform: translateX(17px); background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.9); }
+  .limiter { display: flex; flex-direction: column; gap: 7px; padding: 0 2px; }
+  .limiter .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  .limiter .head .name { font-size: 13px; font-weight: 600; color: var(--bone); }
+  .switch { position: relative; width: 40px; height: 22px; border-radius: 11px; background: #0d1013; border: 1px solid var(--line); cursor: pointer; transition: background .2s var(--ease), border-color .2s var(--ease), box-shadow .2s var(--ease); flex: none; box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #cfd4da, #8e96a0); transition: transform .26s cubic-bezier(.34,1.4,.64,1), background .2s var(--ease), box-shadow .2s var(--ease); }
+  .switch.on { background: linear-gradient(180deg, #d97954, var(--oxide)); border-color: var(--oxide-dim); box-shadow: 0 0 12px rgba(201,107,74,.35), 0 0 24px rgba(201,107,74,.15), inset 0 1px 2px rgba(0,0,0,.25); }
+  .switch.on::after { transform: translateX(18px); background: radial-gradient(circle at 35% 30%, #fff8f3, #ffe2d3); box-shadow: 0 1px 3px rgba(0,0,0,.4); }
   .switch:hover { border-color: #3a424d; }
   .switch.on:hover { border-color: var(--oxide); }
   .switch:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
 
-  .slider-row { display: flex; align-items: center; gap: 10px; opacity: .4; pointer-events: none; transition: opacity .2s ease; }
-  .slider-row.on { opacity: 1; pointer-events: auto; }
-  input[type="range"] { flex: 1; -webkit-appearance: none; height: 5px; border-radius: 3px; background: var(--steel-hi); outline: none; box-shadow: inset 0 1px 2px rgba(0,0,0,.4); }
-  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 15px; height: 15px; border-radius: 50%; background: var(--oxide); border: 2px solid var(--steel); cursor: pointer; box-shadow: 0 0 8px rgba(201,107,74,.7); }
-  .slider-val { font-family: Consolas, monospace; font-size: 11px; color: var(--bone); min-width: 52px; text-align: right; }
+  .slider-row { display: flex; align-items: center; gap: 10px; opacity: .55; transition: opacity .2s ease; }
+  .slider-row.on { opacity: 1; }
+  .slider-row input[type="range"] { pointer-events: none; }
+  .slider-row.on input[type="range"] { pointer-events: auto; cursor: pointer; }
+  input[type="range"] { flex: 1; min-width: 0; -webkit-appearance: none; appearance: none; height: 18px; background: transparent; outline: none; margin: 0; }
+  input[type="range"]::-webkit-slider-runnable-track {
+    height: 6px; border-radius: 3px;
+    background: linear-gradient(90deg, var(--oxide-dim) 0%, var(--oxide) var(--p, 0%), #1b2026 var(--p, 0%), #1b2026 100%);
+    box-shadow: inset 0 1px 2px rgba(0,0,0,.55), 0 1px 0 rgba(255,255,255,.03);
+  }
+  input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe9de, var(--oxide) 62%, var(--oxide-dim)); border: 2px solid #14171b; cursor: pointer; box-shadow: 0 0 10px rgba(201,107,74,.65), 0 1px 3px rgba(0,0,0,.5); transition: transform .12s var(--ease); }
+  input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.1); }
+  .slider-val { flex: none; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 600; color: var(--bone); min-width: 56px; text-align: center; padding: 4px 6px; border-radius: 8px; background: rgba(11,14,17,.6); border: 1px solid var(--line); letter-spacing: .2px; }
+  .scale { display: flex; justify-content: space-between; padding-right: 66px; margin-top: -3px; font: 9.5px Consolas, monospace; color: #6a737e; letter-spacing: .3px; }
 
-  .hint { font-size: 10.5px; color: var(--muted); line-height: 1.5; }
+  .hint { font-size: 10.5px; color: var(--muted); line-height: 1.55; padding: 0 2px; }
   .hint b { color: var(--warn); font-weight: 600; }
   .badge { display: inline-block; font-family: Consolas, monospace; font-size: 9.5px; color: var(--good); border: 1px solid rgba(127,174,122,.4); border-radius: 5px; padding: 1px 6px; }
   .badge.off { color: var(--muted); border-color: var(--line); }
+  .pfoot { display: flex; align-items: center; gap: 8px; padding: 2px; }
+  .pfoot-note { font: 9.5px Consolas, monospace; color: var(--muted); line-height: 1.4; }
 
   .pour {
     position: absolute; left: 0; right: 0; top: 88px; height: 2px; z-index: 5;
@@ -562,7 +594,7 @@
     </div>
     <div class="center">
       <div class="pill">
-        <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <svg id="addrIcon" viewBox="0 0 24 24" data-kind="search"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
         <input id="addr" type="text" spellcheck="false" autocomplete="off" placeholder="Search Google or type a URL" aria-label="Address bar">
         <button class="star" id="star" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false" disabled>
           <svg viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.9L12 17l-5.2 2.8 1-5.9-4.3-4.1 5.9-.9z"/></svg>
@@ -605,27 +637,41 @@
   <div class="rail" id="rail"></div>
 
   <div class="panel" id="panel">
-    <h2><span class="live"></span>Fe Control</h2>
-    <div class="sub">live from the rust core · v0.1.0</div>
-
-    <div class="meter">
-      <div class="row"><span class="label">CPU</span><span class="val" id="cpuVal">0.0<small> %</small></span></div>
-      <div class="track"><div class="fill" id="cpuFill"></div></div>
-      <canvas id="cpuChart" width="264" height="30"></canvas>
+    <div class="phead">
+      <div class="ptitle">
+        <h2><span class="live"></span>Fe Control</h2>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.2.2</b></div>
+      </div>
+      <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
+        <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
     </div>
 
-    <div class="meter">
-      <div class="row"><span class="label">RAM · working set</span><span class="val" id="ramVal">0<small> MB</small></span></div>
-      <div class="track"><div class="fill" id="ramFill"></div></div>
-      <canvas id="ramChart" width="264" height="30"></canvas>
-      <div class="procs"><span id="ramBreak">shell … · engine … · working set …</span></div>
+    <div class="pcard">
+      <div class="meter">
+        <div class="row"><span class="label">CPU</span><span class="val" id="cpuVal">0.0<small> %</small></span></div>
+        <div class="track"><div class="fill" id="cpuFill"></div></div>
+        <canvas id="cpuChart" width="264" height="36"></canvas>
+      </div>
     </div>
 
-    <div class="procs"><span>engine processes</span><span id="procCount">…</span></div>
-    <div class="procs"><span>passwords saved (autofill)</span><span id="vaultCount">…</span></div>
-    <div class="hint">Working set = what's actually in RAM right now, like Task Manager. Trim drops idle pages out of it instantly.</div>
+    <div class="pcard">
+      <div class="meter">
+        <div class="row"><span class="label">RAM · working set</span><span class="val" id="ramVal">0<small> MB</small></span></div>
+        <div class="track"><div class="fill" id="ramFill"></div></div>
+        <canvas id="ramChart" width="264" height="36"></canvas>
+        <div class="procs"><span id="ramBreak">shell … · engine …</span></div>
+      </div>
+    </div>
 
-    <button class="trim" id="trim">Trim RAM now</button>
+    <div class="pstats">
+      <div class="pstat"><span class="k">engine processes</span><span class="v" id="procCount">…</span></div>
+      <div class="pstat"><span class="k">saved passwords</span><span class="v" id="vaultCount">…</span></div>
+    </div>
+
+    <button class="trim" id="trim" title="Drop idle pages out of RAM right now">Trim RAM now</button>
+    <div class="hint">Working set is what's really in RAM, like Task Manager. Trim drops idle pages instantly.</div>
+
     <div class="divider"></div>
 
     <div class="limiter">
@@ -634,6 +680,7 @@
         <input type="range" id="cpuSlider" min="1" max="100" value="50" step="1">
         <span class="slider-val" id="cpuOut">50%</span>
       </div>
+      <div class="scale"><span>1%</span><span>100%</span></div>
       <div class="hint" id="cpuHint">Windows enforces this on the whole browser tree via a Job&nbsp;Object.</div>
     </div>
 
@@ -643,7 +690,8 @@
         <input type="range" id="ramSlider" min="1536" max="6144" value="2048" step="256">
         <span class="slider-val" id="ramOut">2.0 GB</span>
       </div>
-      <div class="hint"><b>Hard cap: below ~1.5 GB pages crash</b> (error 39 — out of memory) because Windows refuses new memory. Minimum is now 1.5 GB. Memory Saver already discards idle tabs for you.</div>
+      <div class="scale"><span>1.5 GB min</span><span>6 GB</span></div>
+      <div class="hint"><b>Hard cap:</b> below 1.5 GB pages crash with out-of-memory errors, so 1.5 GB is the floor.</div>
     </div>
 
     <div class="divider"></div>
@@ -654,11 +702,11 @@
     <div class="limiter">
       <div class="head"><span class="name">Browsing history</span><span class="switch on" id="histSw" role="switch" aria-checked="true" tabindex="0"></span></div>
     </div>
-    <button class="trim" id="histBtn">Open history</button>
+    <button class="trim ghost" id="histBtn">Open history</button>
 
-    <div class="divider"></div>
-    <div class="hint">
-      <span class="badge off" id="jobBadge">limiter engine</span>&nbsp; GPU is not limitable from outside the engine — video decode runs on your GTX&nbsp;1080.
+    <div class="pfoot">
+      <span class="badge off" id="jobBadge">limiter engine</span>
+      <span class="pfoot-note">Windows Job Object · GPU not capped</span>
     </div>
   </div>
 
@@ -955,6 +1003,8 @@
     }
   }
   gauge.onclick = function () { togglePanel(); };
+  // Fe Control header ✕
+  document.getElementById('panelClose').onclick = function () { togglePanel(false); };
   // the Settings page can ask for the Fe Control panel
   window.ferrumOpenPanel = function () { togglePanel(true); };
 
@@ -1128,12 +1178,28 @@
     }
   }, { passive: false });
 
+  // leading address-bar icon tells you what you're looking at: lock for https,
+  // globe for http, magnifier when the bar is empty / a search is typed
+  var ADDR_ICONS = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+    lock: '<rect x="6" y="10.5" width="12" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/>',
+    globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.4 3.6 5 3.6 8s-1.1 5.6-3.6 8c-2.5-2.4-3.6-5-3.6-8S9.5 6.4 12 4z"/>'
+  };
+  function paintAddrIcon(u) {
+    var el = document.getElementById('addrIcon');
+    if (!el) return;
+    var kind = /^https:\/\//i.test(u || '') ? 'lock' : /^http:\/\//i.test(u || '') ? 'globe' : 'search';
+    if (el.dataset.kind === kind) return;
+    el.dataset.kind = kind;
+    el.innerHTML = ADDR_ICONS[kind];
+  }
   window.ferrumUrl = function (u) {
     showPour(false);
     if (document.activeElement === addr && addrDirty) { addrPending = u; return; }
     addr.value = u;
     addrDirty = false; addrPending = null;
     starEnable(u);
+    paintAddrIcon(u);
     // a real navigation (different URL) closes the find bar; the page's new
     // document no longer has the old highlights
     if (findOpen && u !== findUrl) closeFind(true);
@@ -1348,7 +1414,8 @@
     vaultCount: document.getElementById('vaultCount'),
     autofillSw: document.getElementById('autofillSw'),
     histSw: document.getElementById('histSw'),
-    jobBadge: document.getElementById('jobBadge')
+    jobBadge: document.getElementById('jobBadge'),
+    panelVer: document.getElementById('panelVer')
   };
   var lastCpuTxt = '', lastRamTxt = '', lastBreakTxt = '';
   var lastStats = null;
@@ -1370,6 +1437,10 @@
     if (s.autofill !== undefined) { S.autofillSw.classList.toggle('on', !!s.autofill); S.autofillSw.setAttribute('aria-checked', !!s.autofill); }
     if (s.history !== undefined) { S.histSw.classList.toggle('on', !!s.history); S.histSw.setAttribute('aria-checked', !!s.history); }
     S.jobBadge.textContent = s.job ? 'limiter engine armed' : 'limiter engine off';
+    if (s.ver && S.panelVer) {
+      var v = 'v' + s.ver;
+      if (S.panelVer.textContent !== v) S.panelVer.textContent = v;
+    }
     S.jobBadge.className = s.job ? 'badge' : 'badge off';
   }
   window.ferrumStats = function (s) {
@@ -1422,6 +1493,12 @@
     }, 2600);
   };
 
+  // paint the filled part of a range track (uses --p on the track gradient)
+  function paintRange(slider) {
+    var min = +slider.min, max = +slider.max, v = +slider.value;
+    var pct = max > min ? ((v - min) / (max - min)) * 100 : 0;
+    slider.style.setProperty('--p', pct.toFixed(1) + '%');
+  }
   function wireLimiter(swId, rowId, sliderId, outId, fmt, make) {
     var sw = document.getElementById(swId);
     var row = document.getElementById(rowId);
@@ -1437,7 +1514,8 @@
     }
     sw.onclick = function () { on = !on; apply(); };
     sw.onkeydown = function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); on = !on; apply(); } };
-    slider.oninput = function () { out.textContent = fmt(slider.value); if (on) make(slider.value); };
+    slider.oninput = function () { out.textContent = fmt(slider.value); paintRange(slider); if (on) make(slider.value); };
+    paintRange(slider);
     apply();
   }
   wireLimiter('ramSw', 'ramRow', 'ramSlider', 'ramOut',
@@ -1464,6 +1542,7 @@
       sw.classList.toggle('on', on);
       sw.setAttribute('aria-checked', on);
       out.textContent = slider.value + '%';
+      paintRange(slider);
       if (hint) {
         var low = on && (+slider.value) < 10;
         hint.innerHTML = low

@@ -565,7 +565,7 @@ fn main() -> wry::Result<()> {
                 // one WebView2 evaluate per tick instead of three: the chrome
                 // layer's ferrumTick() fans out to stats + RAM pill + focus.
                 let stats = format!(
-                    "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{}}}",
+                    "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{},\"ver\":\"{}\"}}",
                     cpu,
                     ram,
                     priv_total,
@@ -574,7 +574,8 @@ fn main() -> wry::Result<()> {
                     job,
                     vault().len(),
                     SETTING_AUTOFILL.load(Ordering::Relaxed),
-                    SETTING_HISTORY.load(Ordering::Relaxed)
+                    SETTING_HISTORY.load(Ordering::Relaxed),
+                    APP_VERSION
                 );
                 let _ = chrome_run.evaluate_script(&format!(
                     "window.ferrumTick && window.ferrumTick({}, {})",
@@ -2136,7 +2137,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.2.1";
+const APP_VERSION: &str = "0.2.2";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2194,6 +2195,14 @@ const UPDATES: &[(&str, &[&str])] = &[
             "Toolbar refinement — tighter spacing, optical icon sizes, hairline dividers around the bookmark star and the window buttons",
             "Tabs now show a little site tile: a home glyph on Home and a coloured host letter for websites",
             "Bookmark strip refreshes whenever Home comes back — including Back / Forward — so saved pages never look missing",
+        ],
+    ),
+    (
+        "0.2.2",
+        &[
+            "Settings redesign — page title, icon section headers, On / Off labels beside switches, Open downloads and Open GitHub actions, version in the sidebar",
+            "Fe Control redesign — glass cards, matching switches, filled sliders with scale labels, a primary Trim RAM button, a close button and a live version label",
+            "Toolbar — lock / globe icon in the address bar, a visible new-tab button and round tab close buttons",
         ],
     ),
 ];
