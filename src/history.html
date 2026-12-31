@@ -51,10 +51,13 @@
   ::-webkit-scrollbar-thumb:active { background-color: var(--oxide-hi); }
   input { caret-color: var(--oxide-hi); }
   ::selection { background: rgba(201,107,74,.45); }
-  /* entrance (only during the first ~0.8 s — body.booting is removed after) */
+  /* entrance: soft settle for the empty state */
   @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
-  @keyframes topIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-  .top { animation: topIn .42s var(--ease) backwards; }
+  /* smooth entrance: the page settles in as one piece (visible on the very first paint) */
+  @keyframes pageIn { from { opacity: .35; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+  @keyframes topIn { from { opacity: .45; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .top { animation: topIn .28s var(--ease-dec) backwards; }
+  .shell { animation: pageIn .26s var(--ease-dec) backwards; }
   /* close button - built-in pages live in a sheet over the page, not a tab */
   .sheetx {
     flex: none; width: 32px; height: 32px; border-radius: 9px;
@@ -66,9 +69,6 @@
   .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
   .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3), 0 0 22px rgba(179,57,42,.16); }
   .sheetx:active { transform: scale(.92); }
-  .booting .pagehead { animation: rise .42s .03s var(--ease) backwards; }
-  .booting .ghead { animation: rise .4s var(--ease) backwards; }
-  .booting .card { animation: rise .44s var(--ease) backwards; }
   .empty.show { animation: rise .3s var(--ease) backwards; }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
   button:focus-visible, input:focus-visible, a:focus-visible {
@@ -289,7 +289,7 @@
   }
 </style>
 </head>
-<body class="booting">
+<body>
 
 <header class="top">
   <div class="brand">
@@ -553,8 +553,7 @@
     }
     empty.classList.remove('show');
 
-    var booting = document.body.classList.contains('booting');
-    groups.forEach(function (g, gi) {
+    groups.forEach(function (g) {
       var ts = g.items[0].ts;
       var p = dayParts(ts);
       var head = el('div', 'ghead');
@@ -563,11 +562,6 @@
       head.appendChild(el('span', 'gc', g.items.length + (g.items.length === 1 ? ' page' : ' pages')));
       var card = el('div', 'card');
       g.items.forEach(function (e) { card.appendChild(itemNode(e)); });
-      if (booting) {
-        // only the first paint staggers in — filtering/removing later is instant
-        head.style.animationDelay = (0.06 + gi * 0.05) + 's';
-        card.style.animationDelay = (0.09 + gi * 0.05) + 's';
-      }
       list.appendChild(head);
       list.appendChild(card);
     });
@@ -595,9 +589,6 @@
       render();
     }
   });
-
-  // the entrance stagger applies to the first paint only
-  setTimeout(function () { document.body.classList.remove('booting'); }, 900);
 
   // close this sheet (button or Esc) - back to the page underneath
   var sheetClose = document.getElementById('sheetClose');

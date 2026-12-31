@@ -52,8 +52,11 @@
   input { caret-color: var(--oxide-hi); }
   ::selection { background: rgba(201,107,74,.45); }
   @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
-  @keyframes topIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-  .top { animation: topIn .42s var(--ease) backwards; }
+  /* smooth entrance: the page settles in as one piece (visible on the very first paint) */
+  @keyframes pageIn { from { opacity: .35; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+  @keyframes topIn { from { opacity: .45; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+  .top { animation: topIn .28s var(--ease-dec) backwards; }
+  .shell { animation: pageIn .26s var(--ease-dec) backwards; }
   /* close button - built-in pages live in a sheet over the page, not a tab */
   .sheetx {
     flex: none; margin-left: auto; width: 32px; height: 32px; border-radius: 9px;
@@ -65,8 +68,6 @@
   .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
   .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3), 0 0 22px rgba(179,57,42,.16); }
   .sheetx:active { transform: scale(.92); }
-  .booting .pagehead { animation: rise .42s .03s var(--ease) backwards; }
-  .booting .card { animation: rise .44s .08s var(--ease) backwards; }
   .empty.show { animation: rise .3s var(--ease) backwards; }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
   button:focus-visible, input:focus-visible, a:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
@@ -154,6 +155,7 @@
   .hit .s .gone { color: var(--warn); }
   .hit .time { flex: none; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; margin-right: 4px; }
   .hit .act {
+    position: relative; overflow: hidden; /* keeps the click ripple inside the button */
     flex: none; height: 28px; padding: 0 10px; border-radius: 8px;
     display: flex; align-items: center; gap: 6px;
     border: 1px solid var(--line); color: var(--muted); font-size: 11.5px;
@@ -195,7 +197,7 @@
   }
 </style>
 </head>
-<body class="booting">
+<body>
 
 <header class="top">
   <div class="brand">
@@ -373,7 +375,6 @@
     setTimeout(restoreClear, 1600);
   };
 
-  setTimeout(function () { document.body.classList.remove('booting'); }, 900);
   // close this sheet (button or Esc) - back to the page underneath
   var sheetClose = document.getElementById('sheetClose');
   if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
