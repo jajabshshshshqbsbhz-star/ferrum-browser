@@ -82,8 +82,8 @@
     background: rgba(20,23,27,.78);
     box-shadow: 0 0 0 3px rgba(201,107,74,.16), var(--glow), 0 0 26px rgba(201,107,74,.18);
   }
-  .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease); }
-  .search:focus-within svg { stroke: var(--oxide); }
+  .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease-std), transform .34s var(--ease-spring); }
+  .search:focus-within svg { stroke: var(--oxide); transform: scale(1.12); }
   .search input {
     flex: 1; min-width: 0; background: transparent; border: none; outline: none;
     font: 13px Consolas, "Cascadia Mono", monospace; color: var(--bone);
@@ -112,7 +112,8 @@
     color: var(--muted); text-decoration: none; font-size: 13px; cursor: pointer;
     transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease);
   }
-  .side .item svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .side .item svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .3s var(--ease-spring), stroke .16s var(--ease-std); }
+  .side .item:hover svg { transform: translateX(2px); }
   .side .item .dl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side .item .cnt { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; }
   .side .item:hover { background: var(--steel-hi); color: var(--bone); }
@@ -186,16 +187,22 @@
   .hit + .hit { border-top: 1px solid rgba(255,255,255,.055); }
   .hit:hover { background: rgba(255,255,255,.03); }
   .hit:active { background: rgba(255,255,255,.06); transition-duration: .05s; }
-  .hit:hover::before {
+  /* oxide accent bar grows out from the middle of the row on hover */
+  .hit::before {
     content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px;
-    border-radius: 1px; background: var(--oxide); opacity: .7; box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
+    border-radius: 1px; background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
+    opacity: 0; transform: scaleY(.35);
+    transition: transform .28s var(--ease-dec), opacity .2s var(--ease-std);
   }
+  .hit:hover::before, .hit:focus-visible::before { opacity: .75; transform: scaleY(1); }
   .fav {
     width: 26px; height: 26px; border-radius: 7px; flex: none; position: relative; overflow: hidden;
     background: var(--steel-lo); border: 1px solid rgba(255,255,255,.07);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 2px 6px rgba(0,0,0,.25);
     display: flex; align-items: center; justify-content: center;
+    transition: transform .3s var(--ease-spring), border-color .2s var(--ease-std);
   }
+  .hit:hover .fav { transform: scale(1.08); border-color: rgba(201,107,74,.38); }
   .fav img { width: 16px; height: 16px; display: block; position: relative; z-index: 1; }
   .fav .fb {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
@@ -215,13 +222,14 @@
   .hit .rm {
     flex: none; width: 30px; height: 30px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
-    color: var(--muted); opacity: 0;
-    transition: opacity .15s var(--ease), background .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
+    color: var(--muted); opacity: 0; transform: translateX(5px) scale(.92);
+    transition: opacity .18s var(--ease-std), transform .28s var(--ease-spring), background .15s var(--ease-std), color .15s var(--ease-std), box-shadow .15s var(--ease-std);
   }
-  .hit:hover .rm, .hit:focus-within .rm { opacity: 1; }
+  .hit:hover .rm, .hit:focus-within .rm { opacity: 1; transform: none; }
   .hit:focus-visible { outline: 1px solid var(--oxide); outline-offset: -1px; }
   .hit .rm svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .hit .rm:hover { background: rgba(179,57,42,.3); color: #fff; box-shadow: 0 0 10px rgba(179,57,42,.35); }
+  .hit .rm:hover { background: rgba(179,57,42,.3); color: #fff; box-shadow: 0 0 10px rgba(179,57,42,.35); transform: scale(1.08); }
+  .hit .rm:active { transform: scale(.9); }
 
   /* ---------- empty ---------- */
   .empty { display: none; text-align: center; padding: 34px 20px 40px; }

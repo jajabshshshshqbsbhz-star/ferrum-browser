@@ -2103,7 +2103,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.7";
+const APP_VERSION: &str = "0.3.8";
 
 /// Every update ever shipped: (version, [(headline, details)]). The what's-new
 /// dialog shows the newest release front and centre and folds older ones away.
@@ -2245,6 +2245,14 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             ("Confirm dialogs join the family", "The CPU-limit warning is now a proper Ferrum dialog: gauge icon, 'CPU limit' label, springy entrance, ripple buttons and a primary 'Continue anyway' — Esc and clicking the backdrop cancel it"),
             ("Rail knows where you are", "The YouTube / Twitch / Discord / Roblox / Reddit shortcuts on the left rail stay lit while the active tab is on that site (subdomains included)"),
             ("Smaller fixes", "Fe cell no longer runs a pointless blur pass over the corner, the + button is opaque so scrolling tabs never bleed through it, every search and address field gets an oxide caret, one scrollbar style across all pages, and dead version-popup CSS is gone"),
+        ],
+    ),
+    (
+        "0.3.8",
+        &[
+            ("Hover micro-motions everywhere", "Toolbar icons lean toward what they do on hover (back and forward nudge, reload and window close turn, home and gauge tilt), the Fe cell symbol pops, Trim RAM lifts, the Home search bar floats up on hover and focus, and the update dialog's chevrons nudge"),
+            ("History & Downloads rows come alive", "The oxide accent bar grows out from the middle of the row on hover, favicon and file-type tiles spring up a touch, the remove and Folder buttons slide in instead of fading, sidebar icons nudge like in Settings, and row subtext brightens"),
+            ("Small extras", "Download chip text slides in when a download starts or finishes, bookmark remove buttons and the search magnifier pop on hover, and everything uses the spring / decelerate curves"),
         ],
     ),
 ];

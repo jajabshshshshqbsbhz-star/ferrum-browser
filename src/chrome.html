@@ -115,7 +115,8 @@
     box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.93); transition-duration: .05s; }
-  .cell .sym { font-weight: 700; font-size: 18px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); }
+  .cell .sym { font-weight: 700; font-size: 18px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
+  .cell:hover .sym { transform: scale(1.12); }
   .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
   .cell .num { font-size: 10px; color: var(--muted); font-family: Consolas, monospace; line-height: 1; }
 
@@ -164,6 +165,16 @@
   /* bar icons share one optical weight */
   .nav button svg { width: 17px; height: 17px; stroke-width: 1.9; }
   .right button svg { width: 17px; height: 17px; stroke-width: 1.9; }
+  /* every toolbar icon leans toward what it does on hover */
+  .bar button svg { transition: transform .34s var(--ease-spring); }
+  #back:hover svg { transform: translateX(-2px); }
+  #fwd:hover svg { transform: translateX(2px); }
+  #reload:hover svg { transform: rotate(90deg); }
+  #home:hover svg { transform: translateY(-2px); }
+  #gauge:hover svg { transform: rotate(-10deg); }
+  .win button svg { transition: transform .34s var(--ease-spring); }
+  #wmax:hover svg { transform: scale(1.12); }
+  #wclose:hover svg { transform: rotate(90deg) scale(1.06); }
 
   .center { flex: 1; display: flex; justify-content: flex-start; min-width: 0; }
   .pill {
@@ -262,7 +273,8 @@
   .dlbtn { width: 34px; height: 34px; border-radius: 9px; gap: 6px; padding: 0 8px; }
   .dlbtn .dl-label { display: none; font: 11px Consolas, "Cascadia Mono", monospace; color: currentColor; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dlbtn.busy, .dlbtn.done, .dlbtn.fail { width: auto; }
-  .dlbtn.busy .dl-label, .dlbtn.done .dl-label, .dlbtn.fail .dl-label { display: inline-block; }
+  .dlbtn.busy .dl-label, .dlbtn.done .dl-label, .dlbtn.fail .dl-label { display: inline-block; animation: lblIn .26s var(--ease-dec) both; }
+  @keyframes lblIn { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: none; } }
   .dlbtn.busy { color: var(--oxide-hi); }
   .dlbtn.busy svg { animation: dlBounce .9s ease-in-out infinite; }
   .dlbtn.done { color: var(--good); }
@@ -543,7 +555,7 @@
     box-shadow: 0 3px 12px rgba(0,0,0,.32), 0 0 16px rgba(201,107,74,.22), inset 0 1px 0 rgba(255,255,255,.2);
     transition: filter .16s var(--ease-std), box-shadow .2s var(--ease-std), transform .3s var(--ease-spring), background .16s var(--ease-std), color .16s var(--ease-std), border-color .16s var(--ease-std);
   }
-  .trim:hover { filter: brightness(1.08); box-shadow: 0 4px 14px rgba(0,0,0,.35), 0 0 22px rgba(201,107,74,.45), inset 0 1px 0 rgba(255,255,255,.25); }
+  .trim:hover { filter: brightness(1.08); transform: translateY(-1px); box-shadow: 0 5px 16px rgba(0,0,0,.36), 0 0 24px rgba(201,107,74,.48), inset 0 1px 0 rgba(255,255,255,.25); }
   .trim:active { transform: scale(.96); transition-duration: .05s; }
   .trim:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   .trim:disabled { opacity: .6; cursor: default; filter: none; box-shadow: none; }
@@ -712,7 +724,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.3.7</b></div>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.3.8</b></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>

@@ -68,12 +68,13 @@
     border: 1px solid rgba(255,255,255,.12); border-radius: 26px;
     padding: 0 22px; margin-bottom: 52px;
     box-shadow: 0 4px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
-    transition: border-color .2s var(--ease-std), box-shadow .34s var(--ease-dec), background .24s var(--ease-std);
+    transition: border-color .2s var(--ease-std), box-shadow .34s var(--ease-dec), background .24s var(--ease-std), transform .34s var(--ease-spring);
   }
-  .search:hover { border-color: rgba(255,255,255,.2); }
+  .search:hover { border-color: rgba(255,255,255,.2); transform: translateY(-1px); }
   .search:focus-within {
     border-color: var(--oxide);
     background: rgba(20,23,27,.72);
+    transform: translateY(-2px);
     box-shadow: 0 0 0 4px rgba(201,107,74,.16), 0 0 26px rgba(201,107,74,.28), 0 0 44px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.08);
   }
   .search svg { width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 14px; flex: none; transition: stroke .2s var(--ease-std), transform .36s var(--ease-spring); }
@@ -139,9 +140,10 @@
   .bm-chip .bfav img { width: 14px; height: 14px; position: relative; z-index: 1; display: block; }
   .bm-chip .bfav .bfb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 11px "Segoe UI", system-ui, sans-serif; }
   .bm-chip .bt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .bm-chip .bx { flex: none; width: 18px; height: 18px; border-radius: 5px; background: transparent; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--muted); opacity: 0; transition: opacity .15s var(--ease), background .15s var(--ease), color .15s var(--ease); }
+  .bm-chip .bx { flex: none; width: 18px; height: 18px; border-radius: 5px; background: transparent; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--muted); opacity: 0; transition: opacity .16s var(--ease-std), background .15s var(--ease-std), color .15s var(--ease-std), transform .26s var(--ease-spring); }
   .bm-chip:hover .bx, .bm-chip:focus-within .bx { opacity: .85; }
-  .bm-chip .bx:hover { background: rgba(179,57,42,.35); color: #fff; opacity: 1; }
+  .bm-chip .bx:hover { background: rgba(179,57,42,.35); color: #fff; opacity: 1; transform: scale(1.14); }
+  .bm-chip .bx:active { transform: scale(.9); }
   .bm-chip .bx svg { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; }
 
   .foot {
@@ -230,7 +232,9 @@
     border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; background: rgba(0,0,0,.22); }
   details.rel .rel-chev { flex: none; width: 13px; height: 13px; stroke: var(--muted); fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
     transition: transform .26s var(--ease-spring), stroke .15s var(--ease-std); }
+  details.rel summary:hover .rel-chev { transform: translateY(2px); }
   details.rel[open] .rel-chev { transform: rotate(180deg); stroke: var(--oxide-hi); }
+  details.rel[open] summary:hover .rel-chev { transform: rotate(180deg) translateY(-2px); }
   details.rel[open] summary { background: rgba(255,255,255,.03); border-bottom: 1px solid rgba(255,255,255,.06); }
   details.rel .rel-list { padding: 2px 0 3px; }
   details.rel[open] .rel-list { animation: relOpen .3s var(--ease-dec) backwards; }

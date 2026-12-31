@@ -82,13 +82,14 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
     transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease);
   }
+  .search:hover { border-color: rgba(255,255,255,.2); }
   .search:focus-within {
     border-color: var(--oxide);
     background: rgba(20,23,27,.78);
     box-shadow: 0 0 0 3px rgba(201,107,74,.16), var(--glow), 0 0 26px rgba(201,107,74,.18);
   }
-  .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease); }
-  .search:focus-within svg { stroke: var(--oxide); }
+  .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease-std), transform .34s var(--ease-spring); }
+  .search:focus-within svg { stroke: var(--oxide); transform: scale(1.12); }
   .search input {
     flex: 1; min-width: 0; background: transparent; border: none; outline: none;
     font: 13px Consolas, "Cascadia Mono", monospace; color: var(--bone);
@@ -211,7 +212,8 @@
   .row .txt { flex: 1; min-width: 0; }
   .row .t { font-size: 14px; font-weight: 500; color: var(--bone); transition: color .16s var(--ease); }
   .row:hover .t { color: #fff; }
-  .row .s { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; max-width: 580px; }
+  .row .s { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; max-width: 580px; transition: color .16s var(--ease-std); }
+  .row:hover .s { color: #aab2ba; }
   .row .ctl { flex: none; display: flex; align-items: center; gap: 11px; }
   .ctl .state {
     font-family: Consolas, "Cascadia Mono", monospace; font-size: 10.5px; letter-spacing: .8px;
