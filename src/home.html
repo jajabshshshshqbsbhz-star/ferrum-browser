@@ -167,6 +167,14 @@
     box-shadow: 0 28px 70px rgba(0,0,0,.7), 0 0 46px rgba(201,107,74,.13), inset 0 1px 0 rgba(255,255,255,.04);
     transform: translateY(16px) scale(.92); transition: transform .2s var(--ease-acc); }
   .upd.show .upd-card { transform: none; transition: transform .44s var(--ease-spring); }
+  /* backdrop clicks never close the dialog - the card just nudges to show the click landed */
+  .upd-card.nudge { animation: updNudge .28s var(--ease-std); }
+  @keyframes updNudge {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-5px); }
+    55% { transform: translateX(4px); }
+    80% { transform: translateX(-2px); }
+  }
 
   /* header */
   .upd-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 18px 14px 20px;
@@ -548,8 +556,17 @@
     };
     document.getElementById('updClose').onclick = close;
     document.getElementById('updOk').onclick = close;
-    // clicking the dimmed backdrop closes, like any modal
-    box.addEventListener('click', function (e) { if (e.target === box) close(); });
+    // clicking the dimmed backdrop must NEVER dismiss the update dialog - only
+    // its buttons (X / Got it) or Esc close it; an outside click just nudges the card
+    box.addEventListener('click', function (e) {
+      if (e.target !== box) return; // clicks inside the card keep working as usual
+      var card = box.querySelector('.upd-card');
+      if (!card) return;
+      card.classList.remove('nudge');
+      void card.offsetWidth; // restart the nudge if clicked repeatedly
+      card.classList.add('nudge');
+      setTimeout(function () { card.classList.remove('nudge'); }, 340);
+    });
     addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && box.classList.contains('show')) { e.preventDefault(); close(); }
     });
