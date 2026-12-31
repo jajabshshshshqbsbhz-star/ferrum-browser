@@ -603,6 +603,18 @@
         </div>
         <div class="row">
           <div class="txt">
+            <div class="t">What's new</div>
+            <div class="s">Every release's full changelog — the same dialog shown once after each update.</div>
+          </div>
+          <div class="ctl">
+            <button class="btn" id="viewWhatsNew">
+              <svg viewBox="0 0 24 24"><path d="M12 3l2.2 4.8L19 9l-3.6 3.4.9 5.1L12 15l-4.3 2.5.9-5.1L5 9l4.8-1.2z"/></svg>
+              View changes
+            </button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
             <div class="t">Source code</div>
             <div class="s">Ferrum is open source — releases, notes and the README live on GitHub.</div>
           </div>
@@ -712,6 +724,8 @@
   document.getElementById('openGitHub').onclick = function () {
     send('nav|https://github.com/jajabshshshshqbsbhz-star/ferrum-browser');
   };
+  // jump to Home and pop the full What's-new changelog
+  document.getElementById('viewWhatsNew').onclick = function () { send('whatsnew|'); };
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   var clearBtn = document.getElementById('clearHistory');

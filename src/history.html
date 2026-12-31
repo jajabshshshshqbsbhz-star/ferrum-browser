@@ -84,6 +84,13 @@
   }
   .search svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; transition: stroke .2s var(--ease-std), transform .34s var(--ease-spring); }
   .search:focus-within svg { stroke: var(--oxide); transform: scale(1.12); }
+  .search kbd {
+    font: 10px Consolas, monospace; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 5px;
+    padding: 1px 6px; margin-left: 8px; flex: none;
+    transition: opacity .2s var(--ease);
+  }
+  .search:focus-within kbd { opacity: 0; }
   .search input {
     flex: 1; min-width: 0; background: transparent; border: none; outline: none;
     font: 13px Consolas, "Cascadia Mono", monospace; color: var(--bone);
@@ -272,6 +279,7 @@
   <div class="search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input id="q" type="text" placeholder="Search history" spellcheck="false" autocomplete="off" aria-label="Search history">
+    <kbd>/</kbd>
   </div>
 </header>
 
@@ -541,6 +549,25 @@
   // ---- search ----
   var q = document.getElementById('q');
   q.addEventListener('input', function () { state.q = q.value; render(); });
+  // "/" jumps to the search field (same shortcut as Settings)
+  addEventListener('keydown', function (e) {
+    if (e.key !== '/' || document.activeElement === q) return;
+    var tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    q.focus();
+    q.select();
+  });
+  // Esc in the search field clears the filter first; a second Esc falls through
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && q.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      q.value = '';
+      state.q = '';
+      render();
+    }
+  });
 
   // the entrance stagger applies to the first paint only
   setTimeout(function () { document.body.classList.remove('booting'); }, 900);

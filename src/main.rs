@@ -63,6 +63,8 @@ enum Msg {
     /// focuses the existing tab for that page or adds a new one, leaving the
     /// page you are on untouched.
     OpenInternal(String),
+    /// Settings → "View changes": bring up Home and pop the full changelog.
+    OpenWhatsNew,
     /// Ctrl+Shift+T — reopen the last closed tab
     ReopenClosed,
     TabSwitch(u64),
@@ -615,6 +617,22 @@ fn main() -> wry::Result<()> {
                 let s = window.inner_size();
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
             }
+            Event::UserEvent(Msg::OpenWhatsNew) => {
+                // Settings → View changes: focus (or open) the Home tab, reloading
+                // it fresh; its internal|home announcement then pops the dialog.
+                reset_find(&chrome_run, &tabs_run);
+                PENDING_WHATS_NEW.store(true, Ordering::Relaxed);
+                open_internal_tab(
+                    &window,
+                    &tabs_run,
+                    &chrome_slot_run,
+                    &init_run,
+                    &proxy_run,
+                    "home",
+                );
+                let s = window.inner_size();
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+            }
             Event::UserEvent(Msg::TabNew) => {
                 reset_find(&chrome_run, &tabs_run);
                 let id = new_ghost_tab(&tabs_run, None);
@@ -1149,6 +1167,13 @@ fn materialize_tab(
                                 let _ = v.evaluate_script(
                                     "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
                                 );
+                                // Settings → View changes asked for the changelog:
+                                // the Home script has run by the time it announces itself
+                                if PENDING_WHATS_NEW.swap(false, Ordering::Relaxed) {
+                                    let _ = v.evaluate_script(
+                                        "window.ferrumUpdate && window.ferrumUpdate(true)",
+                                    );
+                                }
                             }
                         }
                         push_tabs(&ch_cl, &tabs_cl);
@@ -1169,6 +1194,10 @@ fn materialize_tab(
                     }
                     // History page: remove a single entry
                     "histdel" => remove_history(arg),
+                    // Settings → View changes: bring up Home with the changelog
+                    "whatsnew" => {
+                        let _ = proxy_nav.send_event(Msg::OpenWhatsNew);
+                    }
                     // Settings page: open the Fe Control panel
                     "openpanel" => {
                         let chrome = ch_cl.borrow().clone();
@@ -2066,7 +2095,11 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.9";
+const APP_VERSION: &str = "0.4.0";
+
+/// Set when Settings asks to reopen the changelog; the next Home page that
+/// announces itself (internal|home) pops the What's-new dialog.
+static PENDING_WHATS_NEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Every update ever shipped: (version, [(headline, details)]). The what's-new
 /// dialog shows the newest release front and centre and folds older ones away.
@@ -2225,6 +2258,14 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             ("Bug hunt: address bar & session", "Esc or clicking away from a half-typed address now puts the current URL back like Chrome does, and toggling 'Reopen tabs when Ferrum starts' off and back on writes the session file again instead of silently waiting for the next navigation"),
             ("Bug hunt: privacy & robustness", "Password autofill only matches the exact host or a parent domain (never the reverse), Open / Show in folder canonicalizes paths so nothing outside Downloads can be reached, host parsing strips ports and user:info, and the app no longer panics if the engine refuses to create a tab view"),
             ("Code health", "History is logged once per navigation per tab instead of on every title change (no more duplicate rows caused by other tabs), internal page loading is de-duplicated into one helper, dead code (TabHome, unused focus atomics, dead CSS, unused page hook) is gone, unit tests cover the tricky string helpers, and the build compiles with zero warnings"),
+        ],
+    ),
+    (
+        "0.4.0",
+        &[
+            ("Changelog is always one click away", "Settings → About Ferrum has a new 'View changes' button: it jumps to Home and pops the full What's-new dialog (latest release plus every older one) so the version notes can be reread any time after the first-run popup is dismissed"),
+            ("History search catches up with Settings", "Press / anywhere on the History page to jump to the search box (with the matching key hint in the field), and Esc clears the filter first before it falls through to closing the find bar or Fe Control panel"),
+            ("Small polish", "Oxide text selection on Home too, and the new About row matches the rest of the Settings cards"),
         ],
     ),
 ];
