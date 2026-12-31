@@ -69,8 +69,8 @@
     position: sticky; top: 0; z-index: 10;
     display: flex; align-items: center; gap: 18px;
     padding: 18px 36px 16px;
-    background: linear-gradient(180deg, rgba(16,18,22,.94) 65%, rgba(16,18,22,0));
-    backdrop-filter: blur(8px);
+    /* opaque gradient instead of backdrop-filter — no blur pass on every scroll frame */
+    background: linear-gradient(180deg, rgba(16,18,22,.97) 72%, rgba(16,18,22,0));
   }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
   .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
@@ -99,6 +99,13 @@
     font: 13px Consolas, "Cascadia Mono", monospace; color: var(--bone);
   }
   .search input::placeholder { color: var(--muted); }
+  .search kbd {
+    font: 10px Consolas, monospace; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 5px;
+    padding: 1px 6px; margin-left: 8px; flex: none;
+    transition: opacity .2s var(--ease);
+  }
+  .search:focus-within kbd { opacity: 0; }
 
   /* ---------- shell ---------- */
   .shell {
@@ -134,6 +141,14 @@
     box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
   }
   .side .item.active svg { stroke: var(--oxide-hi); }
+  @keyframes sideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
+  .side .item { animation: sideIn .42s var(--ease) backwards; }
+  .side .item:nth-of-type(1) { animation-delay: .08s; }
+  .side .item:nth-of-type(2) { animation-delay: .11s; }
+  .side .item:nth-of-type(3) { animation-delay: .14s; }
+  .side .item:nth-of-type(4) { animation-delay: .17s; }
+  .side .item:nth-of-type(5) { animation-delay: .20s; }
+  .side .item:nth-of-type(6) { animation-delay: .23s; }
   .side-foot {
     margin-top: 16px; padding: 10px 12px 0; border-top: 1px solid rgba(255,255,255,.06);
     font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; letter-spacing: .3px;
@@ -143,6 +158,28 @@
   .main { min-width: 0; }
   /* page title block */
   .page-title { margin: 4px 2px 24px; }
+  .pt-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .autosave {
+    display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px;
+    border-radius: 13px; font: 600 10.5px Consolas, "Cascadia Mono", monospace; letter-spacing: .4px;
+    color: var(--muted); background: rgba(20,23,27,.55); border: 1px solid var(--stroke);
+  }
+  .autosave .adot { width: 6px; height: 6px; border-radius: 50%; background: var(--good); box-shadow: 0 0 6px rgba(127,174,122,.8); animation: autopulse 2.4s ease-in-out infinite; }
+  @keyframes autopulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
+  /* floating back-to-top */
+  .totop {
+    position: fixed; right: 26px; bottom: 26px; z-index: 20;
+    width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--bone); background: rgba(20,23,27,.85); border: 1px solid var(--line);
+    box-shadow: 0 10px 26px rgba(0,0,0,.45);
+    opacity: 0; transform: translateY(12px) scale(.9); pointer-events: none;
+    transition: opacity .22s var(--ease), transform .26s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), color .16s var(--ease);
+  }
+  .totop.show { opacity: 1; transform: none; pointer-events: auto; }
+  .totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .totop:hover { border-color: var(--oxide); color: var(--oxide-hi); box-shadow: 0 10px 26px rgba(0,0,0,.45), var(--glow), var(--bloom-soft); }
+  .totop:active { transform: scale(.92); }
   .page-title h1 { font-size: 28px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
   .page-title p { font-size: 13px; color: var(--muted); margin-top: 6px; }
   .sec { margin-bottom: 40px; scroll-margin-top: 86px; } /* clears the sticky top bar */
@@ -165,9 +202,9 @@
     border-radius: 16px;
     box-shadow: 0 14px 38px rgba(0,0,0,.3), inset 0 1px 0 rgba(255,255,255,.045);
     overflow: hidden;
-    transition: border-color .25s var(--ease), box-shadow .25s var(--ease);
+    transition: border-color .25s var(--ease);
   }
-  .card:hover { border-color: rgba(255,255,255,.14); box-shadow: 0 12px 34px rgba(0,0,0,.3), 0 0 26px rgba(201,107,74,.07), inset 0 1px 0 rgba(255,255,255,.05); }
+  .card:hover { border-color: rgba(255,255,255,.14); }
   .row {
     display: flex; align-items: center; gap: 20px;
     padding: 17px 20px;
@@ -176,7 +213,8 @@
   .row + .row { border-top: 1px solid rgba(255,255,255,.06); }
   .row:hover { background: rgba(255,255,255,.022); }
   .row .txt { flex: 1; min-width: 0; }
-  .row .t { font-size: 14px; font-weight: 500; color: var(--bone); }
+  .row .t { font-size: 14px; font-weight: 500; color: var(--bone); transition: color .16s var(--ease); }
+  .row:hover .t { color: #fff; }
   .row .s { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; max-width: 580px; }
   .row .ctl { flex: none; display: flex; align-items: center; gap: 11px; }
   .ctl .state {
@@ -245,22 +283,30 @@
   .pillstat.good b { color: var(--good); }
   /* segmented control (search engine) */
   .seg {
+    position: relative;
     display: inline-flex; padding: 3px; gap: 3px; border-radius: 11px;
     background: rgba(10,13,16,.6); border: 1px solid var(--line);
     box-shadow: inset 0 1px 2px rgba(0,0,0,.4);
   }
+  /* sliding oxide pill behind the active engine */
+  .seg-ind {
+    position: absolute; top: 3px; bottom: 3px; left: 0; width: 0;
+    border-radius: 8px;
+    background: linear-gradient(180deg, rgba(201,107,74,.4), rgba(201,107,74,.2));
+    border: 1px solid var(--oxide-dim);
+    box-shadow: 0 0 12px rgba(201,107,74,.24), inset 0 1px 0 rgba(255,255,255,.1);
+    transition: transform .3s var(--ease), width .3s var(--ease);
+    pointer-events: none; z-index: 0;
+  }
   .segbtn {
+    position: relative; z-index: 1;
     height: 28px; padding: 0 12px; border-radius: 8px; border: 1px solid transparent;
     font: 600 11.5px "Segoe UI", system-ui, sans-serif; color: var(--muted); background: transparent;
-    transition: color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), border-color .16s var(--ease);
+    transition: color .16s var(--ease), transform .1s ease;
   }
   .segbtn:hover { color: var(--bone); }
-  .segbtn.on {
-    color: var(--bone);
-    background: linear-gradient(180deg, rgba(201,107,74,.38), rgba(201,107,74,.2));
-    border-color: var(--oxide-dim);
-    box-shadow: 0 0 12px rgba(201,107,74,.22), inset 0 1px 0 rgba(255,255,255,.1);
-  }
+  .segbtn:active { transform: scale(.95); }
+  .segbtn.on { color: var(--bone); }
 
   /* ---------- about hero ---------- */
   .hero { display: flex; align-items: center; gap: 18px; padding: 20px 18px; }
@@ -279,9 +325,17 @@
   .chip { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 2px 8px; background: var(--steel-lo); }
 
   .foot { margin-top: 6px; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; opacity: .8; }
-  .empty { display: none; text-align: center; padding: 60px 20px; color: var(--muted); }
-  .empty.show { display: block; }
+  .empty { display: none; text-align: center; padding: 50px 20px 60px; color: var(--muted); }
+  .empty.show { display: block; animation: secIn .3s var(--ease) backwards; }
+  .empty .ring {
+    width: 54px; height: 54px; margin: 0 auto 14px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(20,23,27,.62); border: 1px solid var(--stroke);
+    box-shadow: 0 10px 26px rgba(0,0,0,.3), var(--glow), 0 0 34px rgba(201,107,74,.18);
+  }
+  .empty .ring svg { width: 24px; height: 24px; fill: none; stroke: var(--oxide); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .empty .big { font-size: 15px; color: var(--bone); margin-bottom: 4px; }
+  .empty .btn { margin-top: 14px; }
 </style>
 </head>
 <body>
@@ -295,6 +349,7 @@
   <div class="search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input id="q" type="text" placeholder="Search settings" spellcheck="false" autocomplete="off" aria-label="Search settings">
+    <kbd>/</kbd>
   </div>
   <button class="sheetx" id="sheetClose" title="Close (Esc)" aria-label="Close settings">
     <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -333,12 +388,17 @@
 
   <main class="main" id="main">
     <div class="page-title">
-      <h1>Settings</h1>
+      <div class="pt-row">
+        <h1>Settings</h1>
+        <span class="autosave"><span class="adot"></span>saved automatically</span>
+      </div>
       <p>Passwords, privacy, performance and appearance — everything is stored on this PC.</p>
     </div>
     <div class="empty" id="noMatch">
+      <div class="ring"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div>
       <div class="big">No settings match</div>
-      <div>Try a different word.</div>
+      <div>Try a different word, or clear the search.</div>
+      <button class="btn" id="clearSearch">Clear search</button>
     </div>
 
     <section class="sec" id="autofill">
@@ -493,6 +553,7 @@
           </div>
           <div class="ctl">
             <div class="seg" id="engineSeg" role="radiogroup" aria-label="Search engine">
+              <span class="seg-ind" id="segInd" aria-hidden="true"></span>
               <button class="segbtn {{ENG_GOOGLE}}" data-engine="google">Google</button>
               <button class="segbtn {{ENG_DDG}}" data-engine="ddg">DuckDuckGo</button>
               <button class="segbtn {{ENG_BING}}" data-engine="bing">Bing</button>
@@ -547,6 +608,9 @@
 
     <div class="foot">Ferrum {{VERSION}} · settings</div>
   </main>
+  <button class="totop" id="toTop" title="Back to top" aria-label="Back to top">
+    <svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg>
+  </button>
 </div>
 
 <script>
@@ -593,14 +657,27 @@
     paintState(key, !!on);
   };
 
-  // ---- search engine segmented control ----
+  // ---- search engine segmented control (sliding oxide pill) ----
+  var seg = document.getElementById('engineSeg');
+  var segInd = document.getElementById('segInd');
   var segBtns = Array.prototype.slice.call(document.querySelectorAll('#engineSeg .segbtn'));
+  function moveSeg() {
+    var on = seg.querySelector('.segbtn.on');
+    if (!on) { segInd.style.width = '0px'; return; }
+    var sr = seg.getBoundingClientRect(), br = on.getBoundingClientRect();
+    segInd.style.width = br.width + 'px';
+    segInd.style.transform = 'translateX(' + (br.left - sr.left - seg.clientLeft) + 'px)';
+  }
   segBtns.forEach(function (b) {
     b.addEventListener('click', function () {
       segBtns.forEach(function (x) { x.classList.toggle('on', x === b); });
+      moveSeg();
       send('set|engine:' + b.dataset.engine);
     });
   });
+  moveSeg();
+  addEventListener('resize', moveSeg);
+  addEventListener('load', moveSeg);
 
   // ---- actions ----
   document.getElementById('openHistory').onclick = function () { send('nav|history'); };
@@ -648,7 +725,10 @@
       if (secs[i]) secs[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
-  addEventListener('scroll', function () {
+  // rAF-throttled scroll spy + back-to-top visibility (one layout read per frame max)
+  var spyTick = false;
+  function spy() {
+    spyTick = false;
     var best = 0;
     var lastVisible = 0;
     for (var i = 0; i < secs.length; i++) {
@@ -659,11 +739,37 @@
     // at the very bottom the last section may never reach the top — light it up
     if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) best = lastVisible;
     setActive(best);
+  }
+  var toTop = document.getElementById('toTop');
+  addEventListener('scroll', function () {
+    if (toTop) toTop.classList.toggle('show', scrollY > 320);
+    if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
   }, { passive: true });
+  if (toTop) toTop.onclick = function () { scrollTo({ top: 0, behavior: 'smooth' }); };
 
   // ---- search settings: filter rows ----
   var q = document.getElementById('q');
   var noMatch = document.getElementById('noMatch');
+  // "/" jumps to the search field (like the hint in the pill)
+  addEventListener('keydown', function (e) {
+    if (e.key !== '/' || document.activeElement === q) return;
+    var tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    q.focus();
+    q.select();
+  });
+  // Esc in the search field clears the filter first (a second Esc closes the sheet)
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && q.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      q.value = '';
+      q.dispatchEvent(new Event('input'));
+    }
+  });
+  var clearSearch = document.getElementById('clearSearch');
+  if (clearSearch) clearSearch.onclick = function () { q.value = ''; q.dispatchEvent(new Event('input')); q.focus(); };
   q.addEventListener('input', function () {
     var s = q.value.trim().toLowerCase();
     var anyRow = false;

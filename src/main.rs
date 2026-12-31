@@ -2268,7 +2268,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.1";
+const APP_VERSION: &str = "0.3.2";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2359,6 +2359,14 @@ const UPDATES: &[(&str, &[&str])] = &[
         "0.3.1",
         &[
             "New Home shader — flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)",
+        ],
+    ),
+    (
+        "0.3.2",
+        &[
+            "Settings UI polish — sliding search-engine pill, staggered sidebar entrance, animated no-match state with a Clear search button, floating back-to-top button, 'saved automatically' indicator",
+            "Settings shortcuts — press / to jump to the search field (Esc clears the filter first)",
+            "Settings performance — scroll-spy does one layout read per frame, no blur pass on the sticky bar, lighter hover repaints",
         ],
     ),
 ];
