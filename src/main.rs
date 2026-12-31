@@ -57,13 +57,32 @@ enum Msg {
     /// modal (which lives in the chrome webview behind the content) is on top
     Modal(bool),
     TabNew,
-    TabSettings,
+    /// Open / swap / close the built-in page sheet ("settings" | "history" |
+    /// "downloads" | "close"). Sheets are NOT tabs — they overlay the content
+    /// area in their own reusable webview and never touch the tab strip.
+    Sheet(String),
+    /// Navigate the active tab to a URL and close the sheet (history links,
+    /// address bar while a sheet is open, ...).
+    SheetNav(String),
+    /// Reload whichever page the sheet is showing.
+    SheetReload,
+    /// Ctrl+Shift+T — reopen the last closed tab
+    ReopenClosed,
     TabSwitch(u64),
     TabHome(u64),
     TabClose(u64),
     Trimmed(u64),
     /// periodic memory-saver tick
     MemCheck,
+    /// a download started / finished (name = final file name in Downloads)
+    Download { name: String, state: u8 },
+}
+
+/// The last few closed tabs, so Ctrl+Shift+T can bring them back.
+struct ClosedTab {
+    url: String,
+    title: String,
+    internal: String,
 }
 
 struct Tab {
@@ -73,8 +92,11 @@ struct Tab {
     title: String,
     url: String,
     is_home: bool,
-    /// built-in page shown in this tab: "home", "history", "settings" or ""
+    /// built-in page shown in this tab: "home", "history", "settings",
+    /// "downloads" or ""
     internal: String,
+    /// page zoom factor (Ctrl +/-/0) — survives ghosting, applied on materialize
+    zoom: f64,
     /// when this tab was last the visible one (memory saver discards after idle)
     last_active: std::time::Instant,
 }
@@ -85,9 +107,28 @@ struct TabsState {
     next_id: u64,
     win: (u32, u32),
     modal_open: bool,
+    closed: Vec<ClosedTab>,
+}
+
+/// Built-in pages (Settings / History / Downloads) live in one reusable
+/// "sheet" webview that overlays the content area — like a sheet sliding over
+/// the page. It is not a tab: the active tab, its tab-strip entry and its
+/// webview stay right where they are, just hidden while the sheet is open.
+struct SheetState {
+    view: Option<Rc<WebView>>,
+    open: bool,
+    kind: String,
 }
 
 type Shared<T> = Rc<RefCell<T>>;
+type SharedSheet = Rc<RefCell<SheetState>>;
+
+fn close_sheet(sheet: &SharedSheet) {
+    let mut sh = sheet.borrow_mut();
+    if sh.open {
+        sh.open = false;
+    }
+}
 
 fn main() -> wry::Result<()> {
     // NOTE: no SetCurrentProcessExplicitAppUserModelID here — a custom AUMID
@@ -145,6 +186,12 @@ fn main() -> wry::Result<()> {
         next_id: 1,
         win: (w, h),
         modal_open: false,
+        closed: Vec::new(),
+    }));
+    let sheet: SharedSheet = Rc::new(RefCell::new(SheetState {
+        view: None,
+        open: false,
+        kind: String::new(),
     }));
 
     // ---- Job Object: kill-children-on-exit + real CPU/RAM limiters ----
@@ -175,6 +222,7 @@ fn main() -> wry::Result<()> {
     // ---------------- chrome webview (toolbar + tab strip + rail) -------
     let ch_slot = chrome_slot.clone();
     let tabs_ch = tabs.clone();
+    let sheet_ch = sheet.clone();
     let job_ch = job.clone();
     let chrome: Rc<WebView> = Rc::new(
         WebViewBuilder::new()
@@ -196,36 +244,143 @@ fn main() -> wry::Result<()> {
                             let id = new_ghost_tab(&tabs_ch, if arg.is_empty() { None } else { Some(arg) });
                             let _ = proxy_ch.send_event(Msg::TabSwitch(id)).map_err(|_| ());
                         }
-                        "nav" => nav_active(&tabs_ch, arg, chrome.as_deref()),
-                        "back" => {
-                            // built-in pages (History, Settings) have no back
-                            // entry — Back from them returns to the Home page
-                            let active = tabs_ch.borrow().active;
-                            let internal = tabs_ch
-                                .borrow()
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == active)
-                                .map(|t| t.internal.clone())
-                                .unwrap_or_default();
-                            if internal == "history" || internal == "settings" {
-                                nav_active(&tabs_ch, "home", chrome.as_deref());
+                        // Built-in page sheet: "settings" | "history" |
+                        // "downloads" | "close" (toggle if the same page is up)
+                        "sheet" => {
+                            if matches!(arg, "settings" | "history" | "downloads" | "close") {
+                                let _ = proxy_ch.send_event(Msg::Sheet(arg.to_string()));
+                            }
+                        }
+                        "nav" => {
+                            if sheet_ch.borrow().open {
+                                // typing a URL / Home while a sheet is open: close
+                                // the sheet and go there in the active tab
+                                let _ = proxy_ch.send_event(Msg::SheetNav(arg.to_string()));
                             } else {
+                                if let Some(c) = &chrome {
+                                    reset_find(c, &tabs_ch, &sheet_ch);
+                                }
+                                nav_active(&tabs_ch, arg, chrome.as_deref(), &sheet_ch);
+                            }
+                        }
+                        "back" => {
+                            if sheet_ch.borrow().open {
+                                let _ = proxy_ch.send_event(Msg::Sheet("close".to_string()));
+                            } else {
+                                if let Some(c) = &chrome {
+                                    reset_find(c, &tabs_ch, &sheet_ch);
+                                }
                                 with_active(&tabs_ch, |v| {
                                     let _ = v.go_back();
                                 });
                             }
                         }
-                        "forward" => with_active(&tabs_ch, |v| {
-                            let _ = v.go_forward();
-                        }),
-                        "reload" => reload_active(&tabs_ch, chrome.as_deref()),
+                        "forward" => {
+                            if let Some(c) = &chrome {
+                                reset_find(c, &tabs_ch, &sheet_ch);
+                            }
+                            with_active(&tabs_ch, |v| {
+                                let _ = v.go_forward();
+                            });
+                        }
+                        "reload" => {
+                            if sheet_ch.borrow().open {
+                                let _ = proxy_ch.send_event(Msg::SheetReload);
+                            } else {
+                                if let Some(c) = &chrome {
+                                    reset_find(c, &tabs_ch, &sheet_ch);
+                                }
+                                reload_active(&tabs_ch, chrome.as_deref());
+                            }
+                        }
+                        // Find bar (chrome layer) drives the visible page's
+                        // highlighter — the sheet when it is open, else the tab
+                        "find" => {
+                            let view = {
+                                let sh = sheet_ch.borrow();
+                                if sh.open {
+                                    sh.view.clone()
+                                } else {
+                                    drop(sh);
+                                    active_view(&tabs_ch)
+                                }
+                            };
+                            if let Some(v) = view {
+                                if arg == "close" {
+                                    let _ = v.evaluate_script(
+                                        "window.__feFind && window.__feFind(\"\", 0)",
+                                    );
+                                } else if let Some((d, q)) = arg.split_once('\t') {
+                                    let dir = d.parse::<i32>().unwrap_or(1);
+                                    let _ = v.evaluate_script(&format!(
+                                        "window.__feFind && window.__feFind(\"{}\", {})",
+                                        json_str(q),
+                                        if dir < 0 { -1 } else if dir > 0 { 1 } else { 0 }
+                                    ));
+                                }
+                            }
+                        }
+                        // Page zoom: per-tab factor, 10% steps, 25%..300%
+                        // (not while a built-in sheet is covering the page)
+                        "zoom" if sheet_ch.borrow().open => {}
+                        "zoom" => {
+                            let active = tabs_ch.borrow().active;
+                            let cur = tabs_ch
+                                .borrow()
+                                .tabs
+                                .iter()
+                                .find(|t| t.id == active)
+                                .map(|t| t.zoom)
+                                .unwrap_or(1.0);
+                            let nz = match arg {
+                                "in" => cur + 0.1,
+                                "out" => cur - 0.1,
+                                _ => 1.0,
+                            };
+                            let nz = ((nz * 10.0).round() / 10.0).clamp(0.25, 3.0);
+                            if let Some(v) = active_view(&tabs_ch) {
+                                let _ = v.zoom(nz);
+                            }
+                            if let Some(t) = tabs_ch
+                                .borrow_mut()
+                                .tabs
+                                .iter_mut()
+                                .find(|t| t.id == active)
+                            {
+                                t.zoom = nz;
+                            }
+                            if let Some(c) = &chrome {
+                                let _ = c.evaluate_script(&format!(
+                                    "window.ferrumZoom && window.ferrumZoom({:.2})",
+                                    nz
+                                ));
+                            }
+                        }
+                        // Star in the address bar: toggle bookmark for the active tab
+                        "bookmark" => {
+                            let active = tabs_ch.borrow().active;
+                            let info = tabs_ch
+                                .borrow()
+                                .tabs
+                                .iter()
+                                .find(|t| t.id == active)
+                                .map(|t| (t.url.clone(), t.title.clone()))
+                                .unwrap_or_default();
+                            if info.0.starts_with("http") {
+                                let on = toggle_bookmark(&info.0, &info.1);
+                                if let Some(c) = &chrome {
+                                    let _ = c.evaluate_script(&format!(
+                                        "window.ferrumBookmarkState && window.ferrumBookmarkState({})",
+                                        on
+                                    ));
+                                }
+                            }
+                        }
                         "tab" => {
                             let res: Result<(), ()> = if arg == "new" {
                                 proxy_ch.send_event(Msg::TabNew).map_err(|_| ())
-                            } else if arg == "settings" {
-                                // the Fe cell opens the Settings page in its own tab
-                                proxy_ch.send_event(Msg::TabSettings).map_err(|_| ())
+                            } else if arg == "reopen" {
+                                proxy_ch.send_event(Msg::ReopenClosed).map_err(|_| ())
                             } else if let Some((what, val)) = arg.split_once(':') {
                                 let msg = match what {
                                     "switch" => val.parse::<u64>().ok().map(Msg::TabSwitch),
@@ -288,7 +443,11 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         // feature switches (Fe Control panel + Settings page)
-                        "set" => handle_set(arg),
+                        "set" => {
+                            handle_set(arg);
+                            // keep an open Settings sheet in sync with the panel
+                            broadcast_setting(&tabs_ch, &sheet_ch, arg);
+                        }
                         "stats" if arg == "trim" => {
                             let freed = trim_tree();
                             let _ = proxy_ch.send_event(Msg::Trimmed(freed)).map_err(|_| ());
@@ -323,9 +482,10 @@ fn main() -> wry::Result<()> {
     *chrome_slot.borrow_mut() = Some(chrome.clone());
 
     // ---------------- first tab ------------------------------------------
+    let proxy_run = proxy.clone();
     let first = new_ghost_tab(&tabs, None);
-    materialize_tab(&window, &tabs, &chrome_slot, &init, first);
-    layout_tabs(&tabs, &chrome, w, h, false);
+    materialize_tab(&window, &tabs, &chrome_slot, &sheet, &init, first, &proxy);
+    layout_tabs(&tabs, &chrome, w, h, false, &sheet);
 
     // ---------------- stats thread (1 Hz) --------------------------------
     let job_ok_th = job_ok.clone();
@@ -333,26 +493,28 @@ fn main() -> wry::Result<()> {
         let cores = std::thread::available_parallelism()
             .map(|n| n.get() as f64)
             .unwrap_or(8.0);
-        let mut last_cpu = tree_cpu_seconds();
+        // One persistent PDH query (it used to open/close the query and re-add
+        // both wildcard counters every second). Tree pids are snapshotted once
+        // per tick and every process handle is opened once, for RAM + CPU.
+        let mut pdh = PdhPrivateWs::new();
+        let mut last_cpu = tree_totals(&tree_pids()).2;
         let mut last_t = std::time::Instant::now();
         loop {
             std::thread::sleep(Duration::from_secs(1));
+            let pids = tree_pids();
+            let (ws, priv_total, cpu_now) = tree_totals(&pids);
             let now_t = std::time::Instant::now();
-            let cpu_now = tree_cpu_seconds();
             let elapsed = now_t.duration_since(last_t).as_secs_f64().max(0.001);
             let pct = (((cpu_now - last_cpu) / (elapsed * cores)) * 100.0).max(0.0);
             last_cpu = cpu_now;
             last_t = now_t;
 
-            let pids = tree_pids();
             let procs = pids.len() as u32;
             // Task Manager's "Memory" number: private working set via PDH.
             // (Plain WS sums count shared DLL pages once per process — that's
             // why the pill read ~2x what Task Manager showed.)
-            let ram = taskman_ram(&pids).unwrap_or_else(|| tree_ws_of(&pids));
-            let priv_total = tree_ram_of(&pids);
-            let me = unsafe { GetCurrentProcessId() };
-            let shell = tree_ws_of(&[me]);
+            let ram = pdh.as_ref().and_then(|p| p.sample(&pids)).unwrap_or(ws);
+            let shell = self_ws();
             if proxy
                 .send_event(Msg::Stats {
                     cpu: pct,
@@ -388,14 +550,22 @@ fn main() -> wry::Result<()> {
     let chrome_run = chrome.clone();
     let init_run = init.clone();
     let chrome_slot_run = chrome_slot.clone();
+    let sheet_run = sheet.clone();
     let focus_gen_run = focus_gen.clone();
     let focused_run = focused.clone();
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
             Event::UserEvent(Msg::Stats { cpu, ram, priv_total, shell, procs, job }) => {
-                let _ = chrome_run.evaluate_script(&format!(
-                    "window.ferrumStats && window.ferrumStats({{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{}}})",
+                // REAL focus state from the OS foreground window (tao's Focused
+                // event flips false when focus moves into a child webview, which
+                // made the trim loop and shader pause run while browsing).
+                let fg = is_foreground(window.hwnd());
+                focused_run.store(fg, Ordering::Relaxed);
+                // one WebView2 evaluate per tick instead of three: the chrome
+                // layer's ferrumTick() fans out to stats + RAM pill + focus.
+                let stats = format!(
+                    "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{}}}",
                     cpu,
                     ram,
                     priv_total,
@@ -405,16 +575,10 @@ fn main() -> wry::Result<()> {
                     vault().len(),
                     SETTING_AUTOFILL.load(Ordering::Relaxed),
                     SETTING_HISTORY.load(Ordering::Relaxed)
-                ));
-                let _ = chrome_run.evaluate_script(&format!("window.ferrumRam({})", ram));
-                // REAL focus state from the OS foreground window (tao's Focused
-                // event flips false when focus moves into a child webview, which
-                // made the trim loop and shader pause run while browsing).
-                let fg = is_foreground(window.hwnd());
-                focused_run.store(fg, Ordering::Relaxed);
+                );
                 let _ = chrome_run.evaluate_script(&format!(
-                    "window.ferrumFocus && window.ferrumFocus({})",
-                    fg
+                    "window.ferrumTick && window.ferrumTick({}, {})",
+                    stats, fg
                 ));
             }
             Event::UserEvent(Msg::Trimmed(freed)) => {
@@ -430,46 +594,158 @@ fn main() -> wry::Result<()> {
                 let _ = chrome_run
                     .evaluate_script(&format!("window.ferrumMax && window.ferrumMax({})", m));
             }
-            Event::UserEvent(Msg::WinClose) => *control_flow = ControlFlow::Exit,
+            Event::UserEvent(Msg::WinClose) => begin_close(&window),
             Event::UserEvent(Msg::Drag) => {
                 let _ = window.drag_window();
             }
             Event::UserEvent(Msg::Panel(open)) => {
                 panel_open.set(open);
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, open);
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, open, &sheet_run);
             }
             Event::UserEvent(Msg::Modal(open)) => {
                 // modal lives in the chrome webview (behind the content webview):
                 // hide the page while it's open so the modal is really on top
                 tabs_run.borrow_mut().modal_open = open;
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+            }
+            Event::UserEvent(Msg::Sheet(kind)) => {
+                // Built-in pages (Settings / History / Downloads) are a sheet
+                // over the content area — not a tab. Opening another kind swaps
+                // the page inside the same sheet webview; the same kind toggles.
+                let (was_open, was_kind) = {
+                    let sh = sheet_run.borrow();
+                    (sh.open, sh.kind.clone())
+                };
+                if kind == "close" || (was_open && was_kind == kind) {
+                    sheet_run.borrow_mut().open = false;
+                    if let Some(v) = sheet_run.borrow().view.clone() {
+                        let _ = v.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
+                    }
+                    let _ = chrome_run.evaluate_script("window.ferrumFindClose && window.ferrumFindClose()");
+                } else {
+                    let html = match kind.as_str() {
+                        "settings" => settings_page_html(),
+                        "history" => history_page_html(),
+                        "downloads" => downloads_page_html(),
+                        _ => String::new(),
+                    };
+                    if !html.is_empty() {
+                        if let Some(view) = ensure_sheet_view(
+                            &window,
+                            &tabs_run,
+                            &chrome_slot_run,
+                            &sheet_run,
+                            &init_run,
+                            &proxy_run,
+                        ) {
+                            let _ = view.load_html(&html);
+                            {
+                                let mut sh = sheet_run.borrow_mut();
+                                sh.open = true;
+                                sh.kind = kind.clone();
+                            }
+                            let _ = view.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
+                            let _ = chrome_run
+                                .evaluate_script("window.ferrumFindClose && window.ferrumFindClose()");
+                        }
+                    }
+                }
+                let s = window.inner_size();
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+            }
+            Event::UserEvent(Msg::SheetNav(url)) => {
+                // close the sheet, then go to the URL (or built-in page) in the
+                // active tab — exactly like clicking a link
+                close_sheet(&sheet_run);
+                reset_find(&chrome_run, &tabs_run, &sheet_run);
+                nav_active(&tabs_run, &url, Some(&chrome_run), &sheet_run);
+                let s = window.inner_size();
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+            }
+            Event::UserEvent(Msg::SheetReload) => {
+                let (open, kind, view) = {
+                    let sh = sheet_run.borrow();
+                    (sh.open, sh.kind.clone(), sh.view.clone())
+                };
+                if open {
+                    if let Some(v) = view {
+                        let html = match kind.as_str() {
+                            "settings" => settings_page_html(),
+                            "history" => history_page_html(),
+                            "downloads" => downloads_page_html(),
+                            _ => String::new(),
+                        };
+                        if !html.is_empty() {
+                            let _ = v.load_html(&html);
+                        }
+                    }
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                } else {
+                    reload_active(&tabs_run, Some(&chrome_run));
+                }
             }
             Event::UserEvent(Msg::TabNew) => {
+                reset_find(&chrome_run, &tabs_run, &sheet_run);
+                close_sheet(&sheet_run);
                 let id = new_ghost_tab(&tabs_run, None);
-                materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id);
+                materialize_tab(&window, &tabs_run, &chrome_slot_run, &sheet_run, &init_run, id, &proxy_run);
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 let _ = chrome_run.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
             }
-            Event::UserEvent(Msg::TabSettings) => {
-                // Settings opens like chrome://settings — a real page in its own tab
-                let id = new_internal_tab(&tabs_run, "settings");
-                materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id);
-                let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
-                let _ = chrome_run.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
+            Event::UserEvent(Msg::ReopenClosed) => {
+                let reopened = tabs_run.borrow_mut().closed.pop();
+                if let Some(c) = reopened {
+                    reset_find(&chrome_run, &tabs_run, &sheet_run);
+                    close_sheet(&sheet_run);
+                    let id = if !c.internal.is_empty() {
+                        new_internal_tab(&tabs_run, &c.internal)
+                    } else {
+                        new_ghost_tab(
+                            &tabs_run,
+                            if c.url.is_empty() { None } else { Some(c.url.as_str()) },
+                        )
+                    };
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &sheet_run, &init_run, id, &proxy_run);
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                }
+            }
+            Event::UserEvent(Msg::Download { name, state }) => {
+                let _ = chrome_run.evaluate_script(&format!(
+                    "window.ferrumDownload && window.ferrumDownload(\"{}\", {})",
+                    json_str(&name),
+                    state
+                ));
+                // if the Downloads sheet is open right now, refresh it live
+                if state != 0 {
+                    let (open, kind, view) = {
+                        let sh = sheet_run.borrow();
+                        (sh.open, sh.kind.clone(), sh.view.clone())
+                    };
+                    if open && kind == "downloads" {
+                        if let Some(v) = view {
+                            let _ = v.load_html(&downloads_page_html());
+                        }
+                    }
+                }
             }
             Event::UserEvent(Msg::TabSwitch(id)) => {
                 if tabs_run.borrow().tabs.iter().any(|t| t.id == id) {
+                    if tabs_run.borrow().active != id {
+                        reset_find(&chrome_run, &tabs_run, &sheet_run);
+                        close_sheet(&sheet_run);
+                    }
                     tabs_run.borrow_mut().active = id;
                     if let Some(t) = tabs_run.borrow_mut().tabs.iter_mut().find(|t| t.id == id) {
                         t.last_active = std::time::Instant::now();
                     }
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id);
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &sheet_run, &init_run, id, &proxy_run);
                     let s = window.inner_size();
-                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 }
             }
             Event::UserEvent(Msg::MemCheck) => {
@@ -494,9 +770,16 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                    // the hidden sheet webview is disposable too (rebuilt on next open)
+                    {
+                        let mut sh = sheet_run.borrow_mut();
+                        if !sh.open {
+                            sh.view = None;
+                        }
+                    }
                     if ghosted {
                         let s = window.inner_size();
-                        layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                        layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                     }
                     let _ = trim_tree();
                 }
@@ -509,6 +792,8 @@ fn main() -> wry::Result<()> {
                     None => true,
                 };
                 if !is_home {
+                    reset_find(&chrome_run, &tabs_run, &sheet_run);
+                    close_sheet(&sheet_run);
                     tabs_run.borrow_mut().active = id;
                     {
                         let mut ts = tabs_run.borrow_mut();
@@ -529,12 +814,30 @@ fn main() -> wry::Result<()> {
                         let _ = v.load_html(include_str!("home.html"));
                     }
                     let s = window.inner_size();
-                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 }
             }
             Event::UserEvent(Msg::TabClose(id)) => {
+                if tabs_run.borrow().active == id {
+                    reset_find(&chrome_run, &tabs_run, &sheet_run);
+                    close_sheet(&sheet_run);
+                }
                 {
                     let mut ts = tabs_run.borrow_mut();
+                    // remember what was closed so Ctrl+Shift+T can reopen it
+                    let closed_info = ts.tabs.iter().find(|t| t.id == id).map(|t| ClosedTab {
+                        url: t.url.clone(),
+                        title: t.title.clone(),
+                        internal: t.internal.clone(),
+                    });
+                    if let Some(c) = closed_info {
+                        if !c.url.is_empty() || !c.internal.is_empty() {
+                            ts.closed.push(c);
+                            if ts.closed.len() > 12 {
+                                ts.closed.remove(0);
+                            }
+                        }
+                    }
                     ts.tabs.retain(|t| t.id != id);
                     if ts.active == id {
                         ts.active = ts.tabs.last().map(|t| t.id).unwrap_or(0);
@@ -542,14 +845,14 @@ fn main() -> wry::Result<()> {
                 }
                 if tabs_run.borrow().tabs.is_empty() {
                     let id = new_ghost_tab(&tabs_run, None);
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id);
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &sheet_run, &init_run, id, &proxy_run);
                 } else {
                     // materialize the newly active tab if it was a ghost
                     let act = tabs_run.borrow().active;
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, act);
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &sheet_run, &init_run, act, &proxy_run);
                 }
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(size),
@@ -560,7 +863,7 @@ fn main() -> wry::Result<()> {
                     position: PhysicalPosition::new(0.0, 0.0).into(),
                     size: PhysicalSize::new(size.width, size.height).into(),
                 });
-                layout_tabs(&tabs_run, &chrome_run, size.width, size.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, size.width, size.height, panel_open.get(), &sheet_run);
                 let maximized = window.is_maximized();
                 let _ = chrome_run.evaluate_script(&format!(
                     "window.ferrumMax && window.ferrumMax({})",
@@ -570,25 +873,26 @@ fn main() -> wry::Result<()> {
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
                 ..
-            } => {
-                // Give WebView2 a moment to flush its cookie/session DB before
-                // the process dies. ControlFlow::Exit makes tao call
-                // process::exit(), which killed the engine before it wrote the
-                // new Google session cookies to disk — logins were lost on
-                // restart. Hide the window, wait ~2.5 s, then exit.
-                window.set_visible(false);
-                static CLOSING: std::sync::atomic::AtomicBool =
-                    std::sync::atomic::AtomicBool::new(false);
-                if !CLOSING.swap(true, Ordering::Relaxed) {
-                    std::thread::spawn(|| {
-                        std::thread::sleep(Duration::from_millis(2500));
-                        std::process::exit(0);
-                    });
-                }
-            }
+            } => begin_close(&window),
             _ => {}
         }
     })
+}
+
+/// Close Ferrum gracefully. Both the custom titlebar ✕ (Msg::WinClose) and the
+/// OS close request end up here — the ✕ used to set ControlFlow::Exit, which
+/// makes tao call process::exit() instantly and kills WebView2 before it flushes
+/// its cookie/session DB (that is what logged you out of Google on restart).
+/// Hide the window, give the engine ~2.5 s to write everything, then exit.
+fn begin_close(window: &tao::window::Window) {
+    window.set_visible(false);
+    static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !CLOSING.swap(true, Ordering::Relaxed) {
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_millis(2500));
+            std::process::exit(0);
+        });
+    }
 }
 
 // --- tab management ----------------------------------------------------
@@ -623,12 +927,14 @@ fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
         url,
         is_home,
         internal: internal.to_string(),
+        zoom: 1.0,
         last_active: std::time::Instant::now(),
     });
     id
 }
 
-/// Register a ghost tab for a built-in page ("home" / "history" / "settings").
+/// Register a ghost tab for a built-in page ("home" / "history" / "settings" /
+/// "downloads").
 fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
     let mut ts = tabs.borrow_mut();
     let id = ts.next_id;
@@ -637,6 +943,7 @@ fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
     let title = match kind {
         "settings" => "Settings",
         "history" => "History",
+        "downloads" => "Downloads",
         _ => "Home",
     };
     ts.tabs.push(Tab {
@@ -646,6 +953,7 @@ fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
         url: String::new(),
         is_home: kind == "home",
         internal: kind.to_string(),
+        zoom: 1.0,
         last_active: std::time::Instant::now(),
     });
     id
@@ -657,14 +965,16 @@ fn materialize_tab(
     window: &tao::window::Window,
     tabs: &Shared<TabsState>,
     chrome_slot: &Shared<Option<Rc<WebView>>>,
+    sheet: &SharedSheet,
     init: &str,
     id: u64,
+    proxy: &tao::event_loop::EventLoopProxy<Msg>,
 ) {
-    let (start_url, internal, already) = {
+    let (start_url, internal, zoom, already) = {
         let ts = tabs.borrow();
         match ts.tabs.iter().find(|t| t.id == id) {
-            Some(t) if t.view.is_none() => (t.url.clone(), t.internal.clone(), false),
-            _ => (String::new(), String::new(), true),
+            Some(t) if t.view.is_none() => (t.url.clone(), t.internal.clone(), t.zoom, false),
+            _ => (String::new(), String::new(), 1.0, true),
         }
     };
     if already {
@@ -675,7 +985,10 @@ fn materialize_tab(
     // bounds get corrected by the next layout_tabs; start with a sane size
     let tabs_cl = tabs.clone();
     let ch_cl = chrome_slot.clone();
+    let sheet_cl = sheet.clone();
     let init_owned = init.to_string();
+    let proxy_dl1 = proxy.clone();
+    let proxy_dl2 = proxy.clone();
     let mut builder = WebViewBuilder::new()
         .with_bounds(Rect {
             position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
@@ -690,6 +1003,45 @@ fn materialize_tab(
         .with_background_color(PAGE_BG)
         .with_transparent(true)
         .with_additional_browser_args(GPU_ARGS)
+        // Downloads go to the user's Downloads folder with a unique name, and
+        // the chrome layer gets a live "downloading / done" chip.
+        .with_download_started_handler(move |url, path| {
+            let suggested = path
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .filter(|n| !n.is_empty())
+                .unwrap_or_else(|| "download".to_string());
+            let dest = unique_download_path(&suggested);
+            let name = dest
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or(suggested);
+            *path = dest;
+            dl_active().lock().unwrap_or_else(|e| e.into_inner()).insert(url, name.clone());
+            let _ = proxy_dl1.send_event(Msg::Download { name, state: 0 });
+            true
+        })
+        .with_download_completed_handler(move |url, path, ok| {
+            let name = dl_active()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .remove(&url)
+                .or_else(|| {
+                    path.as_ref()
+                        .and_then(|p| p.file_name())
+                        .map(|n| n.to_string_lossy().to_string())
+                })
+                .unwrap_or_else(|| "download".to_string());
+            if ok {
+                if let Some(p) = &path {
+                    record_download(&name, &p.to_string_lossy(), &url);
+                }
+            }
+            let _ = proxy_dl2.send_event(Msg::Download {
+                name,
+                state: if ok { 1 } else { 2 },
+            });
+        })
         .with_ipc_handler(move |request: Request<String>| {
             let body = request.body().clone();
             if let Some((cmd, arg)) = body.split_once('|') {
@@ -716,7 +1068,8 @@ fn materialize_tab(
                             }
                             drop(ts);
                             push_tabs(&ch_cl, &tabs_cl);
-                            if active == id {
+                            // don't touch the chrome bar while a sheet covers the page
+                            if active == id && !sheet_cl.borrow().open {
                                 if let Some(c) = &chrome {
                                     let url = tabs_cl
                                         .borrow()
@@ -729,8 +1082,13 @@ fn materialize_tab(
                                         "window.ferrumUrl && window.ferrumUrl(\"{}\")",
                                         js_str(&url)
                                     ));
+                                    // star in the address bar: is this page saved?
+                                    let _ = c.evaluate_script(&format!(
+                                        "window.ferrumBookmarkState && window.ferrumBookmarkState({})",
+                                        is_bookmarked(&url)
+                                    ));
                                     // normal web page -> shader off (ambient only)
-                                    push_page_mode(c, &tabs_cl);
+                                    push_page_mode(c, &tabs_cl, &sheet_cl);
                                 }
                             }
                         }
@@ -761,16 +1119,19 @@ fn materialize_tab(
                             .and_then(|t| t.view.clone());
                         let chrome = ch_cl.borrow().clone();
                         if let Some(v) = view {
+                            if let Some(c) = &chrome {
+                                reset_find(c, &tabs_cl, &sheet_cl);
+                            }
                             apply_internal_state(&tabs_cl, id, arg);
                             do_nav(&v, arg, chrome.as_deref());
                             push_tabs(&ch_cl, &tabs_cl);
                             if let Some(c) = &chrome {
-                                if arg == "home" || arg == "history" || arg == "settings" {
+                                if matches!(arg, "home" | "history" | "settings" | "downloads") {
                                     let _ = c.evaluate_script(
                                         "window.ferrumUrl && window.ferrumUrl(\"\")",
                                     );
                                 }
-                                push_page_mode(c, &tabs_cl);
+                                push_page_mode(c, &tabs_cl, &sheet_cl);
                             }
                         }
                     }
@@ -781,14 +1142,17 @@ fn materialize_tab(
                         apply_internal_state(&tabs_cl, id, arg);
                         push_tabs(&ch_cl, &tabs_cl);
                         if let Some(c) = &chrome {
-                            if tabs_cl.borrow().active == id {
+                            if tabs_cl.borrow().active == id && !sheet_cl.borrow().open {
                                 let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
                             }
-                            push_page_mode(c, &tabs_cl);
+                            push_page_mode(c, &tabs_cl, &sheet_cl);
                         }
                     }
                     // Settings page: toggles + clear browsing data
-                    "set" => handle_set(arg),
+                    "set" => {
+                        handle_set(arg);
+                        broadcast_setting(&tabs_cl, &sheet_cl, arg);
+                    }
                     // History page: remove a single entry
                     "histdel" => remove_history(arg),
                     // Settings page: open the Fe Control panel
@@ -799,6 +1163,58 @@ fn materialize_tab(
                                 .evaluate_script("window.ferrumOpenPanel && window.ferrumOpenPanel()");
                         }
                     }
+                    // Global keyboard shortcuts relayed from pages (Ctrl+T/W/L/R/F,
+                    // Ctrl+Shift+T, zoom keys, Alt+Left/Right, F5) — the chrome
+                    // layer decides what each one does.
+                    "shortcut" => {
+                        let chrome = ch_cl.borrow().clone();
+                        if let Some(c) = chrome {
+                            let _ = c.evaluate_script(&format!(
+                                "window.ferrumShortcut && window.ferrumShortcut(\"{}\")",
+                                json_str(arg)
+                            ));
+                        }
+                    }
+                    // Find-in-page result reported by the page's highlighter
+                    "findresult" => {
+                        if let Some((cnt, idx)) = arg.split_once('|') {
+                            if let (Ok(count), Ok(index)) = (cnt.parse::<i32>(), idx.parse::<i32>())
+                            {
+                                let chrome = ch_cl.borrow().clone();
+                                if let Some(c) = chrome {
+                                    let _ = c.evaluate_script(&format!(
+                                        "window.ferrumFindResult && window.ferrumFindResult({}, {})",
+                                        count, index
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    // Home page: bookmark strip (list / remove)
+                    "bookmarks" => {
+                        let view = tabs_cl
+                            .borrow()
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == id)
+                            .and_then(|t| t.view.clone());
+                        if let Some(v) = view {
+                            if arg == "get" {
+                                let _ = v.evaluate_script(&format!(
+                                    "window.ferrumBookmarks && window.ferrumBookmarks({})",
+                                    bookmarks_json()
+                                ));
+                            } else if let Some(url) = arg.strip_prefix("del\t") {
+                                remove_bookmark(url);
+                                let _ = v.evaluate_script(&format!(
+                                    "window.ferrumBookmarks && window.ferrumBookmarks({})",
+                                    bookmarks_json()
+                                ));
+                            }
+                        }
+                    }
+                    // Downloads page: open a file / reveal it / clear the list
+                    "dlfile" => handle_dlfile(arg),
                     // home page reports its pointer so chrome buttons
                     // can glow as the light passes them
                     // home clicks ripple the chrome shader
@@ -900,6 +1316,11 @@ fn materialize_tab(
             .with_html(history_page_html())
             .build_as_child(window)
             .expect("create tab webview")
+    } else if internal == "downloads" {
+        builder
+            .with_html(downloads_page_html())
+            .build_as_child(window)
+            .expect("create tab webview")
     } else if start_url.is_empty() {
         builder
             .with_html(include_str!("home.html"))
@@ -911,23 +1332,130 @@ fn materialize_tab(
             .build_as_child(window)
             .expect("create tab webview")
     });
+    // restore this tab's zoom (ghosted tabs come back at their last zoom)
+    if (zoom - 1.0).abs() > 0.001 {
+        let _ = view.zoom(zoom);
+    }
     let mut ts = tabs.borrow_mut();
     if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
         t.view = Some(view);
     }
 }
 
-/// Resize tabs, keep only the active one visible, sync address bar + strip.
+/// Build (once) the sheet webview that hosts the built-in pages (Settings /
+/// History / Downloads). It overlays the content area like a sheet; its IPC
+/// goes through the same handlers the built-in pages expect, except
+/// navigation: built-in links swap the sheet page, URLs open in the active tab
+/// and close the sheet.
+fn ensure_sheet_view(
+    window: &tao::window::Window,
+    tabs: &Shared<TabsState>,
+    chrome_slot: &Shared<Option<Rc<WebView>>>,
+    sheet: &SharedSheet,
+    init: &str,
+    proxy: &tao::event_loop::EventLoopProxy<Msg>,
+) -> Option<Rc<WebView>> {
+    if let Some(v) = sheet.borrow().view.clone() {
+        return Some(v);
+    }
+    let s = window.inner_size();
+    let (cw, chh) = content_size(s.width, s.height, false);
+    let tabs_cl = tabs.clone();
+    let ch_cl = chrome_slot.clone();
+    let sheet_cl = sheet.clone();
+    let proxy_sh = proxy.clone();
+    let view = WebViewBuilder::new()
+        .with_bounds(Rect {
+            position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
+                .into(),
+            size: PhysicalSize::new(cw, chh).into(),
+        })
+        .with_initialization_script(init.to_string())
+        .with_background_color(PAGE_BG)
+        .with_additional_browser_args(GPU_ARGS)
+        .with_ipc_handler(move |request: Request<String>| {
+            let body = request.body().clone();
+            let chrome = ch_cl.borrow().clone();
+            if let Some((cmd, arg)) = body.split_once('|') {
+                match cmd {
+                    // built-in pages: page links swap the sheet, URLs open in
+                    // the active tab and close the sheet
+                    "nav" => {
+                        if matches!(arg, "settings" | "history" | "downloads") {
+                            let _ = proxy_sh.send_event(Msg::Sheet(arg.to_string()));
+                        } else {
+                            let _ = proxy_sh.send_event(Msg::SheetNav(arg.to_string()));
+                        }
+                    }
+                    "internal" => {}
+                    "set" => {
+                        handle_set(arg);
+                        broadcast_setting(&tabs_cl, &sheet_cl, arg);
+                    }
+                    "histdel" => remove_history(arg),
+                    "openpanel" => {
+                        if let Some(c) = chrome {
+                            let _ = c.evaluate_script(
+                                "window.ferrumOpenPanel && window.ferrumOpenPanel()",
+                            );
+                        }
+                    }
+                    "dlfile" => handle_dlfile(arg),
+                    "shortcut" => {
+                        if let Some(c) = chrome {
+                            let _ = c.evaluate_script(&format!(
+                                "window.ferrumShortcut && window.ferrumShortcut(\"{}\")",
+                                json_str(arg)
+                            ));
+                        }
+                    }
+                    "findresult" => {
+                        if let Some((cnt, idx)) = arg.split_once('|') {
+                            if let (Ok(count), Ok(index)) = (cnt.parse::<i32>(), idx.parse::<i32>())
+                            {
+                                if let Some(c) = chrome {
+                                    let _ = c.evaluate_script(&format!(
+                                        "window.ferrumFindResult && window.ferrumFindResult({}, {})",
+                                        count, index
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    "sheet" => {
+                        if arg == "close" {
+                            let _ = proxy_sh.send_event(Msg::Sheet("close".to_string()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .build_as_child(window)
+        .ok()?;
+    let view = Rc::new(view);
+    let _ = view.set_visible(false);
+    sheet.borrow_mut().view = Some(view.clone());
+    Some(view)
+}
+
+/// Resize tabs, keep only the visible one showing, sync address bar + strip.
+/// While a built-in sheet (Settings / History / Downloads) is open it covers
+/// the content area and the active tab's page is hidden behind it — the tabs
+/// themselves are untouched.
 fn layout_tabs(
     tabs: &Shared<TabsState>,
     chrome: &Rc<WebView>,
     w: u32,
     h: u32,
     panel: bool,
+    sheet: &SharedSheet,
 ) {
     let (cw, chh) = content_size(w, h, panel);
     {
         let ts = tabs.borrow();
+        let sh = sheet.borrow();
+        let content_visible = !ts.modal_open && !sh.open;
         for t in &ts.tabs {
             if let Some(v) = &t.view {
                 let _ = v.set_bounds(Rect {
@@ -938,31 +1466,60 @@ fn layout_tabs(
                     .into(),
                     size: PhysicalSize::new(cw, chh).into(),
                 });
-                let _ = v.set_visible(t.id == ts.active && !ts.modal_open);
+                let _ = v.set_visible(t.id == ts.active && content_visible);
             }
         }
-        if let Some(active) = ts.tabs.iter().find(|t| t.id == ts.active) {
+        if let Some(sv) = &sh.view {
+            let _ = sv.set_bounds(Rect {
+                position: PhysicalPosition::new(
+                    SIDEBAR_W as f64,
+                    (TOOLBAR_H + TABSTRIP_H) as f64,
+                )
+                .into(),
+                size: PhysicalSize::new(cw, chh).into(),
+            });
+            let _ = sv.set_visible(sh.open && !ts.modal_open);
+        }
+        if sh.open {
+            // built-in page sheet: blank address bar / no star / no zoom chip
+            let _ = chrome.evaluate_script("window.ferrumMeta && window.ferrumMeta(\"\", 1.0, false)");
+        } else if let Some(active) = ts.tabs.iter().find(|t| t.id == ts.active) {
+            // one evaluate keeps the chrome layer in sync: address bar, zoom
+            // chip and bookmark star state
             let _ = chrome.evaluate_script(&format!(
-                "window.ferrumUrl && window.ferrumUrl(\"{}\")",
-                js_str(&active.url)
+                "window.ferrumMeta && window.ferrumMeta(\"{}\", {:.2}, {})",
+                js_str(&active.url),
+                active.zoom,
+                is_bookmarked(&active.url)
             ));
         }
     }
-    push_page_mode(chrome, tabs);
+    push_page_mode(chrome, tabs, sheet);
     push_tabs_slot(chrome, tabs);
 }
 
-/// Tell the chrome layer what kind of page the active tab shows. The WebGL
-/// shader only runs on the Home page; every other page gets a near-free CSS
-/// ambient instead of a 60 fps full-window shader behind it.
-fn push_page_mode(chrome: &WebView, tabs: &Shared<TabsState>) {
-    let ts = tabs.borrow();
-    let active = ts.tabs.iter().find(|t| t.id == ts.active);
-    let kind = match active.map(|t| t.internal.as_str()).unwrap_or("home") {
-        "home" => "home",
-        "settings" => "settings",
-        "history" => "history",
-        _ => "web",
+/// Tell the chrome layer what kind of page is visible. The WebGL shader only
+/// runs on the Home page; every other page / built-in sheet gets a near-free
+/// CSS ambient instead of a 60 fps full-window shader behind it.
+fn push_page_mode(chrome: &WebView, tabs: &Shared<TabsState>, sheet: &SharedSheet) {
+    let kind: &str = {
+        let sh = sheet.borrow();
+        if sh.open {
+            match sh.kind.as_str() {
+                "settings" => "settings",
+                "history" => "history",
+                "downloads" => "downloads",
+                _ => "web",
+            }
+        } else {
+            drop(sh);
+            let ts = tabs.borrow();
+            let active = ts.tabs.iter().find(|t| t.id == ts.active);
+            match active.map(|t| t.internal.as_str()).unwrap_or("home") {
+                "home" => "home",
+                _ => "web",
+            }
+        }
     };
     let _ = chrome.evaluate_script(&format!(
         "window.ferrumPage && window.ferrumPage(\"{}\")",
@@ -991,7 +1548,7 @@ fn push_tabs_to(chrome: &WebView, tabs: &Shared<TabsState>) {
             format!(
                 "{{\"id\":{},\"title\":\"{}\",\"active\":{}}}",
                 t.id,
-                js_str(&t.title),
+                json_str(&t.title),
                 t.id == ts.active
             )
         })
@@ -1016,8 +1573,30 @@ fn with_active(tabs: &Shared<TabsState>, f: impl FnOnce(&WebView)) {
     }
 }
 
-/// Navigate the active tab ("home" / "history" / "settings" or URL/search).
-fn nav_active(tabs: &Shared<TabsState>, arg: &str, chrome: Option<&WebView>) {
+/// The active tab's webview, if it has one.
+fn active_view(tabs: &Shared<TabsState>) -> Option<Rc<WebView>> {
+    let active = tabs.borrow().active;
+    tabs.borrow()
+        .tabs
+        .iter()
+        .find(|t| t.id == active)
+        .and_then(|t| t.view.clone())
+}
+
+/// Hide the find bar and clear its highlight on the visible page — called on
+/// tab switches, navigations and reloads.
+fn reset_find(chrome: &WebView, tabs: &Shared<TabsState>, sheet: &SharedSheet) {
+    if let Some(v) = active_view(tabs) {
+        let _ = v.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
+    }
+    if let Some(v) = sheet.borrow().view.clone() {
+        let _ = v.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
+    }
+    let _ = chrome.evaluate_script("window.ferrumFindClose && window.ferrumFindClose()");
+}
+
+/// Navigate the active tab ("home" or URL/search).
+fn nav_active(tabs: &Shared<TabsState>, arg: &str, chrome: Option<&WebView>, sheet: &SharedSheet) {
     let active = tabs.borrow().active;
     let view = tabs
         .borrow()
@@ -1030,8 +1609,8 @@ fn nav_active(tabs: &Shared<TabsState>, arg: &str, chrome: Option<&WebView>) {
         do_nav(&v, arg, chrome);
         if let Some(c) = chrome {
             push_tabs_to(c, tabs);
-            push_page_mode(c, tabs);
-            if arg == "home" || arg == "history" || arg == "settings" {
+            push_page_mode(c, tabs, sheet);
+            if matches!(arg, "home" | "history" | "settings" | "downloads") {
                 let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
             }
         }
@@ -1044,7 +1623,7 @@ fn apply_internal_state(tabs: &Shared<TabsState>, id: u64, arg: &str) {
     let mut ts = tabs.borrow_mut();
     if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
         match arg {
-            "home" | "history" | "settings" => {
+            "home" | "history" | "settings" | "downloads" => {
                 t.internal = arg.to_string();
                 t.is_home = arg == "home";
                 t.url.clear();
@@ -1052,6 +1631,7 @@ fn apply_internal_state(tabs: &Shared<TabsState>, id: u64, arg: &str) {
                     "home" => "Home",
                     "history" => "History",
                     "settings" => "Settings",
+                    "downloads" => "Downloads",
                     _ => "",
                 }
                 .to_string();
@@ -1084,6 +1664,9 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
             "settings" => {
                 let _ = v.load_html(&settings_page_html());
             }
+            "downloads" => {
+                let _ = v.load_html(&downloads_page_html());
+            }
             _ => {
                 let _ = v.evaluate_script("location.reload()");
             }
@@ -1110,6 +1693,11 @@ fn do_nav(view: &WebView, arg: &str, chrome: Option<&WebView>) {
         }
     } else if arg == "settings" {
         let _ = view.load_html(&settings_page_html());
+        if let Some(c) = chrome {
+            let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
+        }
+    } else if arg == "downloads" {
+        let _ = view.load_html(&downloads_page_html());
         if let Some(c) = chrome {
             let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
         }
@@ -1218,166 +1806,172 @@ fn tree_pids() -> Vec<u32> {
     }
 }
 
-/// Private memory actually owned by the tree — what Task Manager counts.
-/// (Raw working sets double-count DLL pages shared across the engine's
-/// processes; private memory doesn't.)
-fn tree_ram_of(pids: &[u32]) -> u64 {
-    let mut total: u64 = 0;
+/// One pass over the tree: working set, private bytes (what Task Manager counts
+/// — shared DLL pages aren't double-counted) and CPU seconds. Each process
+/// handle is opened once for all three (it used to be up to four times).
+fn tree_totals(pids: &[u32]) -> (u64, u64, f64) {
+    let mut ws = 0u64;
+    let mut private = 0u64;
+    let mut cpu = 0f64;
     for &pid in pids {
         let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if !h.is_null() {
-            let mut pmc: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
-            let ok = unsafe {
-                GetProcessMemoryInfo(
-                    h,
-                    &mut pmc as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
-                    std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
-                )
-            };
-            if ok == 1 {
-                total += pmc.PrivateUsage as u64;
-            }
-            unsafe { CloseHandle(h) };
+        if h.is_null() {
+            continue;
         }
+        let mut pmc: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+        let ok = unsafe {
+            GetProcessMemoryInfo(
+                h,
+                &mut pmc as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
+                std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+            )
+        };
+        if ok == 1 {
+            ws += pmc.WorkingSetSize as u64;
+            private += pmc.PrivateUsage as u64;
+        }
+        let mut create = FILETIME::default();
+        let mut exit = FILETIME::default();
+        let mut kernel = FILETIME::default();
+        let mut user = FILETIME::default();
+        if unsafe { GetProcessTimes(h, &mut create, &mut exit, &mut kernel, &mut user) } == 1 {
+            let k = ((kernel.dwHighDateTime as u64) << 32) | kernel.dwLowDateTime as u64;
+            let u = ((user.dwHighDateTime as u64) << 32) | user.dwLowDateTime as u64;
+            cpu += (k + u) as f64 / 10_000_000.0;
+        }
+        unsafe { CloseHandle(h) };
     }
-    total
+    (ws, private, cpu)
 }
 
-/// Total working set of the tree — used to measure what Trim frees.
-/// Task Manager's "Memory" column for the tree: sum of each process's
-/// PRIVATE working set ("\Process(*)\Working Set - Private" via PDH) —
-/// working set minus shared pages, matched to our pids by "\Process(*)\ID Process".
-/// Returns None on any PDH error so the caller can fall back to the WS sum.
-fn taskman_ram(pids: &[u32]) -> Option<u64> {
-    use windows_sys::Win32::System::Performance::{
-        PdhAddEnglishCounterW, PdhCloseQuery, PdhCollectQueryData, PdhGetFormattedCounterArrayW,
-        PdhOpenQueryW, PDH_FMT_COUNTERVALUE_ITEM_W, PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY,
-        PDH_MORE_DATA,
+/// Working set of this process (the shell) — pseudo handle, no OpenProcess.
+fn self_ws() -> u64 {
+    let mut pmc: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        GetProcessMemoryInfo(
+            GetCurrentProcess(),
+            &mut pmc,
+            std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
+        )
     };
-    unsafe fn read_array(counter: PDH_HCOUNTER) -> Option<Vec<(String, f64)>> {
-        let mut size: u32 = 0;
-        let mut count: u32 = 0;
-        let st = PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut size,
-            &mut count,
-            std::ptr::null_mut(),
-        );
-        if st != PDH_MORE_DATA && st != 0 {
-            return None;
-        }
-        if size == 0 {
-            return Some(Vec::new());
-        }
-        // u64-backed buffer → 8-byte aligned, as PDH_FMT_COUNTERVALUE_ITEM_W requires
-        let mut buf: Vec<u64> = vec![0u64; (size as usize + 7) / 8];
-        let st2 = PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut size,
-            &mut count,
-            buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W,
-        );
-        if st2 != 0 {
-            return None;
-        }
-        let items = buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W;
-        let mut out = Vec::with_capacity(count as usize);
-        for i in 0..count as usize {
-            let it = &*items.add(i);
-            if it.szName.is_null() {
-                continue;
-            }
-            let mut len = 0usize;
-            while *it.szName.add(len) != 0 {
-                len += 1;
-            }
-            let name = String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, len));
-            out.push((name, it.FmtValue.Anonymous.doubleValue));
-        }
-        Some(out)
+    if ok == 1 {
+        pmc.WorkingSetSize as u64
+    } else {
+        0
     }
-    unsafe {
-        let mut query: PDH_HQUERY = std::ptr::null_mut();
-        if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
-            return None;
+}
+
+/// Task Manager's "Memory" column for the tree: sum of each process's PRIVATE
+/// working set ("\Process(*)\Working Set - Private" via PDH), matched to our
+/// pids by "\Process(*)\ID Process". The query + wildcard counters are created
+/// ONCE and only collected once per second (the old code opened a fresh PDH
+/// query and re-added both counters every tick — measurable CPU every second).
+struct PdhPrivateWs {
+    query: windows_sys::Win32::System::Performance::PDH_HQUERY,
+    ws: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
+    pid: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
+}
+
+impl PdhPrivateWs {
+    fn new() -> Option<Self> {
+        use windows_sys::Win32::System::Performance::*;
+        unsafe {
+            let mut query: PDH_HQUERY = std::ptr::null_mut();
+            if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
+                return None;
+            }
+            let ws_path: Vec<u16> = "\\Process(*)\\Working Set - Private\0".encode_utf16().collect();
+            let pid_path: Vec<u16> = "\\Process(*)\\ID Process\0".encode_utf16().collect();
+            let mut ws: PDH_HCOUNTER = std::ptr::null_mut();
+            let mut pid: PDH_HCOUNTER = std::ptr::null_mut();
+            let a = PdhAddEnglishCounterW(query, ws_path.as_ptr(), 0, &mut ws);
+            let b = PdhAddEnglishCounterW(query, pid_path.as_ptr(), 0, &mut pid);
+            if a != 0 || b != 0 {
+                PdhCloseQuery(query);
+                return None;
+            }
+            Some(Self { query, ws, pid })
         }
-        let ws_path: Vec<u16> = "\\Process(*)\\Working Set - Private\0".encode_utf16().collect();
-        let pid_path: Vec<u16> = "\\Process(*)\\ID Process\0".encode_utf16().collect();
-        let mut ws_c: PDH_HCOUNTER = std::ptr::null_mut();
-        let mut pid_c: PDH_HCOUNTER = std::ptr::null_mut();
-        let a = PdhAddEnglishCounterW(query, ws_path.as_ptr(), 0, &mut ws_c);
-        let b = PdhAddEnglishCounterW(query, pid_path.as_ptr(), 0, &mut pid_c);
-        if a != 0 || b != 0 {
-            PdhCloseQuery(query);
-            return None;
-        }
-        if PdhCollectQueryData(query) != 0 {
-            PdhCloseQuery(query);
-            return None;
-        }
-        let ws_arr = read_array(ws_c);
-        let pid_arr = read_array(pid_c);
-        PdhCloseQuery(query);
-        let (ws_arr, pid_arr) = (ws_arr?, pid_arr?);
-        let mut pid_of: std::collections::HashMap<String, u32> = std::collections::HashMap::new();
-        for (name, v) in pid_arr {
-            pid_of.insert(name, v as u32);
-        }
-        let mut total: u64 = 0;
-        for (name, v) in ws_arr {
-            if let Some(pid) = pid_of.get(&name) {
-                if pids.contains(pid) {
-                    total += v.max(0.0) as u64;
+    }
+
+    fn sample(&self, pids: &[u32]) -> Option<u64> {
+        use windows_sys::Win32::System::Performance::*;
+        unsafe {
+            if PdhCollectQueryData(self.query) != 0 {
+                return None;
+            }
+            let ws_arr = read_pdh_array(self.ws)?;
+            let pid_arr = read_pdh_array(self.pid)?;
+            let mut pid_of: std::collections::HashMap<String, u32> =
+                std::collections::HashMap::with_capacity(pid_arr.len());
+            for (name, v) in pid_arr {
+                pid_of.insert(name, v as u32);
+            }
+            let mut total: u64 = 0;
+            for (name, v) in ws_arr {
+                if let Some(pid) = pid_of.get(&name) {
+                    if pids.contains(pid) {
+                        total += v.max(0.0) as u64;
+                    }
                 }
             }
+            Some(total)
         }
-        Some(total)
     }
 }
 
-fn tree_ws_of(pids: &[u32]) -> u64 {
-    let mut total: u64 = 0;
-    for &pid in pids {
-        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if !h.is_null() {
-            let mut pmc: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
-            let ok = unsafe {
-                GetProcessMemoryInfo(
-                    h,
-                    &mut pmc,
-                    std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-                )
-            };
-            if ok == 1 {
-                total += pmc.WorkingSetSize as u64;
-            }
-            unsafe { CloseHandle(h) };
-        }
+impl Drop for PdhPrivateWs {
+    fn drop(&mut self) {
+        unsafe { windows_sys::Win32::System::Performance::PdhCloseQuery(self.query) };
     }
-    total
 }
 
-fn tree_cpu_seconds() -> f64 {
-    let mut total = 0f64;
-    for &pid in &tree_pids() {
-        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
-        if !h.is_null() {
-            let mut _create = FILETIME::default();
-            let mut _exit = FILETIME::default();
-            let mut kernel = FILETIME::default();
-            let mut user = FILETIME::default();
-            let ok = unsafe { GetProcessTimes(h, &mut _create, &mut _exit, &mut kernel, &mut user) };
-            if ok == 1 {
-                let k = ((kernel.dwHighDateTime as u64) << 32) | kernel.dwLowDateTime as u64;
-                let u = ((user.dwHighDateTime as u64) << 32) | user.dwLowDateTime as u64;
-                total += (k + u) as f64 / 10_000_000.0;
-            }
-            unsafe { CloseHandle(h) };
-        }
+unsafe fn read_pdh_array(
+    counter: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
+) -> Option<Vec<(String, f64)>> {
+    use windows_sys::Win32::System::Performance::*;
+    let mut size: u32 = 0;
+    let mut count: u32 = 0;
+    let st = PdhGetFormattedCounterArrayW(
+        counter,
+        PDH_FMT_DOUBLE,
+        &mut size,
+        &mut count,
+        std::ptr::null_mut(),
+    );
+    if st != PDH_MORE_DATA && st != 0 {
+        return None;
     }
-    total
+    if size == 0 {
+        return Some(Vec::new());
+    }
+    // u64-backed buffer → 8-byte aligned, as PDH_FMT_COUNTERVALUE_ITEM_W requires
+    let mut buf: Vec<u64> = vec![0u64; (size as usize + 7) / 8];
+    let st2 = PdhGetFormattedCounterArrayW(
+        counter,
+        PDH_FMT_DOUBLE,
+        &mut size,
+        &mut count,
+        buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W,
+    );
+    if st2 != 0 {
+        return None;
+    }
+    let items = buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W;
+    let mut out = Vec::with_capacity(count as usize);
+    for i in 0..count as usize {
+        let it = &*items.add(i);
+        if it.szName.is_null() {
+            continue;
+        }
+        let mut len = 0usize;
+        while *it.szName.add(len) != 0 {
+            len += 1;
+        }
+        let name = String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, len));
+        out.push((name, it.FmtValue.Anonymous.doubleValue));
+    }
+    Some(out)
 }
 
 /// Drop every tree process's working set, measuring each process right
@@ -1538,7 +2132,14 @@ const UPDATES: &[(&str, &[&str])] = &[
             "History page — your Chrome history imported, grouped by day with search, favicons and per-entry remove",
             "Settings page in its own tab (click the Fe cell) — autofill/history switches, clear browsing data, Open history, Open Fe Control",
             "Shader runs only on the Home page — zero GPU on YouTube and other sites, a cheap CSS ambient takes over elsewhere",
-            "UI polish — flicker-free tab strip, drag the window from the tab bar, Ctrl+T/L/W/R shortcuts, address bar never overwrites while typing",
+            "UI polish — flicker-free tab strip, drag the window from the tab bar, address bar never overwrites while typing",
+            "Faster everything — Settings/History reuse the current tab and open instantly, lighter 1 Hz stats, smooth entrance animations",
+            "Find in page (Ctrl+F) with highlighted matches, match counter and Enter / Shift+Enter stepping",
+            "Zoom controls (Ctrl + / - / 0) with a toolbar zoom chip — each tab keeps its own zoom",
+            "Bookmarks — star in the address bar; saved bookmarks show up as a strip on the Home page",
+            "Downloads — saved to the Downloads folder with automatic unique names, live toolbar chip and a Downloads page",
+            "Shortcuts work inside pages too — Ctrl+T/W/L/R/F, Ctrl+Shift+T reopens closed tabs, Alt+Left/Right, F5",
+            "Closing with the window ✕ now flushes WebView2 data too (your sign-ins survive a restart)",
             "Disk-saver — WebView2 caches cleared at startup, disk cache capped at 50 MB",
         ],
     ),
@@ -1720,6 +2321,55 @@ fn handle_set(arg: &str) {
     }
 }
 
+/// Push a setting change into the open Settings sheet (when it is showing) so
+/// the Fe Control panel switches and the Settings page can never disagree.
+fn broadcast_setting(tabs: &Shared<TabsState>, sheet: &SharedSheet, arg: &str) {
+    if let Some((k, v)) = arg.split_once(':') {
+        if k == "autofill" || k == "history" {
+            let view = {
+                let sh = sheet.borrow();
+                if sh.open && sh.kind == "settings" && sh.view.is_some() {
+                    sh.view.clone()
+                } else {
+                    drop(sh);
+                    let ts = tabs.borrow();
+                    let active = ts.active;
+                    ts.tabs
+                        .iter()
+                        .find(|t| t.id == active && t.internal == "settings")
+                        .and_then(|t| t.view.clone())
+                }
+            };
+            if let Some(view) = view {
+                let _ = view.evaluate_script(&format!(
+                    "window.ferrumApplySetting && window.ferrumApplySetting(\"{}\", {})",
+                    k,
+                    v == "1"
+                ));
+            }
+        }
+    }
+}
+
+/// Downloads sheet: open a file / reveal it in Explorer / clear the list.
+fn handle_dlfile(arg: &str) {
+    if arg == "clear" {
+        if let Some(p) = downloads_file() {
+            let _ = std::fs::write(p, "");
+        }
+    } else if let Some((what, path)) = arg.split_once('\t') {
+        let p = std::path::PathBuf::from(path);
+        // only files inside the user's Downloads folder
+        if p.starts_with(downloads_dir()) && p.exists() {
+            if what == "open" {
+                open_path(&p);
+            } else {
+                reveal_path(&p);
+            }
+        }
+    }
+}
+
 /// The built-in Settings page: Ferrum's own dark steel/oxide design (not a
 /// Chrome clone), laid out like a real browser settings page.
 fn settings_page_html() -> String {
@@ -1779,6 +2429,230 @@ fn history_page_html() -> String {
     }
     data.push(']');
     include_str!("history.html")
+        .replace("{{DATA}}", &data)
+        .replace("{{COUNT}}", &n.to_string())
+}
+
+// ---- bookmarks (%APPDATA%\ferrum\bookmarks.tsv: url \t title) ----
+
+static BOOKMARKS: std::sync::OnceLock<std::sync::Mutex<Vec<(String, String)>>> =
+    std::sync::OnceLock::new();
+
+fn bookmarks_file() -> Option<std::path::PathBuf> {
+    std::env::var("APPDATA")
+        .ok()
+        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("bookmarks.tsv"))
+}
+
+fn bookmarks() -> &'static std::sync::Mutex<Vec<(String, String)>> {
+    BOOKMARKS.get_or_init(|| {
+        let mut v = Vec::new();
+        if let Some(p) = bookmarks_file() {
+            if let Ok(t) = std::fs::read_to_string(p) {
+                for line in t.lines() {
+                    let mut it = line.splitn(2, '\t');
+                    let url = it.next().unwrap_or("").to_string();
+                    let title = it.next().unwrap_or("").to_string();
+                    if url.starts_with("http://") || url.starts_with("https://") {
+                        v.push((url, title));
+                    }
+                }
+            }
+        }
+        std::sync::Mutex::new(v)
+    })
+}
+
+fn save_bookmarks(v: &[(String, String)]) {
+    if let Some(p) = bookmarks_file() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let mut out = String::new();
+        for (u, t) in v {
+            out.push_str(&clean_tsv(u));
+            out.push('\t');
+            out.push_str(&clean_tsv(t));
+            out.push('\n');
+        }
+        let _ = std::fs::write(p, out);
+    }
+}
+
+fn is_bookmarked(url: &str) -> bool {
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return false;
+    }
+    bookmarks()
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(u, _)| u == url)
+}
+
+/// Toggle a bookmark; returns true when the URL is now bookmarked.
+fn toggle_bookmark(url: &str, title: &str) -> bool {
+    let mut v = bookmarks().lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(pos) = v.iter().position(|(u, _)| u == url) {
+        v.remove(pos);
+        save_bookmarks(&v);
+        false
+    } else {
+        v.push((url.to_string(), title.to_string()));
+        save_bookmarks(&v);
+        true
+    }
+}
+
+fn remove_bookmark(url: &str) {
+    let mut v = bookmarks().lock().unwrap_or_else(|e| e.into_inner());
+    let before = v.len();
+    v.retain(|(u, _)| u != url);
+    if v.len() != before {
+        save_bookmarks(&v);
+    }
+}
+
+/// JSON for the Home page bookmark strip.
+fn bookmarks_json() -> String {
+    let v = bookmarks().lock().unwrap_or_else(|e| e.into_inner());
+    let mut out = String::from("[");
+    for (i, (u, t)) in v.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push_str(&format!(
+            "{{\"u\":\"{}\",\"t\":\"{}\",\"h\":\"{}\"}}",
+            json_str(u),
+            json_str(t),
+            json_str(&host_of(u).unwrap_or_default())
+        ));
+    }
+    out.push(']');
+    out
+}
+
+// ---- downloads: saved to %USERPROFILE%\Downloads, logged to downloads.tsv ----
+
+fn downloads_dir() -> std::path::PathBuf {
+    std::env::var("USERPROFILE")
+        .map(|h| std::path::PathBuf::from(h).join("Downloads"))
+        .unwrap_or_else(|_| std::path::PathBuf::from("."))
+}
+
+/// Downloads\<name>, or "name (1).ext", "name (2).ext", ... if it exists.
+fn unique_download_path(name: &str) -> std::path::PathBuf {
+    let dir = downloads_dir();
+    let first = dir.join(name);
+    if !first.exists() {
+        return first;
+    }
+    let p = std::path::Path::new(name);
+    let stem = p
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| name.to_string());
+    let ext = p
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    for i in 1..2000 {
+        let cand = dir.join(format!("{} ({}){}", stem, i, ext));
+        if !cand.exists() {
+            return cand;
+        }
+    }
+    dir.join(format!("{}-{}{}", stem, std::process::id(), ext))
+}
+
+/// url -> final file name while a download is in flight.
+fn dl_active() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
+    static MAP: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, String>>,
+    > = std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn downloads_file() -> Option<std::path::PathBuf> {
+    std::env::var("APPDATA")
+        .ok()
+        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("downloads.tsv"))
+}
+
+fn record_download(name: &str, path: &str, url: &str) {
+    if let Some(p) = downloads_file() {
+        if let Some(parent) = p.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+            use std::io::Write;
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let _ = writeln!(
+                f,
+                "{}\t{}\t{}\t{}",
+                ts,
+                clean_tsv(name),
+                clean_tsv(path),
+                clean_tsv(url)
+            );
+        }
+    }
+}
+
+/// Open a file with its default handler (Explorer double-click behaviour).
+fn open_path(p: &std::path::Path) {
+    let _ = std::process::Command::new("explorer").arg(p).spawn();
+}
+
+/// Open Explorer with the file selected.
+fn reveal_path(p: &std::path::Path) {
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("explorer")
+        .raw_arg(format!("/select,\"{}\"", p.display()))
+        .spawn();
+}
+
+/// The built-in Downloads page: files downloaded with Ferrum, newest first.
+fn downloads_page_html() -> String {
+    let mut entries: Vec<(i64, String, String, String)> = Vec::new();
+    if let Some(p) = downloads_file() {
+        if let Ok(t) = std::fs::read_to_string(p) {
+            for line in t.lines() {
+                let mut it = line.splitn(4, '\t');
+                let ts = it.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
+                let name = it.next().unwrap_or("").to_string();
+                let path = it.next().unwrap_or("").to_string();
+                let url = it.next().unwrap_or("").to_string();
+                if name.is_empty() {
+                    continue;
+                }
+                entries.push((ts, name, path, url));
+            }
+        }
+    }
+    entries.reverse(); // newest last in the file → newest first on the page
+    let mut data = String::from("[");
+    let mut n = 0usize;
+    for (ts, name, path, url) in entries.into_iter().take(200) {
+        if n > 0 {
+            data.push(',');
+        }
+        let exists = !path.is_empty() && std::path::Path::new(&path).exists();
+        data.push_str(&format!(
+            "{{\"ts\":{},\"n\":\"{}\",\"p\":\"{}\",\"u\":\"{}\",\"ok\":{}}}",
+            ts,
+            json_str(&name),
+            json_str(&path),
+            json_str(&url),
+            exists
+        ));
+        n += 1;
+    }
+    data.push(']');
+    include_str!("downloads.html")
         .replace("{{DATA}}", &data)
         .replace("{{COUNT}}", &n.to_string())
 }
@@ -2061,6 +2935,137 @@ fn init_script() -> String {
     try { window.ipc.postMessage(m); }
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
+
+  // ---- browser shortcuts: work while a page has keyboard focus ----------
+  // The chrome layer (ferrumShortcut) decides what each one does: Ctrl+T/W/L/
+  // R/F, Ctrl+Shift+T (reopen), Ctrl +/-/0 (zoom), Alt+Left/Right, F5.
+  window.addEventListener('keydown', function (e) {
+    var mod = e.ctrlKey || e.metaKey;
+    var k = (e.key || '').toLowerCase();
+    var code = e.code || '';
+    var name = '';
+    if (e.altKey && !mod && e.key === 'ArrowLeft') name = 'back';
+    else if (e.altKey && !mod && e.key === 'ArrowRight') name = 'forward';
+    else if (e.key === 'F5' && !mod) name = 'reload';
+    else if (mod && e.shiftKey && k === 't') name = 'reopen';
+    else if (mod && !e.shiftKey && k === 't') name = 'newtab';
+    else if (mod && !e.shiftKey && k === 'w') name = 'close';
+    else if (mod && !e.shiftKey && k === 'l') name = 'locate';
+    else if (mod && !e.shiftKey && k === 'r') name = 'reload';
+    else if (mod && !e.shiftKey && k === 'f') name = 'find';
+    else if (mod && (k === '=' || k === '+' || code === 'NumpadAdd')) name = 'zoomin';
+    else if (mod && (k === '-' || k === '_' || code === 'NumpadSubtract')) name = 'zoomout';
+    else if (mod && (k === '0' || code === 'Numpad0')) name = 'zoomreset';
+    if (!name) return;
+    e.preventDefault();
+    e.stopPropagation();
+    post('shortcut|' + name);
+  }, true);
+
+  // ---- find in page (Ctrl+F): CSS Custom Highlight API, no DOM changes ----
+  (function () {
+    var matches = [], idx = -1, lastQ = null, styled = false;
+    var canHL = !!(window.CSS && CSS.highlights && window.Highlight);
+    function clear() {
+      matches = []; idx = -1; lastQ = null;
+      try {
+        if (window.CSS && CSS.highlights) {
+          CSS.highlights.delete('fe-find');
+          CSS.highlights.delete('fe-find-cur');
+        }
+      } catch (e) {}
+    }
+    function ensureStyle() {
+      if (styled) return;
+      styled = true;
+      var css = '::highlight(fe-find){background-color:rgba(201,107,74,.55);color:#fff}' +
+                '::highlight(fe-find-cur){background-color:#e8977a;color:#181410}';
+      try {
+        // constructable stylesheet → not blocked by page CSP
+        var sh = new CSSStyleSheet();
+        sh.replaceSync(css);
+        document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sh);
+      } catch (e) {
+        try {
+          var st = document.createElement('style');
+          st.textContent = css;
+          (document.head || document.documentElement).appendChild(st);
+        } catch (e2) {}
+      }
+    }
+    function report() {
+      post('findresult|' + (lastQ ? matches.length : 0) + '|' + idx);
+    }
+    function build(q) {
+      clear();
+      lastQ = q;
+      if (!q || !canHL || !document.body) return;
+      ensureStyle();
+      var ql = q.toLowerCase();
+      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
+        acceptNode: function (n) {
+          if (!n.nodeValue) return NodeFilter.FILTER_REJECT;
+          var p = n.parentElement;
+          if (!p) return NodeFilter.FILTER_REJECT;
+          if (p.isContentEditable) return NodeFilter.FILTER_REJECT;
+          if (p.closest && p.closest('script,style,noscript,textarea,select,[contenteditable]')) return NodeFilter.FILTER_REJECT;
+          return NodeFilter.FILTER_ACCEPT;
+        }
+      });
+      var n;
+      while ((n = walker.nextNode()) && matches.length < 800) {
+        var text = n.nodeValue.toLowerCase();
+        var from = 0;
+        while (matches.length < 800) {
+          var at = text.indexOf(ql, from);
+          if (at === -1) break;
+          try {
+            var r = document.createRange();
+            r.setStart(n, at);
+            r.setEnd(n, at + ql.length);
+            matches.push(r);
+          } catch (e) {}
+          from = at + ql.length;
+        }
+      }
+      try { CSS.highlights.set('fe-find', new Highlight(...matches)); } catch (e) {}
+    }
+    window.__feFind = function (q, dir) {
+      q = String(q || '');
+      if (!q) { clear(); report(); return; }
+      if (!canHL) {
+        // ancient engine fallback: native find, no count
+        var ok = false;
+        try { ok = window.find(q, false, dir < 0, true); } catch (e) {}
+        post('findresult|' + (ok ? -1 : 0) + '|0');
+        return;
+      }
+      if (q !== lastQ || !matches.length) {
+        build(q);
+        if (!matches.length) { report(); return; }
+        idx = dir < 0 ? matches.length - 1 : 0;
+      } else {
+        if (dir < 0) idx = (idx - 1 + matches.length) % matches.length;
+        else if (dir > 0) idx = (idx + 1) % matches.length;
+      }
+      var cur = matches[idx];
+      if (cur) {
+        try {
+          CSS.highlights.set('fe-find-cur', new Highlight(cur));
+          var node = cur.startContainer;
+          var el = node.nodeType === 1 ? node : node.parentElement;
+          if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } catch (e) {}
+      }
+      report();
+    };
+  })();
+
+  // Built-in Ferrum pages (Home / Settings / History / Downloads) are
+  // self-contained documents (about:blank) that ship their own CSS + IPC; the
+  // website hooks below (title watching, dark-page CSS, autofill, YouTube
+  // tweaks) are only for real http(s) sites. Bail out early — zero extra work.
+  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
   function report() {
     var u = (location.protocol === 'http:' || location.protocol === 'https:')
       ? location.href : '';

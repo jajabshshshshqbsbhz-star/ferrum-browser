@@ -19,7 +19,7 @@ and CPU/RAM limiters enforced by Windows itself.
 
 </div>
 
-![Ferrum home screen — speed-dial tiles, search bar, live resource meters](docs/screenshot.png)
+![Ferrum home screen — speed-dial tiles, search bar, bookmarks and the reactive oxide background](docs/screenshot.png)
 
 ---
 
@@ -54,9 +54,12 @@ Import your passwords from Chrome's password export (CSV) — they're stored
 autofill on sign-in pages. Optional, and you can turn it off in Settings.
 
 ### 🏠 Built-in pages, Ferrum design
-- **Speed-dial home** with a search bar and quick tiles
+- **Speed-dial home** with a search bar, quick tiles and your bookmarks
 - **History** — searchable, grouped, delete single entries or clear everything
 - **Settings** — autofill & history toggles, clear browsing data
+- **Downloads** — live toolbar chip and a page with Open / Show in folder
+- **Find in page** (Ctrl+F), **per-tab zoom** (Ctrl +/−/0) and a bookmark star right in the address bar
+- Settings, History and Downloads open as a **sheet over the page** — not a tab — so your tabs are never replaced (✕ or Esc closes it)
 
 ### 🌑 Dark by design
 Pages load on steel `#171a1f` — never a white flash. The whole UI is a
@@ -70,8 +73,7 @@ drive.
 
 ### 📊 Honest numbers
 The RAM meter shows exactly what Task Manager shows — the process tree's
-*private working set*, not a flattering approximation. In Task Manager, every
-engine process shows up as **Ferrum** with the Fe tile icon.
+*private working set*, not a flattering approximation.
 
 ## ⬇️ Download
 
@@ -116,8 +118,8 @@ optional, and Ferrum runs fine with the system runtime.
 
 ## 🗺️ Roadmap
 
-- [ ] Keyboard shortcuts (Ctrl+T, Ctrl+W, Ctrl+L, …)
-- [ ] Bookmarks
+- [x] Keyboard shortcuts (Ctrl+T, Ctrl+W, Ctrl+L, …)
+- [x] Bookmarks
 - [ ] Per-site dark mode toggle
 - [ ] Custom speed-dial tiles
 - [ ] Multiple search engines

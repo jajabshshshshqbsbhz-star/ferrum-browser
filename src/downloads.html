@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Downloads</title>
+<style>
+  :root {
+    --steel: #14171b; --steel-hi: #1f242b; --steel-lo: #0e1114; --line: #2a3038;
+    --bone: #e8e6e3; --muted: #98a0a8; --oxide: #c96b4a; --oxide-hi: #e8977a; --oxide-dim: #8a4a34;
+    --good: #7fae7a; --warn: #d3a04a;
+    --ease: cubic-bezier(.22,1,.36,1);
+    --glow: 0 0 12px rgba(201,107,74,.4);
+    --stroke: rgba(255,255,255,.08);
+    --card: rgba(20,23,27,.62);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { color-scheme: dark; }
+  html, body { min-height: 100%; }
+  body {
+    font-family: "Segoe UI", system-ui, sans-serif;
+    font-size: 14px; color: var(--bone);
+    background:
+      radial-gradient(900px 520px at 88% -12%, rgba(201,107,74,.14), transparent 62%),
+      radial-gradient(760px 560px at -8% 112%, rgba(86,116,150,.15), transparent 60%),
+      radial-gradient(520px 420px at 50% 38%, rgba(255,255,255,.028), transparent 70%),
+      #101216;
+    background-attachment: fixed;
+    user-select: none;
+    -webkit-font-smoothing: antialiased;
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(9px); } to { opacity: 1; transform: none; } }
+  @keyframes topIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  .top { animation: topIn .42s var(--ease) backwards; }
+  /* close button — built-in pages live in a sheet over the page, not a tab */
+  .sheetx {
+    flex: none; width: 30px; height: 30px; border-radius: 9px; margin-left: 4px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); background: rgba(20,23,27,.5); border: 1px solid var(--line);
+    cursor: pointer; transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), transform .12s var(--ease);
+  }
+  .top .sheetx { margin-left: auto; }
+  .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3); }
+  .sheetx:active { transform: scale(.92); }
+  .booting .pagehead { animation: rise .42s .03s var(--ease) backwards; }
+  .booting .card { animation: rise .44s .08s var(--ease) backwards; }
+  .empty.show { animation: rise .3s var(--ease) backwards; }
+  button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
+  button:focus-visible, input:focus-visible, a:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
+
+  .top {
+    position: sticky; top: 0; z-index: 10;
+    display: flex; align-items: center; gap: 18px;
+    padding: 18px 36px 16px;
+    background: linear-gradient(180deg, rgba(16,18,22,.94) 65%, rgba(16,18,22,0));
+    backdrop-filter: blur(8px);
+  }
+  .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
+  .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; }
+  .brand .fe span { color: var(--oxide); }
+  .brand .sep { color: var(--line); font-size: 16px; }
+  .brand .crumb { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
+
+  .shell { max-width: 1000px; margin: 0 auto; padding: 20px 36px 70px; }
+
+  .pagehead { display: flex; align-items: flex-end; gap: 16px; margin: 0 2px 18px; }
+  .pagehead .txt { flex: 1; min-width: 0; }
+  .pagehead h1 { font-size: 22px; font-weight: 600; letter-spacing: .2px; }
+  .pagehead .sub { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 3px; }
+  .pagehead .sub b { color: var(--oxide-hi); font-weight: 600; }
+
+  .btn {
+    height: 34px; padding: 0 14px;
+    display: inline-flex; align-items: center; gap: 7px;
+    border-radius: 9px; border: 1px solid var(--line);
+    background: rgba(20,23,27,.6);
+    color: var(--bone); font-size: 13px; white-space: nowrap;
+    transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease), transform .1s ease, color .16s var(--ease);
+  }
+  .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .btn:hover { border-color: var(--oxide); box-shadow: var(--glow); background: var(--steel-hi); }
+  .btn:active { transform: scale(.97); }
+  .btn.danger:hover, .btn.danger.armed { border-color: #b3392a; color: #fff; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.35); }
+  .btn:disabled { opacity: .45; cursor: default; box-shadow: none; transform: none; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--stroke);
+    border-radius: 14px;
+    backdrop-filter: blur(6px);
+    box-shadow: 0 12px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.04);
+    overflow: hidden;
+  }
+  .hit {
+    display: flex; align-items: center; gap: 13px;
+    padding: 11px 14px 11px 16px;
+    cursor: pointer; position: relative;
+    transition: background .15s var(--ease);
+  }
+  .hit + .hit { border-top: 1px solid rgba(255,255,255,.055); }
+  .hit:hover { background: rgba(255,255,255,.03); }
+  .hit:hover::before {
+    content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px;
+    border-radius: 1px; background: var(--oxide); opacity: .7; box-shadow: 0 0 8px rgba(201,107,74,.7);
+  }
+  .hit.missing { cursor: default; }
+  .hit.missing:hover::before { display: none; }
+  .ficon {
+    width: 34px; height: 34px; border-radius: 9px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font: 700 9.5px Consolas, "Cascadia Mono", monospace; letter-spacing: .2px;
+    background: hsl(var(--h, 220), 22%, 24%); color: hsl(var(--h, 220), 55%, 78%);
+    border: 1px solid rgba(255,255,255,.07);
+  }
+  .hit.missing .ficon { filter: grayscale(.7); opacity: .6; }
+  .hit .meta { flex: 1; min-width: 0; }
+  .hit .t { font-size: 13.5px; color: var(--bone); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s var(--ease); }
+  .hit:hover .t { color: var(--oxide-hi); }
+  .hit.missing .t { color: var(--muted); }
+  .hit .s { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit .s .gone { color: var(--warn); }
+  .hit .time { flex: none; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; margin-right: 4px; }
+  .hit .act {
+    flex: none; height: 28px; padding: 0 10px; border-radius: 8px;
+    display: flex; align-items: center; gap: 6px;
+    border: 1px solid var(--line); color: var(--muted); font-size: 11.5px;
+    background: rgba(20,23,27,.5);
+    opacity: 0; transition: opacity .15s var(--ease), border-color .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
+  }
+  .hit:hover .act, .hit:focus-within .act { opacity: 1; }
+  .hit .act svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .hit .act:hover { border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow); }
+  .hit.missing .act { display: none; }
+
+  .empty { display: none; text-align: center; padding: 34px 20px 40px; }
+  .empty.show { display: block; }
+  .empty .ring {
+    width: 58px; height: 58px; margin: 0 auto 16px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(20,23,27,.62); border: 1px solid var(--stroke);
+    box-shadow: 0 10px 26px rgba(0,0,0,.3), var(--glow);
+  }
+  .empty .ring svg { width: 26px; height: 26px; fill: none; stroke: var(--oxide); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .empty .big { font-size: 15px; color: var(--bone); font-weight: 500; margin-bottom: 4px; }
+  .empty .small { font-size: 12.5px; color: var(--muted); }
+
+  .foot { margin-top: 30px; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; opacity: .8; }
+</style>
+</head>
+<body class="booting">
+
+<header class="top">
+  <div class="brand">
+    <span class="fe">Fe<span>rrum</span></span>
+    <span class="sep">/</span>
+    <span class="crumb">downloads</span>
+  </div>
+  <button class="sheetx" id="sheetClose" title="Close (Esc)" aria-label="Close downloads">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
+</header>
+
+<div class="shell">
+  <div class="pagehead">
+    <div class="txt">
+      <h1>Downloads</h1>
+      <div class="sub"><b id="shownCount">{{COUNT}}</b> files · saved to your Downloads folder</div>
+    </div>
+    <button class="btn danger" id="clearBtn" title="Clear this list — the files stay on disk">
+      <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>
+      Clear list
+    </button>
+  </div>
+
+  <div class="empty" id="empty">
+    <div class="ring">
+      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+    </div>
+    <div class="big">No downloads yet</div>
+    <div class="small">Files you download with Ferrum show up here — they're saved to your Downloads folder.</div>
+  </div>
+
+  <div id="list"></div>
+
+  <div class="foot">Ferrum downloads · list at %APPDATA%\ferrum\downloads.tsv · files in %USERPROFILE%\Downloads</div>
+</div>
+
+<script>
+(function () {
+  var DATA = {{DATA}};
+  function send(m) {
+    try { window.ipc.postMessage(m); }
+    catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
+  }
+  send('internal|downloads');
+
+  var list = document.getElementById('list');
+  var empty = document.getElementById('empty');
+  var shownCount = document.getElementById('shownCount');
+  var clearBtn = document.getElementById('clearBtn');
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+  function hueFor(ext) {
+    if (/^(mp4|mkv|webm|mov|avi|m4v)$/.test(ext)) return 14;   // video — oxide
+    if (/^(mp3|wav|flac|ogg|m4a|aac)$/.test(ext)) return 275;  // audio — violet
+    if (/^(png|jpg|jpeg|gif|webp|svg|bmp|ico)$/.test(ext)) return 145; // image — green
+    if (/^(zip|rar|7z|tar|gz|iso)$/.test(ext)) return 38;      // archive — amber
+    if (/^(exe|msi|bat|cmd)$/.test(ext)) return 355;           // program — red
+    if (/^(pdf|doc|docx|txt|md|rtf|xls|xlsx|ppt|pptx)$/.test(ext)) return 205; // doc — blue
+    return 220;
+  }
+  function timeStr(ts) {
+    try {
+      var d = new Date(ts * 1000);
+      var sameYear = d.getFullYear() === new Date().getFullYear();
+      return d.toLocaleString('en-US', sameYear
+        ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
+        : { year: 'numeric', month: 'short', day: 'numeric' });
+    } catch (e) { return ''; }
+  }
+
+  function render() {
+    list.innerHTML = '';
+    shownCount.textContent = DATA.length;
+    if (!DATA.length) {
+      empty.classList.add('show');
+      return;
+    }
+    empty.classList.remove('show');
+    var card = el('div', 'card');
+    DATA.forEach(function (d) {
+      var ext = (d.n.split('.').pop() || '').toLowerCase();
+      var row = el('div', 'hit' + (d.ok ? '' : ' missing'));
+      row.title = d.p || d.n;
+      var ic = el('div', 'ficon', (ext ? ext.slice(0, 4) : 'file').toUpperCase());
+      ic.style.setProperty('--h', hueFor(ext));
+      row.appendChild(ic);
+
+      var meta = el('div', 'meta');
+      meta.appendChild(el('div', 't', d.n));
+      var sub = el('div', 's');
+      if (d.ok) sub.textContent = d.p;
+      else { sub.appendChild(el('span', 'gone', 'file missing · ')); sub.appendChild(document.createTextNode(d.p || '')); }
+      meta.appendChild(sub);
+      row.appendChild(meta);
+
+      row.appendChild(el('span', 'time', timeStr(d.ts)));
+
+      var btn = el('button', 'act');
+      btn.title = 'Show in folder';
+      btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Folder';
+      btn.onclick = function (ev) {
+        ev.stopPropagation();
+        send('dlfile|folder\t' + d.p);
+      };
+      row.appendChild(btn);
+
+      if (d.ok) {
+        row.onclick = function () { send('dlfile|open\t' + d.p); };
+      }
+      card.appendChild(row);
+    });
+    list.appendChild(card);
+  }
+
+  var CLEAR_HTML = clearBtn.innerHTML;
+  function restoreClear() {
+    clearBtn.innerHTML = CLEAR_HTML;
+    clearBtn.classList.remove('armed');
+    clearBtn.disabled = false;
+  }
+  clearBtn.onclick = function () {
+    if (!DATA.length) {
+      clearBtn.textContent = 'Already empty';
+      setTimeout(restoreClear, 1400);
+      return;
+    }
+    if (!clearBtn.dataset.armed) {
+      clearBtn.dataset.armed = '1';
+      clearBtn.classList.add('armed');
+      clearBtn.textContent = 'Click again to clear the list';
+      return;
+    }
+    clearBtn.dataset.armed = '';
+    clearBtn.classList.remove('armed');
+    send('dlfile|clear');
+    DATA = [];
+    render();
+    clearBtn.disabled = true;
+    clearBtn.textContent = 'List cleared';
+    setTimeout(restoreClear, 1600);
+  };
+
+  setTimeout(function () { document.body.classList.remove('booting'); }, 900);
+  // close the downloads sheet (✕ or Esc) — back to the page underneath
+  var sheetClose = document.getElementById('sheetClose');
+  if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
+  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('sheet|close'); });
+  render();
+})();
+</script>
+</body>
+</html>

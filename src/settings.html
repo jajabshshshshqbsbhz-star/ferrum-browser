@@ -28,7 +28,28 @@
     user-select: none;
     -webkit-font-smoothing: antialiased;
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+  /* smooth entrance: top bar drops in, sections rise one after another */
+  @keyframes topIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+  @keyframes secIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  .top { animation: topIn .42s var(--ease) backwards; }
+  /* close button — built-in pages live in a sheet over the page, not a tab */
+  .sheetx {
+    flex: none; width: 30px; height: 30px; border-radius: 9px; margin-left: 4px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); background: rgba(20,23,27,.5); border: 1px solid var(--line);
+    cursor: pointer; transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), transform .12s var(--ease);
+  }
+  .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3); }
+  .sheetx:active { transform: scale(.92); }
+  section.sec { animation: secIn .46s var(--ease) backwards; }
+  section.sec:nth-of-type(1) { animation-delay: .05s; }
+  section.sec:nth-of-type(2) { animation-delay: .10s; }
+  section.sec:nth-of-type(3) { animation-delay: .15s; }
+  section.sec:nth-of-type(4) { animation-delay: .20s; }
+  section.sec:nth-of-type(5) { animation-delay: .25s; }
+  .foot { animation: secIn .5s .3s var(--ease) backwards; }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
   button:focus-visible, input:focus-visible, a:focus-visible {
     outline: 1px solid var(--oxide); outline-offset: 2px;
@@ -90,8 +111,9 @@
     color: var(--muted); text-decoration: none; font-size: 13.5px;
     transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease);
   }
-  .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease); }
   .side .item:hover { background: var(--steel-hi); color: var(--bone); }
+  .side .item:hover svg { transform: translateX(1.5px); }
   .side .item.active {
     color: var(--bone);
     background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
@@ -117,7 +139,9 @@
     backdrop-filter: blur(6px);
     box-shadow: 0 12px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.04);
     overflow: hidden;
+    transition: border-color .25s var(--ease), box-shadow .25s var(--ease);
   }
+  .card:hover { border-color: rgba(255,255,255,.13); }
   .row {
     display: flex; align-items: center; gap: 18px;
     padding: 16px 18px;
@@ -142,7 +166,7 @@
   .switch .knob {
     position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
     background: var(--muted);
-    transition: transform .22s var(--ease), background .22s var(--ease), box-shadow .22s var(--ease);
+    transition: transform .28s cubic-bezier(.34,1.45,.64,1), background .22s var(--ease), box-shadow .22s var(--ease);
   }
   .switch:hover { border-color: #3a424d; }
   .switch.on {
@@ -222,6 +246,9 @@
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input id="q" type="text" placeholder="Search settings" spellcheck="false" autocomplete="off" aria-label="Search settings">
   </div>
+  <button class="sheetx" id="sheetClose" title="Close (Esc)" aria-label="Close settings">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
 </header>
 
 <div class="shell">
@@ -406,10 +433,24 @@
   }
   wireSwitch('swAutofill', 'autofill');
   wireSwitch('swHistory', 'history');
+  // Rust calls this when the Fe Control panel flips a switch while Settings is
+  // open, so the two UIs can never disagree
+  window.ferrumApplySetting = function (key, on) {
+    var el = key === 'autofill' ? document.getElementById('swAutofill')
+      : key === 'history' ? document.getElementById('swHistory') : null;
+    if (!el) return;
+    el.classList.toggle('on', !!on);
+    el.classList.toggle('off', !on);
+    el.setAttribute('aria-checked', on ? 'true' : 'false');
+  };
 
   // ---- actions ----
   document.getElementById('openHistory').onclick = function () { send('nav|history'); };
   document.getElementById('openFe').onclick = function () { send('openpanel|'); };
+  // close the settings sheet (✕ or Esc) — back to the page underneath
+  var sheetClose = document.getElementById('sheetClose');
+  if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
+  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('sheet|close'); });
 
   var clearBtn = document.getElementById('clearHistory');
   clearBtn.onclick = function () {
@@ -445,10 +486,14 @@
   });
   addEventListener('scroll', function () {
     var best = 0;
+    var lastVisible = 0;
     for (var i = 0; i < secs.length; i++) {
-      if (!secs[i]) continue;
+      if (!secs[i] || secs[i].offsetParent === null) continue; // skip sections hidden by search
+      lastVisible = i;
       if (secs[i].getBoundingClientRect().top <= 130) best = i;
     }
+    // at the very bottom the last section may never reach the top — light it up
+    if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) best = lastVisible;
     setActive(best);
   }, { passive: true });
 

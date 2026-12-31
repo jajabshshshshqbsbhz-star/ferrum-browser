@@ -31,6 +31,23 @@
 
   .wrap { position: relative; z-index: 1; min-height: 100%; display: flex; flex-direction: column; align-items: center; padding-top: 10vh; }
 
+  /* entrance: brand drop, search rise, tiles stagger in (backwards fill only so
+     the :hover transforms below keep working after the animation ends) */
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .brand { animation: rise .5s var(--ease) backwards; }
+  .search { animation: rise .5s .05s var(--ease) backwards; }
+  .tile { animation: rise .45s var(--ease) backwards; }
+  .tile:nth-child(1) { animation-delay: .10s; }
+  .tile:nth-child(2) { animation-delay: .14s; }
+  .tile:nth-child(3) { animation-delay: .18s; }
+  .tile:nth-child(4) { animation-delay: .22s; }
+  .tile:nth-child(5) { animation-delay: .26s; }
+  .tile:nth-child(6) { animation-delay: .30s; }
+  .tile:nth-child(7) { animation-delay: .34s; }
+  .tile:nth-child(8) { animation-delay: .38s; }
+  .foot { animation: fadeIn .6s .4s ease backwards; }
+
   .brand { display: flex; align-items: baseline; gap: 12px; margin-bottom: 32px; }
   .brand .fe { font-size: 48px; font-weight: 700; letter-spacing: 1px; line-height: 1; }
   .brand .fe span { color: var(--oxide); }
@@ -92,19 +109,47 @@
   .name { font-size: 12px; color: var(--muted); transition: color .18s var(--ease); }
   .tile:hover .name { color: var(--bone); }
 
+  /* ---- bookmarks strip (filled by Rust via window.ferrumBookmarks) ---- */
+  .bm { width: min(600px, 88vw); margin-top: 24px; animation: rise .45s .42s var(--ease) backwards; }
+  .bm[hidden] { display: none; }
+  .bm-head { font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: 0 4px 9px; }
+  .bm-row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .bm-chip {
+    display: flex; align-items: center; gap: 8px; max-width: 200px;
+    padding: 6px 8px 6px 7px; border-radius: 10px;
+    background: rgba(20,23,27,.55); border: 1px solid rgba(255,255,255,.08);
+    backdrop-filter: blur(4px); color: var(--bone); cursor: pointer; text-decoration: none;
+    font-size: 12px; position: relative;
+    transition: transform .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease);
+    animation: rise .3s var(--ease) backwards;
+  }
+  .bm-chip:hover { transform: translateY(-2px); border-color: var(--oxide); background: rgba(31,36,43,.65); box-shadow: 0 6px 16px rgba(0,0,0,.35), 0 0 10px rgba(201,107,74,.22); }
+  .bm-chip .bfav { width: 22px; height: 22px; border-radius: 6px; flex: none; position: relative; overflow: hidden; background: var(--steel-lo); display: flex; align-items: center; justify-content: center; }
+  .bm-chip .bfav img { width: 14px; height: 14px; position: relative; z-index: 1; display: block; }
+  .bm-chip .bfav .bfb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 11px "Segoe UI", system-ui, sans-serif; }
+  .bm-chip .bt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bm-chip .bx { flex: none; width: 18px; height: 18px; border-radius: 5px; background: transparent; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--muted); opacity: 0; transition: opacity .15s var(--ease), background .15s var(--ease), color .15s var(--ease); }
+  .bm-chip:hover .bx, .bm-chip:focus-within .bx { opacity: .85; }
+  .bm-chip .bx:hover { background: rgba(179,57,42,.35); color: #fff; opacity: 1; }
+  .bm-chip .bx svg { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; }
+
   .foot {
     margin-top: auto; align-self: flex-end; padding: 22px 20px 16px;
     font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
     letter-spacing: .3px;
   }
 
-  /* ---- update popup: real dialog on top of everything ---- */
-  .upd { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center;
-    background: rgba(8,10,12,.64); backdrop-filter: blur(3px); }
-  .upd.show { display: flex; }
+  /* ---- update popup: real dialog on top of everything (soft fade + lift) ---- */
+  .upd { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
+    background: rgba(8,10,12,.64); backdrop-filter: blur(3px);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .22s ease, visibility 0s linear .22s; }
+  .upd.show { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .22s ease, visibility 0s; }
   .upd-card { width: 460px; max-width: 90vw; max-height: 80vh; overflow-y: auto;
     background: rgba(16,19,22,.98); border: 1px solid var(--line); border-top: 2px solid var(--oxide);
-    border-radius: 14px; padding: 16px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.65); }
+    border-radius: 14px; padding: 16px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.65);
+    transform: translateY(10px) scale(.97); transition: transform .3s var(--ease); }
+  .upd.show .upd-card { transform: none; }
   .upd-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
   .upd-ver { font-family: Consolas, monospace; font-size: 16px; font-weight: 600; color: var(--oxide); }
   .upd-lbl { flex: 1; font-size: 11px; color: var(--muted); }
@@ -135,6 +180,11 @@
   </div>
 
   <div class="grid" id="grid"></div>
+
+  <div class="bm" id="bm" hidden>
+    <div class="bm-head">Bookmarks</div>
+    <div class="bm-row" id="bmRow"></div>
+  </div>
 
   <div class="foot" id="foot"></div>
 </div>
@@ -262,6 +312,51 @@
     };
     send('update|query');
   })();
+
+  // ---- bookmarks strip (the star in the address bar saves pages) ----
+  var bm = document.getElementById('bm');
+  var bmRow = document.getElementById('bmRow');
+  window.ferrumBookmarks = function (list) {
+    bmRow.innerHTML = '';
+    if (!list || !list.length) { bm.hidden = true; return; }
+    list.forEach(function (b, i) {
+      var host = b.h || '';
+      var a = document.createElement('div');
+      a.className = 'bm-chip';
+      a.setAttribute('role', 'link');
+      a.tabIndex = 0;
+      a.title = (b.t || host) + '\n' + b.u;
+      a.style.animationDelay = Math.min(i, 8) * 35 + 'ms';
+      var hue = 0;
+      for (var j = 0; j < host.length; j++) hue = (hue * 31 + host.charCodeAt(j)) % 360;
+      a.innerHTML =
+        '<span class="bfav"><img alt="" loading="lazy" referrerpolicy="no-referrer" src="https://www.google.com/s2/favicons?sz=32&domain=' +
+        encodeURIComponent(host) + '"><span class="bfb" style="background:hsl(' + hue + ',26%,25%);color:hsl(' + hue + ',55%,78%)">' +
+        ((host.replace(/^www\./, '')[0] || '?').toUpperCase()) + '</span></span>' +
+        '<span class="bt"></span>' +
+        '<button class="bx" title="Remove bookmark" aria-label="Remove bookmark"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+      a.querySelector('.bt').textContent = b.t || host || b.u;
+      var img = a.querySelector('img');
+      var fb = a.querySelector('.bfb');
+      img.onload = function () { if (img.naturalWidth > 1) fb.style.display = 'none'; };
+      img.onerror = function () { img.style.display = 'none'; };
+      a.onclick = function (e) {
+        if (e.target.closest('.bx')) {
+          e.preventDefault(); e.stopPropagation();
+          send('bookmarks|del\t' + b.u);
+          return;
+        }
+        e.preventDefault();
+        send('nav|' + b.u);
+      };
+      a.onkeydown = function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); send('nav|' + b.u); }
+      };
+      bmRow.appendChild(a);
+    });
+    bm.hidden = false;
+  };
+  send('bookmarks|get');
 })();
 </script>
 </body>
