@@ -9,6 +9,10 @@
     --bone: #e8e6e3; --muted: #98a0a8; --oxide: #c96b4a; --oxide-hi: #e8977a; --oxide-dim: #8a4a34;
     --good: #7fae7a; --warn: #d3a04a;
     --ease: cubic-bezier(.22,1,.36,1);
+    --ease-std: cubic-bezier(.2,0,0,1);
+    --ease-dec: cubic-bezier(.05,.7,.1,1);
+    --ease-acc: cubic-bezier(.3,0,.8,.15);
+    --ease-spring: cubic-bezier(.34,1.56,.64,1);
     --glow: 0 0 12px rgba(201,107,74,.4);
     --bloom: 0 0 18px rgba(201,107,74,.40), 0 0 46px rgba(201,107,74,.16);
     --stroke: rgba(255,255,255,.08);
@@ -112,7 +116,7 @@
     color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
   }
   .side .item {
-    position: relative; display: flex; align-items: center; gap: 10px;
+    position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px;
     padding: 9px 12px; border-radius: 9px;
     color: var(--muted); text-decoration: none; font-size: 13.5px;
     transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease);
@@ -132,7 +136,7 @@
   }
   .side .item.active svg { stroke: var(--oxide-hi); }
   @keyframes sideIn { from { opacity: 0; transform: translateX(-10px); } to { opacity: 1; transform: none; } }
-  .side .item { animation: sideIn .42s var(--ease) backwards; }
+  .side .item { animation: sideIn .42s var(--ease-dec) backwards; }
   .side .item:nth-of-type(1) { animation-delay: .08s; }
   .side .item:nth-of-type(2) { animation-delay: .11s; }
   .side .item:nth-of-type(3) { animation-delay: .14s; }
@@ -158,6 +162,7 @@
   @keyframes autopulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
   /* floating back-to-top */
   .totop {
+    overflow: hidden;
     position: fixed; right: 26px; bottom: 26px; z-index: 20;
     width: 40px; height: 40px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
@@ -169,7 +174,7 @@
   .totop.show { opacity: 1; transform: none; pointer-events: auto; }
   .totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .totop:hover { border-color: var(--oxide); color: var(--oxide-hi); box-shadow: 0 10px 26px rgba(0,0,0,.45), var(--glow), var(--bloom-soft); }
-  .totop:active { transform: scale(.92); }
+  .totop:active { transform: scale(.88); transition-duration: .05s; }
   .page-title h1 { font-size: 28px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
   .page-title p { font-size: 13px; color: var(--muted); margin-top: 6px; }
   .sec { margin-bottom: 40px; scroll-margin-top: 86px; } /* clears the sticky top bar */
@@ -226,7 +231,7 @@
   .switch .knob {
     position: absolute; top: 2px; left: 2px; width: 18px; height: 18px; border-radius: 50%;
     background: var(--muted);
-    transition: transform .28s cubic-bezier(.34,1.45,.64,1), background .22s var(--ease), box-shadow .22s var(--ease);
+    transition: transform .34s var(--ease-spring), background .22s var(--ease-std), box-shadow .22s var(--ease-std);
   }
   .switch:hover { border-color: #3a424d; }
   .switch.on {
@@ -241,16 +246,17 @@
 
   /* ---------- buttons / pills ---------- */
   .btn {
+    position: relative; overflow: hidden;
     height: 34px; padding: 0 14px;
     display: inline-flex; align-items: center; gap: 7px;
     border-radius: 9px; border: 1px solid var(--line);
     background: rgba(20,23,27,.6);
     color: var(--bone); font-size: 13px; white-space: nowrap;
-    transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease), transform .1s ease, color .16s var(--ease);
+    transition: border-color .18s var(--ease-std), box-shadow .2s var(--ease-std), background .18s var(--ease-std), transform .3s var(--ease-spring), color .18s var(--ease-std);
   }
   .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .btn:hover { border-color: var(--oxide); box-shadow: var(--glow), 0 0 22px rgba(201,107,74,.16); background: var(--steel-hi); }
-  .btn:active { transform: scale(.97); }
+  .btn:active { transform: scale(.95); transition-duration: .05s; }
   .btn.oxide {
     border-color: var(--oxide-dim); color: #fff6f0;
     background: linear-gradient(180deg, #d07653, #b85b3d);
@@ -295,7 +301,7 @@
     transition: color .16s var(--ease), transform .1s ease;
   }
   .segbtn:hover { color: var(--bone); }
-  .segbtn:active { transform: scale(.95); }
+  .segbtn:active { transform: scale(.93); transition-duration: .05s; }
   .segbtn.on { color: var(--bone); }
 
   /* ---------- about hero ---------- */
@@ -326,6 +332,20 @@
   .empty .ring svg { width: 24px; height: 24px; fill: none; stroke: var(--oxide); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .empty .big { font-size: 15px; color: var(--bone); margin-bottom: 4px; }
   .empty .btn { margin-top: 14px; }
+
+  /* ---------- touch ripple (Material / YouTube-style press feedback) ---------- */
+  .rip {
+    position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle, currentColor 0%, currentColor 52%, transparent 72%);
+    opacity: 0; transform: translate(-50%, -50%) scale(0);
+    animation: rip .58s var(--ease-dec) forwards;
+  }
+  @keyframes rip {
+    0% { transform: translate(-50%, -50%) scale(0); opacity: .24; }
+    65% { opacity: .1; }
+    100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+  }
 </style>
 </head>
 <body>
@@ -606,6 +626,22 @@
     try { window.ipc.postMessage(m); }
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
+
+  // Material / YouTube-style touch ripple on buttons and rows
+  document.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    var host = e.target && e.target.closest && e.target.closest('.btn, .totop, .segbtn, .side .item');
+    if (!host || host.disabled) return;
+    var r = host.getBoundingClientRect();
+    var size = Math.max(r.width, r.height) * 2.4;
+    var s = document.createElement('span');
+    s.className = 'rip';
+    s.style.width = s.style.height = size + 'px';
+    s.style.left = (e.clientX - r.left) + 'px';
+    s.style.top = (e.clientY - r.top) + 'px';
+    host.appendChild(s);
+    s.addEventListener('animationend', function () { s.remove(); });
+  }, { passive: true });
   // tell the shell this tab is the built-in Settings page
   send('internal|settings');
 

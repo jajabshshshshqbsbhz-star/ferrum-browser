@@ -9,6 +9,10 @@
     --bone: #e8e6e3; --muted: #98a0a8; --oxide: #c96b4a; --oxide-hi: #e8977a; --oxide-dim: #8a4a34;
     --good: #7fae7a; --warn: #d3a04a;
     --ease: cubic-bezier(.22,1,.36,1);
+    --ease-std: cubic-bezier(.2,0,0,1);
+    --ease-dec: cubic-bezier(.05,.7,.1,1);
+    --ease-acc: cubic-bezier(.3,0,.8,.15);
+    --ease-spring: cubic-bezier(.34,1.56,.64,1);
     --glow: 0 0 12px rgba(201,107,74,.4);
     --bloom: 0 0 18px rgba(201,107,74,.40), 0 0 46px rgba(201,107,74,.16);
     --stroke: rgba(255,255,255,.08);
@@ -102,7 +106,7 @@
   }
   .side .lbl.dates { padding-top: 16px; }
   .side .item {
-    position: relative; display: flex; align-items: center; gap: 9px;
+    position: relative; overflow: hidden; display: flex; align-items: center; gap: 9px;
     padding: 9px 12px; border-radius: 9px;
     color: var(--muted); text-decoration: none; font-size: 13px; cursor: pointer;
     transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease);
@@ -135,16 +139,17 @@
   .pagehead .sub b { color: var(--oxide-hi); font-weight: 600; }
 
   .btn {
+    position: relative; overflow: hidden;
     height: 34px; padding: 0 14px;
     display: inline-flex; align-items: center; gap: 7px;
     border-radius: 9px; border: 1px solid var(--line);
     background: rgba(20,23,27,.6);
     color: var(--bone); font-size: 13px; white-space: nowrap;
-    transition: border-color .16s var(--ease), box-shadow .16s var(--ease), background .16s var(--ease), transform .1s ease, color .16s var(--ease);
+    transition: border-color .18s var(--ease-std), box-shadow .2s var(--ease-std), background .18s var(--ease-std), transform .3s var(--ease-spring), color .18s var(--ease-std);
   }
   .btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .btn:hover { border-color: var(--oxide); box-shadow: var(--glow), 0 0 22px rgba(201,107,74,.16); background: var(--steel-hi); }
-  .btn:active { transform: scale(.97); }
+  .btn:active { transform: scale(.95); transition-duration: .05s; }
   .btn.danger:hover, .btn.danger.armed {
     border-color: #b3392a; color: #fff;
     background: rgba(179,57,42,.28);
@@ -171,14 +176,15 @@
   .hit {
     display: flex; align-items: center; gap: 13px;
     padding: 11px 14px 11px 16px;
-    cursor: pointer; position: relative;
-    transition: background .15s var(--ease);
+    cursor: pointer; position: relative; overflow: hidden;
+    transition: background .15s var(--ease-std);
     /* long lists: rows scrolled out of view skip layout/paint entirely */
     content-visibility: auto;
     contain-intrinsic-size: auto 51px;
   }
   .hit + .hit { border-top: 1px solid rgba(255,255,255,.055); }
   .hit:hover { background: rgba(255,255,255,.03); }
+  .hit:active { background: rgba(255,255,255,.06); transition-duration: .05s; }
   .hit:hover::before {
     content: ''; position: absolute; left: 0; top: 10px; bottom: 10px; width: 2px;
     border-radius: 1px; background: var(--oxide); opacity: .7; box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
@@ -230,6 +236,20 @@
   .empty .small { font-size: 12.5px; color: var(--muted); }
 
   .foot { margin-top: 30px; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; opacity: .8; }
+
+  /* ---------- touch ripple (Material / YouTube-style press feedback) ---------- */
+  .rip {
+    position: absolute; left: 0; top: 0; width: 0; height: 0; border-radius: 50%;
+    pointer-events: none;
+    background: radial-gradient(circle, currentColor 0%, currentColor 52%, transparent 72%);
+    opacity: 0; transform: translate(-50%, -50%) scale(0);
+    animation: rip .58s var(--ease-dec) forwards;
+  }
+  @keyframes rip {
+    0% { transform: translate(-50%, -50%) scale(0); opacity: .24; }
+    65% { opacity: .1; }
+    100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+  }
 </style>
 </head>
 <body class="booting">
@@ -291,6 +311,22 @@
     try { window.ipc.postMessage(m); }
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
+
+  // Material / YouTube-style touch ripple on buttons and rows
+  document.addEventListener('pointerdown', function (e) {
+    if (e.button !== 0) return;
+    var host = e.target && e.target.closest && e.target.closest('.btn, .side .item, .hit');
+    if (!host || host.disabled) return;
+    var r = host.getBoundingClientRect();
+    var size = Math.max(r.width, r.height) * 2.4;
+    var s = document.createElement('span');
+    s.className = 'rip';
+    s.style.width = s.style.height = size + 'px';
+    s.style.left = (e.clientX - r.left) + 'px';
+    s.style.top = (e.clientY - r.top) + 'px';
+    host.appendChild(s);
+    s.addEventListener('animationend', function () { s.remove(); });
+  }, { passive: true });
   // tell the shell this tab is the built-in History page
   send('internal|history');
 

@@ -2095,7 +2095,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.3";
+const APP_VERSION: &str = "0.3.4";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2202,6 +2202,15 @@ const UPDATES: &[(&str, &[&str])] = &[
             "Settings, History and Downloads are now real tabs with their own icon in the tab strip — opening one never replaces the page you are on (Home stays put), and clicking the toolbar button again focuses the existing tab instead of piling up duplicates",
             "Built-in page tabs behave like any other tab: they are saved in session restore, work with Ctrl+Shift+T / Ctrl+Shift+D, and links inside Settings (Open history / Open downloads) jump to that page's own tab",
             "Tab strip redesign with the exact same layout — layered steel surface with a faint oxide glow, pill tabs with hairline borders, soft active gradient with an oxide underline along the bottom edge, refined site tiles, close buttons and + button",
+        ],
+    ),
+    (
+        "0.3.4",
+        &[
+            "YouTube-style motion — quick press-in with a springy release on every button, plus Material touch ripples on toolbar buttons, tabs, Fe Control controls, Home tiles, bookmarks and built-in page buttons",
+            "Tabs — the oxide indicator now slides in and out like a YouTube tab underline, closing tabs shrink away instead of vanishing, tile icons pop on activation, + rotates with a spring",
+            "Fe Control & switches — decelerating panel slide, Material switch knobs that stretch toward the far side while pressed, springier sliders, gauges and download chips",
+            "Home — tiles lift with a spring and squish on press, the search bar focus ring eases in and its icon pops, the bookmark star bounces when a page is saved, the what's-new dialog springs open, and the update list has a dark thin scrollbar",
         ],
     ),
 ];
