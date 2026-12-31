@@ -110,25 +110,26 @@
     box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.97); }
-  .cell .sym { font-weight: 600; font-size: 20px; letter-spacing: .5px; text-shadow: 0 0 16px rgba(232,151,122,.22); }
+  .cell .sym { font-weight: 700; font-size: 18px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); }
   .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
   .cell .num { font-size: 10px; color: var(--muted); font-family: Consolas, monospace; line-height: 1; }
 
   /* ---------- toolbar ---------- */
   .bar {
     grid-area: 1 / 2;
-    display: flex; align-items: center; gap: 10px; height: 100%;
-    padding: 0 0 0 10px;
+    display: flex; align-items: center; gap: 8px; height: 100%;
+    padding: 0 0 0 8px;
     background: linear-gradient(180deg, #1a1e24, var(--steel) 82%);
     min-width: 0; /* let the 1fr grid column actually constrain the toolbar */
     -webkit-app-region: drag;
   }
   .bar > * { -webkit-app-region: no-drag; }
 
-  .nav { display: flex; gap: 6px; flex: none; margin-left: 2px; }
+  /* compact, evenly weighted icon buttons for the bar */
+  .nav { display: flex; gap: 3px; flex: none; margin-left: 0; }
   button {
-    width: 36px; height: 34px;
-    background: transparent; border: none; border-radius: 8px;
+    width: 34px; height: 34px;
+    background: transparent; border: none; border-radius: 9px;
     color: var(--muted); cursor: pointer;
     display: flex; align-items: center; justify-content: center;
     transition: background .16s var(--ease), color .16s var(--ease), transform .1s ease, box-shadow .16s var(--ease);
@@ -137,32 +138,38 @@
   button:active { transform: scale(.93); }
   button:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
   button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
-  /* nav buttons stay plain rounded targets */
+  /* bar icons share one optical weight */
+  .nav button svg { width: 17px; height: 17px; stroke-width: 1.9; }
+  .right button svg { width: 17px; height: 17px; stroke-width: 1.9; }
 
   .center { flex: 1; display: flex; justify-content: flex-start; min-width: 0; }
   .pill {
-    width: 100%; height: 36px; margin-left: 6px;
+    width: 100%; height: 36px; margin-left: 2px;
     display: flex; align-items: center;
     background: linear-gradient(180deg, #0c0f12, var(--steel-lo) 70%);
     border: 1px solid var(--line); border-radius: 18px;
-    padding: 0 17px;
-    box-shadow: inset 0 1px 3px rgba(0,0,0,.4), inset 0 -1px 0 rgba(255,255,255,.025);
-    transition: border-color .2s var(--ease), box-shadow .2s var(--ease);
+    padding: 0 6px 0 14px;
+    box-shadow: inset 0 1px 3px rgba(0,0,0,.4), inset 0 -1px 0 rgba(255,255,255,.025), 0 1px 0 rgba(255,255,255,.03);
+    transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease);
   }
+  .pill:hover { border-color: #333b45; }
   .pill:focus-within {
     border-color: var(--oxide);
     box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 0 0 3px rgba(201,107,74,.16), var(--glow), 0 0 28px rgba(201,107,74,.20);
   }
-  .pill svg { width: 14px; height: 14px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 10px; flex: none; }
+  .pill > svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 1.9; margin-right: 9px; flex: none; transition: stroke .2s var(--ease); }
+  .pill:focus-within > svg { stroke: var(--oxide-hi); }
   input {
     flex: 1; min-width: 0;
     background: transparent; border: none; outline: none;
     font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px;
-    color: var(--bone);
+    color: var(--bone); text-overflow: ellipsis;
   }
   input::placeholder { color: var(--muted); }
+  #addr::selection { background: rgba(201,107,74,.5); }
 
-  .right { display: flex; align-items: center; gap: 8px; flex: none; }
+  .right { display: flex; align-items: center; gap: 6px; flex: none; }
+  .right .gauge { width: 34px; height: 34px; border-radius: 9px; }
 
   .yt { width: auto; height: 32px; padding: 0 14px; gap: 7px; font-family: inherit; font-size: 12px; border: 1px solid var(--line); border-radius: 16px; }
   .yt svg { width: 15px; height: 15px; }
@@ -173,23 +180,29 @@
 
   .ram {
     font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; color: var(--muted);
-    border: 1px solid var(--line); border-radius: 13px; padding: 5px 12px;
-    display: flex; align-items: center; gap: 6px; height: 28px;
+    border: 1px solid var(--line); border-radius: 14px; padding: 0 11px;
+    display: flex; align-items: center; gap: 7px; height: 28px;
     background: linear-gradient(180deg, #0d1013, var(--steel-lo) 80%);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 1px 0 rgba(255,255,255,.025);
+    letter-spacing: .2px;
   }
-  .ram .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8), 0 0 14px rgba(201,107,74,.45); transition: background .3s ease; }
+  .ram .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8), 0 0 14px rgba(201,107,74,.45); transition: background .3s ease; flex: none; }
   .ram b { font-weight: 600; color: var(--bone); }
-  .ram.calm .dot { background: var(--good); box-shadow: 0 0 6px rgba(127,174,122,.8); }
+  .ram.calm .dot { background: var(--good); box-shadow: 0 0 6px rgba(127,174,122,.8), 0 0 12px rgba(127,174,122,.35); }
 
   /* ---------- bookmark star (inside the address pill) ---------- */
-  .pill { padding: 0 6px 0 17px; }
   .pill .star {
     flex: none; width: 26px; height: 26px; margin: 0 0 0 4px; padding: 0;
     border-radius: 7px; background: transparent; box-shadow: none;
     display: flex; align-items: center; justify-content: center;
-    color: var(--muted); cursor: pointer;
+    color: var(--muted); cursor: pointer; position: relative;
     transition: color .18s var(--ease), background .18s var(--ease), opacity .18s var(--ease);
+  }
+  /* hairline divider between the address field and the star */
+  .pill .star::before {
+    content: ''; position: absolute; left: -5px; top: 50%; margin-top: -8px;
+    width: 1px; height: 16px;
+    background: linear-gradient(180deg, transparent, rgba(255,255,255,.09) 22%, rgba(255,255,255,.09) 78%, transparent);
   }
   .pill .star svg {
     width: 16px; height: 16px; margin: 0; stroke: currentColor; fill: none; stroke-width: 1.8;
@@ -268,18 +281,18 @@
     .findbar input { width: 120px; }
   }
 
-  .win { display: flex; flex: none; align-self: stretch; margin-left: 2px; }
-  .win button { width: 44px; height: 100%; border-radius: 0; color: var(--muted); }
+  .win { display: flex; flex: none; align-self: stretch; margin-left: 2px; border-left: 1px solid rgba(255,255,255,.055); padding-left: 2px; }
+  .win button { width: 42px; height: 100%; border-radius: 0; color: var(--muted); }
   .win button:hover { background: var(--steel-hi); color: var(--bone); box-shadow: none; transform: none; }
   .win #wclose:hover { background: #b3392a; color: #fff; }
-  .win button svg { width: 14px; height: 14px; stroke-width: 1.6; }
+  .win button svg { width: 13px; height: 13px; stroke-width: 1.5; }
   .win #wclose:hover svg { stroke: #fff; }
 
   /* ---------- tab strip ---------- */
   .tabs {
     grid-area: 2 / 2;
-    display: flex; align-items: center; gap: 6px;
-    padding: 0 10px;
+    display: flex; align-items: center; gap: 5px;
+    padding: 0 8px;
     background: linear-gradient(180deg, #181c21, var(--steel));
     border-bottom: 1px solid var(--line);
     overflow-x: auto; overflow-y: hidden;
@@ -290,21 +303,32 @@
   .tabs > * { -webkit-app-region: no-drag; }
 
   .tab {
-    flex: none; height: 28px; max-width: 172px; min-width: 116px;
-    display: flex; align-items: center; gap: 8px;
-    padding: 0 8px 0 12px;
-    border-radius: 8px;
+    flex: none; height: 28px; max-width: 176px; min-width: 112px;
+    display: flex; align-items: center; gap: 7px;
+    padding: 0 7px 0 8px;
+    border-radius: 9px;
     background: transparent;
     cursor: pointer;
-    transition: background .16s var(--ease), box-shadow .16s var(--ease), color .16s var(--ease);
+    transition: background .16s var(--ease), box-shadow .16s var(--ease), color .16s var(--ease), transform .12s var(--ease);
     position: relative;
     animation: tabIn .24s var(--ease) both;
   }
+  /* tiny site tile: home glyph on Home, coloured host letter for web tabs */
+  .tab .t-fav {
+    flex: none; width: 16px; height: 16px; border-radius: 5px;
+    display: flex; align-items: center; justify-content: center;
+    font: 700 9px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
+    opacity: .85; transition: opacity .16s var(--ease), box-shadow .16s var(--ease);
+  }
+  .tab .t-fav svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .tab:hover .t-fav, .tab.active .t-fav { opacity: 1; }
+  .tab.active .t-fav { box-shadow: 0 0 8px rgba(201,107,74,.16); }
   @keyframes tabIn {
     from { opacity: 0; transform: translateY(-5px) scale(.95); }
     to { opacity: 1; transform: none; }
   }
-  .tab:hover { background: var(--steel-hi); }
+  .tab:hover { background: var(--steel-hi); color: var(--bone); }
+  .tab:active { transform: scale(.985); }
   .tab .t-title {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 12px; color: var(--muted);
@@ -323,7 +347,7 @@
     box-shadow: 0 0 8px rgba(201,107,74,.75), 0 0 18px rgba(201,107,74,.42);
   }
   .tab .t-x {
-    flex: none; width: 17px; height: 17px; border-radius: 5px;
+    flex: none; width: 18px; height: 18px; border-radius: 5px;
     display: flex; align-items: center; justify-content: center;
     color: var(--muted); opacity: 0;
     transition: opacity .16s var(--ease), background .16s var(--ease), color .16s var(--ease);
@@ -1006,6 +1030,26 @@
     window.ferrumShortcut(name);
   });
 
+  // tiny site tile for each tab: home glyph on Home, coloured host letter otherwise
+  function tabFav(rec, t) {
+    var url = t.url || '';
+    var key = url || (t.title === 'Home' ? 'home' : '?');
+    if (rec.favKey === key) return;
+    rec.favKey = key;
+    if (!url) {
+      rec.fav.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h4.5v-5.5h4V20h4.5V10"/></svg>';
+      rec.fav.style.background = 'rgba(201,107,74,.15)';
+      rec.fav.style.color = 'var(--oxide-hi)';
+      return;
+    }
+    var host = url.replace(/^[a-z]+:\/\//i, '').split(/[\/?#]/)[0].replace(/^www\./i, '');
+    var letter = (host.replace(/[^a-z0-9]/gi, '')[0] || '?').toUpperCase();
+    var hue = 0;
+    for (var i = 0; i < host.length; i++) hue = (hue * 31 + host.charCodeAt(i)) % 360;
+    rec.fav.textContent = letter;
+    rec.fav.style.background = 'hsl(' + hue + ', 26%, 25%)';
+    rec.fav.style.color = 'hsl(' + hue + ', 55%, 78%)';
+  }
   // tab strip: keyed diff — only what changed is touched, so title updates
   // (YouTube etc. change theirs constantly) never rebuild the strip or kill
   // hover, and titles are text (no HTML injection from page titles).
@@ -1024,12 +1068,15 @@
         el.className = 'tab';
         el.setAttribute('role', 'tab');
         el.dataset.id = t.id;
+        var fav = document.createElement('span');
+        fav.className = 't-fav';
         var title = document.createElement('span');
         title.className = 't-title';
         var x = document.createElement('span');
         x.className = 't-x';
         x.title = 'Close tab';
         x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+        el.appendChild(fav);
         el.appendChild(title);
         el.appendChild(x);
         el.addEventListener('click', function (e) {
@@ -1039,8 +1086,9 @@
         el.addEventListener('auxclick', function (e) {
           if (e.button === 1) send('tab|close:' + t.id); // middle-click closes
         });
-        rec = tabEls[t.id] = { el: el, title: title, text: null, active: null };
+        rec = tabEls[t.id] = { el: el, fav: fav, title: title, text: null, active: null, favKey: null };
       }
+      tabFav(rec, t);
       if (rec.text !== t.title) {
         rec.text = t.title;
         rec.title.textContent = t.title;

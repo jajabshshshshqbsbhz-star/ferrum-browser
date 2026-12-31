@@ -1157,6 +1157,21 @@ fn materialize_tab(
                     "internal" => {
                         let chrome = ch_cl.borrow().clone();
                         apply_internal_state(&tabs_cl, id, arg);
+                        if arg == "home" {
+                            // the Home document (re)appeared (load, Back, restore) —
+                            // make sure its bookmark strip reflects the latest bookmarks
+                            let view = tabs_cl
+                                .borrow()
+                                .tabs
+                                .iter()
+                                .find(|t| t.id == id)
+                                .and_then(|t| t.view.clone());
+                            if let Some(v) = view {
+                                let _ = v.evaluate_script(
+                                    "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
+                                );
+                            }
+                        }
                         push_tabs(&ch_cl, &tabs_cl);
                         if let Some(c) = &chrome {
                             if tabs_cl.borrow().active == id && !sheet_cl.borrow().open {
@@ -1569,10 +1584,11 @@ fn push_tabs_to(chrome: &WebView, tabs: &Shared<TabsState>) {
         .iter()
         .map(|t| {
             format!(
-                "{{\"id\":{},\"title\":\"{}\",\"active\":{}}}",
+                "{{\"id\":{},\"title\":\"{}\",\"active\":{},\"url\":\"{}\"}}",
                 t.id,
                 json_str(&t.title),
-                t.id == ts.active
+                t.id == ts.active,
+                json_str(&t.url)
             )
         })
         .collect();
@@ -2120,7 +2136,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.2.0";
+const APP_VERSION: &str = "0.2.1";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2170,6 +2186,14 @@ const UPDATES: &[(&str, &[&str])] = &[
             "History page: per-entry remove, clear browsing data, day filters",
             "UI polish — oxide bloom, sheen cards, glowing switches, custom scrollbars, smooth entrance animations",
             "Much lower CPU — the shader idles on a timer instead of 60 Hz wakeups, no-op blurs removed, off-screen list rows skip work (same look, same fps)",
+        ],
+    ),
+    (
+        "0.2.1",
+        &[
+            "Toolbar refinement — tighter spacing, optical icon sizes, hairline dividers around the bookmark star and the window buttons",
+            "Tabs now show a little site tile: a home glyph on Home and a coloured host letter for websites",
+            "Bookmark strip refreshes whenever Home comes back — including Back / Forward — so saved pages never look missing",
         ],
     ),
 ];

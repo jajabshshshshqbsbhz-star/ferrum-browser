@@ -362,6 +362,8 @@
   send('bookmarks|get');
   // the shell asks for a refresh when this Home tab is brought back to front
   window.ferrumBookmarksRefresh = function () { send('bookmarks|get'); };
+  // also refresh whenever this document is shown again (Back / Forward / restore)
+  window.addEventListener('pageshow', function () { send('bookmarks|get'); });
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) send('bookmarks|get');
   });
