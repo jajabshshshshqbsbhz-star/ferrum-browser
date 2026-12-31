@@ -58,8 +58,8 @@
     position: sticky; top: 0; z-index: 10;
     display: flex; align-items: center; gap: 18px;
     padding: 18px 36px 16px;
-    background: linear-gradient(180deg, rgba(16,18,22,.94) 65%, rgba(16,18,22,0));
-    backdrop-filter: blur(8px);
+    /* opaque gradient instead of backdrop-filter — no blur pass on every scroll frame */
+    background: linear-gradient(180deg, rgba(16,18,22,.97) 72%, rgba(16,18,22,0));
   }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
   .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
@@ -134,8 +134,8 @@
   .main { min-width: 0; }
   .pagehead { display: flex; align-items: flex-end; gap: 16px; margin: 0 2px 18px; }
   .pagehead .txt { flex: 1; min-width: 0; }
-  .pagehead h1 { font-size: 22px; font-weight: 600; letter-spacing: .2px; }
-  .pagehead .sub { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 3px; }
+  .pagehead h1 { font-size: 26px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
+  .pagehead .sub { font: 12px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 4px; }
   .pagehead .sub b { color: var(--oxide-hi); font-weight: 600; }
 
   .btn {
@@ -344,11 +344,16 @@
     var d = new Date(ts * 1000);
     var today = new Date();
     var yest = new Date(); yest.setDate(today.getDate() - 1);
-    if (sameDay(d, today)) return { label: 'Today', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
-    if (sameDay(d, yest)) return { label: 'Yesterday', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
+    var otherYear = d.getFullYear() !== today.getFullYear();
+    // compact label for the narrow sidebar ("Wed, Dec 30" / "Dec 30, 2026")
+    var shortOpts = { weekday: 'short', month: 'short', day: 'numeric' };
+    if (otherYear) shortOpts.year = 'numeric';
+    var shortLbl = d.toLocaleDateString('en-US', shortOpts);
+    if (sameDay(d, today)) return { label: 'Today', short: 'Today', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
+    if (sameDay(d, yest)) return { label: 'Yesterday', short: 'Yesterday', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
     var opts = { weekday: 'long', month: 'long', day: 'numeric' };
-    if (d.getFullYear() !== today.getFullYear()) opts.year = 'numeric';
-    return { label: d.toLocaleDateString('en-US', opts), sub: '' };
+    if (otherYear) opts.year = 'numeric';
+    return { label: d.toLocaleDateString('en-US', opts), short: shortLbl, sub: '' };
   }
   function timeStr(ts) {
     try { return new Date(ts * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
@@ -445,12 +450,17 @@
     }
 
     // ---- sidebar date list ----
+    // no entries → no "By date" heading either
+    var byDateLbl = document.querySelector('.side .lbl.dates');
+    if (byDateLbl) byDateLbl.style.display = keys.length ? '' : 'none';
     dates.innerHTML = '';
     keys.forEach(function (k) {
       var item = el('a', 'item' + (state.day === k ? ' active' : ''));
+      var dp = dayParts(DAY_TS[k]);
       item.dataset.day = k;
+      item.title = dp.label;
       item.appendChild(el('span', 'dot'));
-      item.appendChild(el('span', 'dl', dayParts(DAY_TS[k]).label));
+      item.appendChild(el('span', 'dl', dp.short));
       item.appendChild(el('span', 'cnt', counts[k]));
       item.onclick = function () { state.day = k; render(); };
       dates.appendChild(item);

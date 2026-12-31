@@ -421,6 +421,10 @@ fn main() -> wry::Result<()> {
                             handle_set(arg);
                             // keep an open Settings tab in sync with the panel
                             broadcast_setting(&tabs_ch, arg);
+                            // search engine changed: live-update open Home tabs + address bar
+                            if arg.starts_with("engine:") {
+                                broadcast_engine(&tabs_ch);
+                            }
                         }
                         "stats" if arg == "trim" => {
                             let freed = trim_tree();
@@ -540,7 +544,7 @@ fn main() -> wry::Result<()> {
                 // one WebView2 evaluate per tick instead of three: the chrome
                 // layer's ferrumTick() fans out to stats + RAM pill + focus.
                 let stats = format!(
-                    "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{},\"ver\":\"{}\"}}",
+                    "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{},\"engine\":{},\"ver\":\"{}\"}}",
                     cpu,
                     ram,
                     priv_total,
@@ -550,6 +554,7 @@ fn main() -> wry::Result<()> {
                     vault().len(),
                     SETTING_AUTOFILL.load(Ordering::Relaxed),
                     SETTING_HISTORY.load(Ordering::Relaxed),
+                    SEARCH_ENGINE.load(Ordering::Relaxed),
                     APP_VERSION
                 );
                 let _ = chrome_run.evaluate_script(&format!(
@@ -748,7 +753,7 @@ fn main() -> wry::Result<()> {
                         .find(|t| t.id == id)
                         .and_then(|t| t.view.clone());
                     if let Some(v) = view {
-                        let _ = v.load_html(include_str!("home.html"));
+                        let _ = v.load_html(&home_page_html());
                     }
                     let s = window.inner_size();
                     layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
@@ -1177,6 +1182,9 @@ fn materialize_tab(
                     "set" => {
                         handle_set(arg);
                         broadcast_setting(&tabs_cl, arg);
+                        if arg.starts_with("engine:") {
+                            broadcast_engine(&tabs_cl);
+                        }
                     }
                     // History page: remove a single entry
                     "histdel" => remove_history(arg),
@@ -1348,7 +1356,7 @@ fn materialize_tab(
             .expect("create tab webview")
     } else if start_url.is_empty() {
         builder
-            .with_html(include_str!("home.html"))
+            .with_html(&home_page_html())
             .build_as_child(window)
             .expect("create tab webview")
     } else {
@@ -1563,7 +1571,7 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
     if let Some((Some(v), internal)) = found {
         match internal.as_str() {
             "home" => {
-                let _ = v.load_html(include_str!("home.html"));
+                let _ = v.load_html(&home_page_html());
             }
             "history" => {
                 let _ = v.load_html(&history_page_html());
@@ -1589,7 +1597,7 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
 
 fn do_nav(view: &WebView, arg: &str, chrome: Option<&WebView>) {
     if arg == "home" {
-        let _ = view.load_html(include_str!("home.html"));
+        let _ = view.load_html(&home_page_html());
         if let Some(c) = chrome {
             let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
         }
@@ -2095,7 +2103,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.4";
+const APP_VERSION: &str = "0.3.5";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2211,6 +2219,15 @@ const UPDATES: &[(&str, &[&str])] = &[
             "Tabs — the oxide indicator now slides in and out like a YouTube tab underline, closing tabs shrink away instead of vanishing, tile icons pop on activation, + rotates with a spring",
             "Fe Control & switches — decelerating panel slide, Material switch knobs that stretch toward the far side while pressed, springier sliders, gauges and download chips",
             "Home — tiles lift with a spring and squish on press, the search bar focus ring eases in and its icon pops, the bookmark star bounces when a page is saved, the what's-new dialog springs open, and the update list has a dark thin scrollbar",
+        ],
+    ),
+    (
+        "0.3.5",
+        &[
+            "Search placeholder now matches your search engine everywhere — Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
+            "Built-in pages polish — History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover",
+            "Fe Control polish — live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel before switching tabs, disabled sliders brighten on hover",
+            "Cleaner empty states — History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere",
         ],
     ),
 ];
@@ -2422,6 +2439,44 @@ fn handle_set(arg: &str) {
             _ => {}
         }
         save_settings();
+    }
+}
+
+/// "Google" | "DuckDuckGo" | "Bing" — label of the current search engine.
+fn engine_name() -> &'static str {
+    match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
+        1 => "DuckDuckGo",
+        2 => "Bing",
+        _ => "Google",
+    }
+}
+
+/// Placeholder for the Home search bar / address bar, matching the engine.
+fn search_placeholder() -> String {
+    format!("Search {} or type a URL", engine_name())
+}
+
+/// The built-in Home page, with the search placeholder baked for the engine.
+fn home_page_html() -> String {
+    include_str!("home.html").replace("{{PLACEHOLDER}}", &search_placeholder())
+}
+
+/// Search engine changed: update the placeholder on every open Home tab
+/// (the chrome address bar follows from the next stats tick / ferrumTick).
+fn broadcast_engine(tabs: &Shared<TabsState>) {
+    let ph = search_placeholder();
+    let views: Vec<Rc<WebView>> = tabs
+        .borrow()
+        .tabs
+        .iter()
+        .filter(|t| t.internal == "home")
+        .filter_map(|t| t.view.clone())
+        .collect();
+    for view in views {
+        let _ = view.evaluate_script(&format!(
+            "window.ferrumEngine && window.ferrumEngine(\"{}\")",
+            js_str(&ph)
+        ));
     }
 }
 

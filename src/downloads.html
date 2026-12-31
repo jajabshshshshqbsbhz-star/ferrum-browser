@@ -53,8 +53,8 @@
     position: sticky; top: 0; z-index: 10;
     display: flex; align-items: center; gap: 18px;
     padding: 18px 36px 16px;
-    background: linear-gradient(180deg, rgba(16,18,22,.94) 65%, rgba(16,18,22,0));
-    backdrop-filter: blur(8px);
+    /* opaque gradient instead of backdrop-filter — no blur pass on every scroll frame */
+    background: linear-gradient(180deg, rgba(16,18,22,.97) 72%, rgba(16,18,22,0));
   }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
   .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
@@ -66,8 +66,8 @@
 
   .pagehead { display: flex; align-items: flex-end; gap: 16px; margin: 0 2px 18px; }
   .pagehead .txt { flex: 1; min-width: 0; }
-  .pagehead h1 { font-size: 22px; font-weight: 600; letter-spacing: .2px; }
-  .pagehead .sub { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 3px; }
+  .pagehead h1 { font-size: 26px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
+  .pagehead .sub { font: 12px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 4px; }
   .pagehead .sub b { color: var(--oxide-hi); font-weight: 600; }
 
   .btn {
@@ -261,6 +261,8 @@
     shownCount.textContent = DATA.length;
     var word = document.getElementById('shownWord');
     if (word) word.textContent = DATA.length === 1 ? 'file' : 'files';
+    // nothing to clear while the list is empty — keep the empty state clean
+    clearBtn.style.display = DATA.length ? '' : 'none';
     if (!DATA.length) {
       empty.classList.add('show');
       return;
