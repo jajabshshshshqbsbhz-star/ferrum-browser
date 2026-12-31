@@ -10,7 +10,7 @@ Lean, dark, and in charge of its own resources —
 tabs that cost no RAM until you look at them, live CPU/RAM meters,
 and CPU/RAM limiters enforced by Windows itself.
 
-[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.1.0-c96b4a?style=for-the-badge)](../../releases/latest)
+[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.5.0-c96b4a?style=for-the-badge)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2a3038?style=for-the-badge)](LICENSE)
 
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows_10%2F11-0078D6)
@@ -59,12 +59,15 @@ autofill on sign-in pages. Optional, and you can turn it off in Settings.
 - **Settings** — autofill, history & session toggles, search-engine picker, clear browsing data
 - **Downloads** — live toolbar chip and a page with Open / Show in folder
 - **Find in page** (Ctrl+F), **per-tab zoom** (Ctrl +/−/0) and a bookmark star right in the address bar
-- Settings, History and Downloads are **real tabs with their own icon** — open one and your page (Home, YouTube, …) stays exactly where it is; clicking the toolbar button again focuses the existing tab instead of making duplicates
+- Settings, History and Downloads open as a **sheet over the page — not extra tabs**: your tab strip stays exactly as it was (the tab you were on stays active underneath) and there is nothing extra to close — the ✕ button, Esc, Back or clicking the active tab returns to the page
+- **What's-new changelog** — a proper dialog with the newest release up front, older releases folded into "Earlier releases", and a full history of every version
 
 ### 🌑 Dark by design
 Pages load on steel `#171a1f` — never a white flash. The whole UI is a
 reactive dark steel/oxide theme, including the frameless window, animated
-oxide edge and transparent sidebar.
+oxide edge and transparent sidebar. Scrollbars are one unified, arrow-less
+floating pill (slate, warming to oxide on hover) on a dark track — no classic
+white tracks or arrow buttons anywhere.
 
 ### 🪶 Light on your disk
 A ~1.2 MB download. The browser cache is capped at 50 MB and regenerable
@@ -77,7 +80,7 @@ The RAM meter shows exactly what Task Manager shows — the process tree's
 
 ## ⬇️ Download
 
-1. Grab **`Ferrum-v0.1.0-win64.zip`** from the [Releases](../../releases/latest) page
+1. Grab **`Ferrum-v0.5.0-win64.zip`** from the [Releases](../../releases/latest) page
 2. Unzip it and run `ferrum.exe` — no installer, no admin rights
 3. Requires **Windows 10 or 11** (uses the built-in WebView2 runtime;
    on an out-of-date Windows 10 you may need the one-time
@@ -122,6 +125,8 @@ optional, and Ferrum runs fine with the system runtime.
 - [x] Bookmarks
 - [x] Multiple search engines (Google, DuckDuckGo, Bing)
 - [x] Session restore, F11 fullscreen, reopen closed tab (Ctrl+Shift+T), duplicate tab (Ctrl+Shift+D)
+- [x] Settings, History & Downloads as an overlay sheet (no extra tabs), Ctrl+Tab cycling, Find in page
+- [x] Unified dark arrow-less scrollbars and a full What's-new changelog dialog
 - [ ] Per-site dark mode toggle
 - [ ] Custom speed-dial tiles
 

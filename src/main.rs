@@ -2361,7 +2361,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.4.2";
+const APP_VERSION: &str = "0.5.0";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.
@@ -2546,6 +2546,16 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             ("Ctrl+Tab switches tabs", "Ctrl+Tab jumps to the next tab and Ctrl+Shift+Tab to the previous one, wrapping around at both ends — works from the browser chrome and while a page has keyboard focus"),
             ("Home gets the same keyboard manners as Settings and History", "Press / anywhere on Home to jump back into the search bar (unless the What's-new dialog is open), and Esc clears typed text in the field"),
             ("Tab titles stop flickering on same-URL updates", "Reloads and in-page replaceState calls no longer reset a tab's title to the hostname for a moment — it only falls back to the host when the URL actually changes"),
+        ],
+    ),
+    (
+        "0.5.0",
+        &[
+            ("Built-in pages are a sheet, not tabs", "Settings, History and Downloads now open as one overlay sheet over the current page - your tab strip stays untouched (nothing extra to close) and the page underneath is still there. The same button toggles it closed; the new close button, Esc, Back or clicking the active tab return to the page; links between built-in pages swap the sheet and web links open in your current tab"),
+            ("Unified dark scrollbars", "Every scrollbar (Fe Control, the What's-new dialog, Settings / History / Downloads and web pages) now uses one arrow-less floating pill thumb in slate that warms to oxide on hover, on a dark track - classic white tracks and arrow buttons can never show up again, and the dialog keeps a stable gutter so cards don't shift"),
+            ("Animation & UI bug fixes", "Trim RAM no longer vanishes when the mouse leaves it, bookmark chips stop replaying their rise animation on every Home visit, the Settings sidebar highlight no longer flickers during smooth scrolling, the search-engine pill no longer disappears after filtering + resizing, tabs get their press-scale back, clear-confirm buttons disarm after 4 seconds, Enter on a row's remove button no longer also opens the page, ripples honour reduced motion, and the shader idle timer isn't reset every second"),
+            ("What's-new dialog polish", "The version label is bigger and the numbered changes are tighter, and clicking the dimmed backdrop can no longer dismiss the dialog - only the X button, Got it or Esc close it (an outside click just nudges the card)"),
+            ("Top bars match", "The Fe corner, toolbar and tab strip now share one continuous steel gradient - no more lighter band or seam line between the toolbar and the tab strip"),
         ],
     ),
 ];
