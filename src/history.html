@@ -210,6 +210,7 @@
     transition: opacity .15s var(--ease), background .15s var(--ease), color .15s var(--ease), box-shadow .15s var(--ease);
   }
   .hit:hover .rm, .hit:focus-within .rm { opacity: 1; }
+  .hit:focus-visible { outline: 1px solid var(--oxide); outline-offset: -1px; }
   .hit .rm svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .hit .rm:hover { background: rgba(179,57,42,.3); color: #fff; box-shadow: 0 0 10px rgba(179,57,42,.35); }
 

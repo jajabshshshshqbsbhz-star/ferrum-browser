@@ -124,6 +124,7 @@
     animation: rise .3s var(--ease) backwards;
   }
   .bm-chip:hover { transform: translateY(-2px); border-color: var(--oxide); background: rgba(31,36,43,.65); box-shadow: 0 6px 16px rgba(0,0,0,.35), 0 0 10px rgba(201,107,74,.22); }
+  .bm-chip:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   .bm-chip .bfav { width: 22px; height: 22px; border-radius: 6px; flex: none; position: relative; overflow: hidden; background: var(--steel-lo); display: flex; align-items: center; justify-content: center; }
   .bm-chip .bfav img { width: 14px; height: 14px; position: relative; z-index: 1; display: block; }
   .bm-chip .bfav .bfb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 11px "Segoe UI", system-ui, sans-serif; }
@@ -357,6 +358,11 @@
     bm.hidden = false;
   };
   send('bookmarks|get');
+  // the shell asks for a refresh when this Home tab is brought back to front
+  window.ferrumBookmarksRefresh = function () { send('bookmarks|get'); };
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden) send('bookmarks|get');
+  });
 })();
 </script>
 </body>

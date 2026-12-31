@@ -744,6 +744,23 @@ fn main() -> wry::Result<()> {
                         t.last_active = std::time::Instant::now();
                     }
                     materialize_tab(&window, &tabs_run, &chrome_slot_run, &sheet_run, &init_run, id, &proxy_run);
+                    // the Home page's bookmark strip may be stale (bookmarks can be
+                    // added/removed from other tabs) — refresh it whenever Home is
+                    // brought back to the front
+                    let is_home = tabs_run
+                        .borrow()
+                        .tabs
+                        .iter()
+                        .find(|t| t.id == id)
+                        .map(|t| t.internal == "home")
+                        .unwrap_or(false);
+                    if is_home {
+                        if let Some(v) = active_view(&tabs_run) {
+                            let _ = v.evaluate_script(
+                                "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
+                            );
+                        }
+                    }
                     let s = window.inner_size();
                     layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 }
@@ -1493,6 +1510,12 @@ fn layout_tabs(
                 is_bookmarked(&active.url)
             ));
         }
+        // light up the opener button + address-bar hint for the open sheet
+        let sheet_kind: &str = if sh.open { sh.kind.as_str() } else { "" };
+        let _ = chrome.evaluate_script(&format!(
+            "window.ferrumSheet && window.ferrumSheet(\"{}\")",
+            json_str(sheet_kind)
+        ));
     }
     push_page_mode(chrome, tabs, sheet);
     push_tabs_slot(chrome, tabs);
