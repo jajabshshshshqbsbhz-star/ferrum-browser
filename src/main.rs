@@ -1460,6 +1460,12 @@ fn ensure_sheet_view(
                             let _ = proxy_sh.send_event(Msg::Sheet("close".to_string()));
                         }
                     }
+                    // Esc in a sheet page → shell decides (find → panel → sheet)
+                    "esc" => {
+                        if let Some(c) = chrome {
+                            let _ = c.evaluate_script("window.ferrumEsc && window.ferrumEsc()");
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -2137,7 +2143,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.2.2";
+const APP_VERSION: &str = "0.2.3";
 
 /// Every update ever shipped — the popup lists all of them (old + new).
 const UPDATES: &[(&str, &[&str])] = &[
@@ -2203,6 +2209,15 @@ const UPDATES: &[(&str, &[&str])] = &[
             "Settings redesign — page title, icon section headers, On / Off labels beside switches, Open downloads and Open GitHub actions, version in the sidebar",
             "Fe Control redesign — glass cards, matching switches, filled sliders with scale labels, a primary Trim RAM button, a close button and a live version label",
             "Toolbar — lock / globe icon in the address bar, a visible new-tab button and round tab close buttons",
+        ],
+    ),
+    (
+        "0.2.3",
+        &[
+            "Fixed: clicking a sidebar section in Settings while a search filter was active did nothing",
+            "Esc now closes in order: Find bar → Fe Control panel → Settings / History / Downloads sheet",
+            "Fixed plural labels — \"1 file\", \"1 page\" on Downloads and History",
+            "Fe Control panel is more compact — more fits without scrolling",
         ],
     ),
 ];

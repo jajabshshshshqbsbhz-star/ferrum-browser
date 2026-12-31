@@ -174,7 +174,7 @@
   <div class="pagehead">
     <div class="txt">
       <h1>Downloads</h1>
-      <div class="sub"><b id="shownCount">{{COUNT}}</b> files · saved to your Downloads folder</div>
+      <div class="sub"><b id="shownCount">{{COUNT}}</b> <span id="shownWord">files</span> · saved to your Downloads folder</div>
     </div>
     <button class="btn danger" id="clearBtn" title="Clear this list — the files stay on disk">
       <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>
@@ -237,6 +237,8 @@
   function render() {
     list.innerHTML = '';
     shownCount.textContent = DATA.length;
+    var word = document.getElementById('shownWord');
+    if (word) word.textContent = DATA.length === 1 ? 'file' : 'files';
     if (!DATA.length) {
       empty.classList.add('show');
       return;
@@ -310,7 +312,7 @@
   // close the downloads sheet (✕ or Esc) — back to the page underneath
   var sheetClose = document.getElementById('sheetClose');
   if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
-  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('sheet|close'); });
+  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
   render();
 })();
 </script>

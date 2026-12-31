@@ -538,7 +538,7 @@
   // close the settings sheet (✕ or Esc) — back to the page underneath
   var sheetClose = document.getElementById('sheetClose');
   if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
-  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('sheet|close'); });
+  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   var clearBtn = document.getElementById('clearHistory');
   clearBtn.onclick = function () {
@@ -568,6 +568,8 @@
   links.forEach(function (a, i) {
     a.addEventListener('click', function (e) {
       e.preventDefault();
+      // a search filter may be hiding the section — clear it first
+      if (q.value) { q.value = ''; q.dispatchEvent(new Event('input')); }
       setActive(i);
       if (secs[i]) secs[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
     });

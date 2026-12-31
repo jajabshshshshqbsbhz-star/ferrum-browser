@@ -274,7 +274,7 @@
     <div class="pagehead">
       <div class="txt">
         <h1>History</h1>
-        <div class="sub"><b id="shownCount">{{COUNT}}</b> pages saved on this PC</div>
+        <div class="sub"><b id="shownCount">{{COUNT}}</b> <span id="shownWord">pages</span> saved on this PC</div>
       </div>
       <button class="btn danger" id="clearBtn" title="Delete all history entries">
         <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>
@@ -453,6 +453,8 @@
 
     list.innerHTML = '';
     shownCount.textContent = n;
+    var word = document.getElementById('shownWord');
+    if (word) word.textContent = n === 1 ? 'page' : 'pages';
 
     if (!groups.length) {
       empty.classList.add('show');
@@ -507,7 +509,7 @@
   // close the history sheet (✕ or Esc) — back to the page underneath
   var sheetClose = document.getElementById('sheetClose');
   if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
-  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('sheet|close'); });
+  addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   // ---- clear browsing data (two-step confirm) ----
   var CLEAR_HTML = clearBtn.innerHTML;
