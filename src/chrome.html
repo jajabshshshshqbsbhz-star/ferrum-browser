@@ -110,7 +110,8 @@
   .corner {
     grid-area: 1 / 1 / 3 / 2;
     display: flex; align-items: flex-start; justify-content: center; padding-top: 8px;
-    background: linear-gradient(180deg, #1a1e24, var(--steel) 78%);
+    /* same vertical ramp as toolbar -> tab strip (top #1a1e24, seam #161a20 at 56px, foot #13161b) */
+    background: linear-gradient(180deg, #1a1e24 0%, #161a20 62.2%, #13161b 100%);
     -webkit-app-region: drag;
   }
   .cell {
@@ -142,7 +143,7 @@
     grid-area: 1 / 2;
     display: flex; align-items: center; gap: 8px; height: 100%;
     padding: 0 0 0 8px;
-    background: linear-gradient(180deg, #1a1e24, var(--steel) 82%);
+    background: linear-gradient(180deg, #1a1e24 0%, #161a20 100%);
     min-width: 0; /* let the 1fr grid column actually constrain the toolbar */
     -webkit-app-region: drag;
   }
@@ -349,11 +350,11 @@
     grid-area: 2 / 2;
     display: flex; align-items: center; gap: 5px;
     padding: 0 8px;
-    /* soft top light + a whisper of oxide on the left, body falls into the toolbar steel */
+    /* continues the toolbar's ramp seamlessly (starts exactly at the toolbar's foot #161a20),
+       with just a faint oxide whisper on the left - no highlight line / lighter band at the seam */
     background:
-      radial-gradient(320px 54px at 4% -10%, rgba(201,107,74,.09), transparent 72%),
-      linear-gradient(180deg, #1d222a 0%, #171b21 58%, #14171c 100%);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+      radial-gradient(300px 46px at 3% 0%, rgba(201,107,74,.055), transparent 72%),
+      linear-gradient(180deg, #161a20 0%, #13161b 100%);
     border-bottom: 1px solid var(--line);
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */

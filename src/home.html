@@ -200,21 +200,22 @@
   .rel-now { border: 1px solid rgba(201,107,74,.26); border-radius: 13px; overflow: hidden;
     background: linear-gradient(180deg, rgba(201,107,74,.085), rgba(201,107,74,.02) 40%, transparent), rgba(255,255,255,.018);
     box-shadow: 0 8px 24px rgba(0,0,0,.25), 0 0 24px rgba(201,107,74,.06); }
-  .rel-top { display: flex; align-items: center; gap: 9px; padding: 12px 14px 11px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .rel-top { display: flex; align-items: center; gap: 9px; padding: 9px 14px 8px; border-bottom: 1px solid rgba(255,255,255,.06); }
   .rel-ver { font: 700 14px Consolas, "Cascadia Mono", monospace; color: var(--bone); letter-spacing: .2px; }
-  .rel-now .rel-ver { font-size: 16px; color: var(--oxide-hi); text-shadow: 0 0 14px rgba(201,107,74,.35); }
-  .rel-tag { font: 700 9px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.1px; text-transform: uppercase; color: #1a0f0b;
-    background: linear-gradient(180deg, var(--oxide-hi), var(--oxide)); padding: 2px 8px; border-radius: 99px;
+  .rel-now .rel-ver { font-size: 19px; color: var(--oxide-hi); text-shadow: 0 0 14px rgba(201,107,74,.35); }
+  .rel-tag { font: 700 9.5px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.1px; text-transform: uppercase; color: #1a0f0b;
+    background: linear-gradient(180deg, var(--oxide-hi), var(--oxide)); padding: 2px 9px; border-radius: 99px;
     box-shadow: 0 0 12px rgba(201,107,74,.45); }
-  .rel-cnt { margin-left: auto; font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
-  .chg { display: flex; gap: 11px; padding: 12px 14px 13px; }
+  .rel-cnt { margin-left: auto; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
+  /* latest-release rows: same structure, just tighter rhythm so more of the changelog fits */
+  .chg { display: flex; gap: 10px; padding: 9px 14px 10px; }
   .chg + .chg { border-top: 1px solid rgba(255,255,255,.055); }
-  .chg-n { flex: none; font: 600 10px Consolas, "Cascadia Mono", monospace; color: var(--oxide-hi); letter-spacing: .3px;
-    width: 22px; height: 20px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+  .chg-n { flex: none; font: 600 9.5px Consolas, "Cascadia Mono", monospace; color: var(--oxide-hi); letter-spacing: .3px;
+    width: 20px; height: 19px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
     background: rgba(201,107,74,.12); border: 1px solid rgba(201,107,74,.26); margin-top: 1px; }
   .chg-b { flex: 1; min-width: 0; }
-  .chg-t { font-size: 13.5px; font-weight: 600; color: var(--bone); line-height: 1.35; letter-spacing: .1px; }
-  .chg-s { font-size: 12.5px; line-height: 1.6; color: #b6bdc5; margin-top: 3px; }
+  .chg-t { font-size: 13.5px; font-weight: 600; color: var(--bone); line-height: 1.32; letter-spacing: .1px; }
+  .chg-s { font-size: 12.5px; line-height: 1.5; color: #b6bdc5; margin-top: 2px; }
 
   /* earlier releases — folded rows, click to expand */
   .upd-sec { display: flex; align-items: center; gap: 10px; margin: 18px 2px 9px; }
