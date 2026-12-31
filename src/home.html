@@ -150,33 +150,108 @@
     letter-spacing: .3px;
   }
 
-  /* ---- update popup: real dialog on top of everything (soft fade + lift) ---- */
+  /* ---- what's-new dialog: newest release up front, older ones fold away ---- */
   .upd { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
-    background: rgba(8,10,12,.64); backdrop-filter: blur(3px);
+    padding: 24px;
+    background: rgba(8,10,12,.66); backdrop-filter: blur(4px);
     opacity: 0; visibility: hidden; pointer-events: none;
     transition: opacity .2s var(--ease-acc), visibility 0s linear .2s; }
   .upd.show { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .2s var(--ease-std), visibility 0s; }
-  .upd-card { width: 460px; max-width: 90vw; max-height: 80vh; overflow-y: auto;
-    background: rgba(16,19,22,.98); border: 1px solid var(--line); border-top: 2px solid var(--oxide);
-    border-radius: 14px; padding: 16px 20px 18px; box-shadow: 0 24px 60px rgba(0,0,0,.65), 0 0 40px rgba(201,107,74,.12);
-    transform: translateY(14px) scale(.93); transition: transform .2s var(--ease-acc); }
-  .upd.show .upd-card { transform: none; transition: transform .42s var(--ease-spring); }
-  .upd-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
-  .upd-ver { font-family: Consolas, monospace; font-size: 16px; font-weight: 600; color: var(--oxide); }
-  .upd-lbl { flex: 1; font-size: 11px; color: var(--muted); }
-  .upd-x { width: 28px; height: 28px; border-radius: 7px; background: transparent; position: relative; overflow: hidden;
+  .upd-card { width: 520px; max-width: 94vw; max-height: min(86vh, 720px);
+    display: flex; flex-direction: column;
+    background: rgba(16,19,22,.985); border: 1px solid var(--line); border-top: 2px solid var(--oxide);
+    border-radius: 16px; overflow: hidden; outline: none;
+    box-shadow: 0 28px 70px rgba(0,0,0,.7), 0 0 46px rgba(201,107,74,.13), inset 0 1px 0 rgba(255,255,255,.04);
+    transform: translateY(16px) scale(.92); transition: transform .2s var(--ease-acc); }
+  .upd.show .upd-card { transform: none; transition: transform .44s var(--ease-spring); }
+
+  /* header */
+  .upd-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 18px 14px 20px;
+    background:
+      radial-gradient(280px 100px at 0% 0%, rgba(201,107,74,.16), transparent 70%),
+      linear-gradient(180deg, rgba(255,255,255,.03), transparent);
+    border-bottom: 1px solid var(--line); }
+  .upd-mark { width: 36px; height: 36px; border-radius: 10px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-weight: 700; font-size: 16px; letter-spacing: .2px;
+    background: rgba(20,23,27,.7); border: 1px solid rgba(201,107,74,.32);
+    box-shadow: 0 4px 14px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06), 0 0 18px rgba(201,107,74,.16); }
+  .upd-mark span { color: var(--oxide); text-shadow: 0 0 12px rgba(201,107,74,.6); }
+  .upd-title { flex: 1; min-width: 0; }
+  .upd-title b { display: block; font-size: 15px; font-weight: 600; color: var(--bone); letter-spacing: .1px; }
+  .upd-lbl { display: block; margin-top: 2px; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
+  .upd-lbl b { display: inline; font: inherit; color: var(--oxide-hi); font-weight: 600; }
+  .upd-x { width: 30px; height: 30px; border-radius: 9px; background: transparent; position: relative; overflow: hidden; flex: none;
     border: 1px solid var(--line); color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
     transition: transform .28s var(--ease-spring), color .16s var(--ease-std), border-color .16s var(--ease-std), background .16s var(--ease-std); }
+  .upd-x:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.25); }
   .upd-x:active { transform: scale(.86); transition-duration: .05s; }
-  .upd-x:hover { color: var(--bone); border-color: var(--oxide); }
-  .upd h3 { font-size: 12px; color: var(--muted); font-weight: 600; margin: 14px 0 6px;
-    padding-top: 12px; border-top: 1px solid var(--line); }
-  .upd h3:first-child { border-top: none; padding-top: 0; margin-top: 4px; }
-  .upd-x:hover { background: rgba(179,57,42,.25); border-color: #b3392a; color: #fff; }
-  .upd ul { margin: 0; padding-left: 0; list-style: none; }
-  .upd li { position: relative; padding-left: 16px; font-size: 12px; line-height: 1.55; color: var(--bone); }
-  .upd li::before { content: ''; position: absolute; left: 2px; top: 7px; width: 5px; height: 5px;
-    border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); }
+
+  /* scrolling body */
+  .upd-body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 20px 8px; }
+
+  /* newest release — highlighted card with numbered changes */
+  .rel-now { border: 1px solid rgba(201,107,74,.26); border-radius: 13px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(201,107,74,.085), rgba(201,107,74,.02) 40%, transparent), rgba(255,255,255,.018);
+    box-shadow: 0 8px 24px rgba(0,0,0,.25), 0 0 24px rgba(201,107,74,.06); }
+  .rel-top { display: flex; align-items: center; gap: 9px; padding: 12px 14px 11px; border-bottom: 1px solid rgba(255,255,255,.06); }
+  .rel-ver { font: 700 14px Consolas, "Cascadia Mono", monospace; color: var(--bone); letter-spacing: .2px; }
+  .rel-now .rel-ver { font-size: 16px; color: var(--oxide-hi); text-shadow: 0 0 14px rgba(201,107,74,.35); }
+  .rel-tag { font: 700 9px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.1px; text-transform: uppercase; color: #1a0f0b;
+    background: linear-gradient(180deg, var(--oxide-hi), var(--oxide)); padding: 2px 8px; border-radius: 99px;
+    box-shadow: 0 0 12px rgba(201,107,74,.45); }
+  .rel-cnt { margin-left: auto; font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
+  .chg { display: flex; gap: 11px; padding: 12px 14px 13px; }
+  .chg + .chg { border-top: 1px solid rgba(255,255,255,.055); }
+  .chg-n { flex: none; font: 600 10px Consolas, "Cascadia Mono", monospace; color: var(--oxide-hi); letter-spacing: .3px;
+    width: 22px; height: 20px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
+    background: rgba(201,107,74,.12); border: 1px solid rgba(201,107,74,.26); margin-top: 1px; }
+  .chg-b { flex: 1; min-width: 0; }
+  .chg-t { font-size: 13.5px; font-weight: 600; color: var(--bone); line-height: 1.35; letter-spacing: .1px; }
+  .chg-s { font-size: 12.5px; line-height: 1.6; color: #b6bdc5; margin-top: 3px; }
+
+  /* earlier releases — folded rows, click to expand */
+  .upd-sec { display: flex; align-items: center; gap: 10px; margin: 18px 2px 9px; }
+  .upd-sec .lbl { font: 600 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+  .upd-sec .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
+  .upd-all { background: transparent; border: none; padding: 3px 7px; border-radius: 6px; cursor: pointer;
+    font: 600 10px Consolas, "Cascadia Mono", monospace; letter-spacing: .5px; color: var(--oxide-hi);
+    transition: background .15s var(--ease-std); }
+  .upd-all:hover { background: rgba(201,107,74,.14); }
+  details.rel { border: 1px solid rgba(255,255,255,.07); border-radius: 11px; background: rgba(255,255,255,.018); margin-bottom: 7px; overflow: hidden; }
+  details.rel summary { list-style: none; display: flex; align-items: center; gap: 9px; padding: 10px 12px; cursor: pointer; user-select: none;
+    transition: background .15s var(--ease-std); }
+  details.rel summary::-webkit-details-marker { display: none; }
+  details.rel summary:hover { background: rgba(255,255,255,.035); }
+  details.rel summary:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; border-radius: 11px; }
+  details.rel .rel-ver { font-size: 12.5px; flex: none; }
+  details.rel .rel-gist { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details.rel .rel-n { flex: none; font: 600 10px Consolas, "Cascadia Mono", monospace; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; background: rgba(0,0,0,.22); }
+  details.rel .rel-chev { flex: none; width: 13px; height: 13px; stroke: var(--muted); fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+    transition: transform .26s var(--ease-spring), stroke .15s var(--ease-std); }
+  details.rel[open] .rel-chev { transform: rotate(180deg); stroke: var(--oxide-hi); }
+  details.rel[open] summary { background: rgba(255,255,255,.03); border-bottom: 1px solid rgba(255,255,255,.06); }
+  details.rel .rel-list { padding: 2px 0 3px; }
+  details.rel[open] .rel-list { animation: relOpen .3s var(--ease-dec) backwards; }
+  @keyframes relOpen { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: none; } }
+  details.rel .chg { padding: 9px 12px 10px; }
+  details.rel .chg + .chg { border-top: 1px solid rgba(255,255,255,.045); }
+  details.rel .chg-t { font-size: 12.5px; }
+  details.rel .chg-s { font-size: 12px; line-height: 1.55; margin-top: 2px; }
+
+  /* footer */
+  .upd-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 18px 13px 20px;
+    border-top: 1px solid var(--line); background: linear-gradient(180deg, rgba(255,255,255,.02), transparent); }
+  .upd-foot .note { flex: 1; min-width: 0; font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); line-height: 1.5; }
+  .upd-ok { flex: none; height: 34px; padding: 0 20px; border-radius: 10px; cursor: pointer;
+    font: 600 13px "Segoe UI", system-ui, sans-serif; color: #fff7f2;
+    background: linear-gradient(180deg, #d27653, #b95c3e); border: 1px solid var(--oxide-dim);
+    position: relative; overflow: hidden;
+    box-shadow: 0 3px 12px rgba(0,0,0,.32), 0 0 16px rgba(201,107,74,.22), inset 0 1px 0 rgba(255,255,255,.2);
+    transition: transform .3s var(--ease-spring), filter .16s var(--ease-std), box-shadow .2s var(--ease-std); }
+  .upd-ok:hover { filter: brightness(1.08); box-shadow: 0 4px 14px rgba(0,0,0,.35), 0 0 22px rgba(201,107,74,.45), inset 0 1px 0 rgba(255,255,255,.25); }
+  .upd-ok:active { transform: scale(.95); transition-duration: .05s; }
 
   /* dark thin scrollbars (the update dialog can scroll a long changelog) */
   ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -223,13 +298,20 @@
 </div>
 
 <div class="upd" id="upd" role="dialog" aria-modal="true" aria-label="What's new">
-  <div class="upd-card">
+  <div class="upd-card" tabindex="-1">
     <div class="upd-head">
-      <span class="upd-ver" id="updVer"></span>
-      <span class="upd-lbl">what's new</span>
-      <button class="upd-x" id="updClose" title="Close" aria-label="Close">✕</button>
+      <div class="upd-mark">Fe<span>r</span></div>
+      <div class="upd-title">
+        <b>What's new</b>
+        <span class="upd-lbl" id="updSub"></span>
+      </div>
+      <button class="upd-x" id="updClose" title="Close (Esc)" aria-label="Close">✕</button>
     </div>
-    <div id="updBody"></div>
+    <div class="upd-body" id="updBody"></div>
+    <div class="upd-foot">
+      <span class="note">Shown once per version · full history of every release above</span>
+      <button class="upd-ok" id="updOk">Got it</button>
+    </div>
   </div>
 </div>
 
@@ -262,7 +344,7 @@
       // the search bar ignores ripples
       if (e.target && e.target.closest && e.target.closest('.search')) return;
       send('ripple|' + e.clientX + ',' + e.clientY);
-      var host = e.target && e.target.closest && e.target.closest('.tile, .bm-chip, .upd-x');
+      var host = e.target && e.target.closest && e.target.closest('.tile, .bm-chip, .upd-x, .upd-ok');
       if (host && !host.disabled) spawnRipple(host, e);
     });
   })();
@@ -329,33 +411,111 @@
     document.getElementById('foot').textContent = 'v' + window.__FE_UPDATE__.ver;
   }
 
-  // ---- update popup: shown once per version, lists every update so far ----
+  // ---- what's-new dialog: newest release up front, older ones fold away ----
   // Rust answers the live query (seen-version file), so Home/reload never
   // re-shows it — unlike the old baked-in flag.
   (function () {
     var data = window.__FE_UPDATE__;
     if (!data) return;
     var body = document.getElementById('updBody');
-    var entries = data.entries || [];
-    for (var i = entries.length - 1; i >= 0; i--) {
-      var h = document.createElement('h3');
-      h.textContent = 'v' + entries[i][0];
-      body.appendChild(h);
-      var ul = document.createElement('ul');
-      entries[i][1].forEach(function (c) {
-        var li = document.createElement('li');
-        li.textContent = c;
-        ul.appendChild(li);
-      });
-      body.appendChild(ul);
-    }
-    document.getElementById('updVer').textContent = 'v' + data.ver;
     var box = document.getElementById('upd');
-    window.ferrumUpdate = function (show) { box.classList.toggle('show', !!show); };
-    document.getElementById('updClose').onclick = function () {
+    var entries = (data.entries || []).map(function (e) {
+      // entries are [version, [[headline, details], ...]] (plain strings tolerated)
+      var items = (e[1] || []).map(function (c) {
+        return Array.isArray(c) ? { t: c[0] || '', s: c[1] || '' } : { t: '', s: String(c) };
+      });
+      return { v: e[0], items: items };
+    });
+    function el(tag, cls, text) {
+      var n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text !== undefined && text !== null) n.textContent = text;
+      return n;
+    }
+    function pad(n) { return n < 10 ? '0' + n : '' + n; }
+    function plural(n) { return n + (n === 1 ? ' change' : ' changes'); }
+    function chgNode(c, i, numbered) {
+      var row = el('div', 'chg');
+      if (numbered) row.appendChild(el('span', 'chg-n', i < 99 ? pad(i + 1) : String(i + 1)));
+      var b = el('div', 'chg-b');
+      if (c.t) b.appendChild(el('div', 'chg-t', c.t));
+      if (c.s) b.appendChild(el('div', 'chg-s', c.s));
+      row.appendChild(b);
+      return row;
+    }
+    var now = entries[entries.length - 1];
+    if (now) {
+      // header subtitle: Ferrum vX · N changes in this update
+      var sub = document.getElementById('updSub');
+      sub.textContent = 'Ferrum v' + now.v + '  ·  ';
+      sub.appendChild(el('b', null, plural(now.items.length) + ' in this update'));
+      // newest release: highlighted card, numbered changes
+      var card = el('div', 'rel-now');
+      var top = el('div', 'rel-top');
+      top.appendChild(el('span', 'rel-ver', 'v' + now.v));
+      top.appendChild(el('span', 'rel-tag', 'latest'));
+      top.appendChild(el('span', 'rel-cnt', plural(now.items.length)));
+      card.appendChild(top);
+      now.items.forEach(function (c, i) { card.appendChild(chgNode(c, i, true)); });
+      body.appendChild(card);
+    }
+    // older releases: compact rows, closed by default
+    var older = entries.slice(0, -1).reverse();
+    if (older.length) {
+      var sec = el('div', 'upd-sec');
+      sec.appendChild(el('span', 'lbl', 'Earlier releases'));
+      sec.appendChild(el('span', 'line'));
+      var allBtn = el('button', 'upd-all', 'Expand all');
+      allBtn.type = 'button';
+      sec.appendChild(allBtn);
+      body.appendChild(sec);
+      var dets = [];
+      older.forEach(function (r) {
+        var d = document.createElement('details');
+        d.className = 'rel';
+        var sm = document.createElement('summary');
+        sm.appendChild(el('span', 'rel-ver', 'v' + r.v));
+        var gist = r.items.map(function (c) { return c.t || c.s; }).join('  ·  ');
+        sm.appendChild(el('span', 'rel-gist', gist));
+        sm.appendChild(el('span', 'rel-n', String(r.items.length)));
+        sm.insertAdjacentHTML('beforeend', '<svg class="rel-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>');
+        d.appendChild(sm);
+        var list = el('div', 'rel-list');
+        r.items.forEach(function (c, i) { list.appendChild(chgNode(c, i, false)); });
+        d.appendChild(list);
+        d.addEventListener('toggle', function () {
+          allBtn.textContent = dets.every(function (x) { return x.open; }) ? 'Collapse all' : 'Expand all';
+        });
+        dets.push(d);
+        body.appendChild(d);
+      });
+      allBtn.onclick = function () {
+        var open = !dets.every(function (x) { return x.open; });
+        dets.forEach(function (x) { x.open = open; });
+        allBtn.textContent = open ? 'Collapse all' : 'Expand all';
+      };
+    }
+    var seen = false;
+    function close() {
+      if (!box.classList.contains('show')) return;
       box.classList.remove('show');
-      send('update|seen');
+      if (!seen) { seen = true; send('update|seen'); }
+    }
+    window.ferrumUpdate = function (show) {
+      box.classList.toggle('show', !!show);
+      if (show) {
+        body.scrollTop = 0;
+        var cardEl = box.querySelector('.upd-card');
+        if (cardEl) cardEl.focus({ preventScroll: true });
+      }
     };
+    document.getElementById('updClose').onclick = close;
+    document.getElementById('updOk').onclick = close;
+    // clicking the dimmed backdrop closes, like any modal
+    box.addEventListener('click', function (e) { if (e.target === box) close(); });
+    addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && box.classList.contains('show')) { e.preventDefault(); close(); }
+    });
     send('update|query');
   })();
 

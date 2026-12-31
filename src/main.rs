@@ -2103,131 +2103,140 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.5";
+const APP_VERSION: &str = "0.3.6";
 
-/// Every update ever shipped — the popup lists all of them (old + new).
-const UPDATES: &[(&str, &[&str])] = &[
+/// Every update ever shipped: (version, [(headline, details)]). The what's-new
+/// dialog shows the newest release front and centre and folds older ones away.
+const UPDATES: &[(&str, &[(&str, &str)])] = &[
     (
         "0.0.1",
         &[
-            "Ghost tabs — background tabs cost no RAM until viewed",
-            "Fe Control — live CPU / RAM, Trim RAM, CPU limit & RAM ceiling (Windows-enforced)",
-            "Reactive shader background with click ripples",
-            "Frameless glass window, animated oxide edge, transparent sidebar",
-            "Dark Google results and dark scrollbars everywhere",
-            "Home search bar with site tiles",
+            ("Ghost tabs", "Background tabs cost no RAM until viewed"),
+            ("Fe Control", "Live CPU / RAM, Trim RAM, CPU limit & RAM ceiling (Windows-enforced)"),
+            ("Reactive shader background", "Follows the pointer with click ripples"),
+            ("Frameless glass window", "Animated oxide edge, transparent sidebar"),
+            ("Dark by default", "Dark Google results and dark scrollbars everywhere"),
+            ("Home page", "Search bar with site tiles"),
         ],
     ),
     (
         "0.0.2",
         &[
-            "RAM meter matches Task Manager (private working set)",
-            "Lower CPU — shader 30 fps, ~8 fps idle, pauses when unfocused",
-            "Shader reacts to button presses",
-            "Update popup is a real centered dialog, shown once per update with full history",
-            "App icon in the taskbar",
-            "Search bar back to its clean look",
-            "Tagline: a browser built in rust",
+            ("RAM meter", "Matches Task Manager (private working set)"),
+            ("Lower CPU", "Shader 30 fps, ~8 fps idle, pauses when unfocused"),
+            ("Button glow", "Shader reacts to button presses"),
+            ("Update popup", "A real centered dialog, shown once per update with full history"),
+            ("App icon", "App icon in the taskbar"),
+            ("Search bar", "Back to its clean look"),
+            ("Tagline", "a browser built in rust"),
         ],
     ),
     (
         "0.1.0",
         &[
-            "First public release — source and downloads on GitHub",
-            "Password vault — imports Chrome's exported passwords, DPAPI-encrypted, autofill on sign-in pages",
-            "History page — your Chrome history imported, grouped by day with search",
-            "Settings page — autofill/history switches, clear browsing data",
-            "Shader runs only on the Home page — zero GPU on YouTube and other sites, a cheap CSS ambient takes over elsewhere",
-            "Disk-saver — WebView2 caches cleared at startup, disk cache capped at 50 MB",
+            ("First public release", "Source and downloads on GitHub"),
+            ("Password vault", "Imports Chrome's exported passwords, DPAPI-encrypted, autofill on sign-in pages"),
+            ("History page", "Your Chrome history imported, grouped by day with search"),
+            ("Settings page", "Autofill/history switches, clear browsing data"),
+            ("Shader runs only on the Home page", "Zero GPU on YouTube and other sites, a cheap CSS ambient takes over elsewhere"),
+            ("Disk-saver", "WebView2 caches cleared at startup, disk cache capped at 50 MB"),
         ],
     ),
     (
         "0.2.0",
         &[
-            "Settings, History and Downloads open as a sheet over the page — not a tab. Your tabs stay exactly where they are (✕, Esc or Back closes it)",
-            "Find in page (Ctrl+F) — highlighted matches, live 3/17 counter, Enter / Shift+Enter stepping",
-            "Zoom — Ctrl + / − / 0; a toolbar chip shows the level and every tab keeps its own zoom",
-            "Bookmarks — star in the address bar; saved pages show up as a strip on the Home page",
-            "Downloads — saved to your Downloads folder with unique names, live toolbar chip and a Downloads page (Open / Show in folder)",
-            "Shortcuts work inside pages too — Ctrl+Shift+T reopens closed tabs, Ctrl+T/W/L/R/F, Alt+←/→, F5",
-            "History page: per-entry remove, clear browsing data, day filters",
-            "UI polish — oxide bloom, sheen cards, glowing switches, custom scrollbars, smooth entrance animations",
-            "Much lower CPU — the shader idles on a timer instead of 60 Hz wakeups, no-op blurs removed, off-screen list rows skip work (same look, same fps)",
+            ("Built-in pages", "Settings, History and Downloads open as a sheet over the page — not a tab. Your tabs stay exactly where they are (✕, Esc or Back closes it)"),
+            ("Find in page (Ctrl+F)", "Highlighted matches, live 3/17 counter, Enter / Shift+Enter stepping"),
+            ("Zoom", "Ctrl + / − / 0; a toolbar chip shows the level and every tab keeps its own zoom"),
+            ("Bookmarks", "Star in the address bar; saved pages show up as a strip on the Home page"),
+            ("Downloads", "Saved to your Downloads folder with unique names, live toolbar chip and a Downloads page (Open / Show in folder)"),
+            ("Shortcuts work inside pages too", "Ctrl+Shift+T reopens closed tabs, Ctrl+T/W/L/R/F, Alt+←/→, F5"),
+            ("History page", "Per-entry remove, clear browsing data, day filters"),
+            ("UI polish", "Oxide bloom, sheen cards, glowing switches, custom scrollbars, smooth entrance animations"),
+            ("Much lower CPU", "The shader idles on a timer instead of 60 Hz wakeups, no-op blurs removed, off-screen list rows skip work (same look, same fps)"),
         ],
     ),
     (
         "0.2.1",
         &[
-            "Toolbar refinement — tighter spacing, optical icon sizes, hairline dividers around the bookmark star and the window buttons",
-            "Tabs now show a little site tile: a home glyph on Home and a coloured host letter for websites",
-            "Bookmark strip refreshes whenever Home comes back — including Back / Forward — so saved pages never look missing",
+            ("Toolbar refinement", "Tighter spacing, optical icon sizes, hairline dividers around the bookmark star and the window buttons"),
+            ("Tab site tiles", "Tabs now show a little site tile: a home glyph on Home and a coloured host letter for websites"),
+            ("Bookmark strip refresh", "Refreshes whenever Home comes back — including Back / Forward — so saved pages never look missing"),
         ],
     ),
     (
         "0.2.2",
         &[
-            "Settings redesign — page title, icon section headers, On / Off labels beside switches, Open downloads and Open GitHub actions, version in the sidebar",
-            "Fe Control redesign — glass cards, matching switches, filled sliders with scale labels, a primary Trim RAM button, a close button and a live version label",
-            "Toolbar — lock / globe icon in the address bar, a visible new-tab button and round tab close buttons",
+            ("Settings redesign", "Page title, icon section headers, On / Off labels beside switches, Open downloads and Open GitHub actions, version in the sidebar"),
+            ("Fe Control redesign", "Glass cards, matching switches, filled sliders with scale labels, a primary Trim RAM button, a close button and a live version label"),
+            ("Toolbar", "Lock / globe icon in the address bar, a visible new-tab button and round tab close buttons"),
         ],
     ),
     (
         "0.2.3",
         &[
-            "Fixed: clicking a sidebar section in Settings while a search filter was active did nothing",
-            "Esc now closes in order: Find bar → Fe Control panel → Settings / History / Downloads sheet",
-            "Fixed plural labels — \"1 file\", \"1 page\" on Downloads and History",
-            "Fe Control panel is more compact — more fits without scrolling",
+            ("Settings search fix", "Fixed: clicking a sidebar section in Settings while a search filter was active did nothing"),
+            ("Esc order", "Esc now closes in order: Find bar → Fe Control panel → Settings / History / Downloads sheet"),
+            ("Plural labels", "Fixed plural labels — \"1 file\", \"1 page\" on Downloads and History"),
+            ("Fe Control panel is more compact", "More fits without scrolling"),
         ],
     ),
     (
         "0.3.0",
         &[
-            "Session restore — Ferrum reopens your tabs from last time as ghost tabs, so they cost no RAM until clicked (toggle in Settings → Startup & search)",
-            "Search engine choice — Google, DuckDuckGo or Bing for the Home bar and the address bar",
-            "F11 — borderless fullscreen over the taskbar (Esc or F11 leaves)",
-            "Ctrl+Shift+D — duplicate the current tab",
-            "Settings has a new Startup & search section",
+            ("Session restore", "Ferrum reopens your tabs from last time as ghost tabs, so they cost no RAM until clicked (toggle in Settings → Startup & search)"),
+            ("Search engine choice", "Google, DuckDuckGo or Bing for the Home bar and the address bar"),
+            ("F11", "Borderless fullscreen over the taskbar (Esc or F11 leaves)"),
+            ("Ctrl+Shift+D", "Duplicate the current tab"),
+            ("Settings", "New Startup & search section"),
         ],
     ),
     (
         "0.3.1",
         &[
-            "New Home shader — flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)",
+            ("New Home shader", "Flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)"),
         ],
     ),
     (
         "0.3.2",
         &[
-            "Settings UI polish — sliding search-engine pill, staggered sidebar entrance, animated no-match state with a Clear search button, floating back-to-top button, 'saved automatically' indicator",
-            "Settings shortcuts — press / to jump to the search field (Esc clears the filter first)",
-            "Settings performance — scroll-spy does one layout read per frame, no blur pass on the sticky bar, lighter hover repaints",
+            ("Settings UI polish", "Sliding search-engine pill, staggered sidebar entrance, animated no-match state with a Clear search button, floating back-to-top button, 'saved automatically' indicator"),
+            ("Settings shortcuts", "Press / to jump to the search field (Esc clears the filter first)"),
+            ("Settings performance", "Scroll-spy does one layout read per frame, no blur pass on the sticky bar, lighter hover repaints"),
         ],
     ),
     (
         "0.3.3",
         &[
-            "Settings, History and Downloads are now real tabs with their own icon in the tab strip — opening one never replaces the page you are on (Home stays put), and clicking the toolbar button again focuses the existing tab instead of piling up duplicates",
-            "Built-in page tabs behave like any other tab: they are saved in session restore, work with Ctrl+Shift+T / Ctrl+Shift+D, and links inside Settings (Open history / Open downloads) jump to that page's own tab",
-            "Tab strip redesign with the exact same layout — layered steel surface with a faint oxide glow, pill tabs with hairline borders, soft active gradient with an oxide underline along the bottom edge, refined site tiles, close buttons and + button",
+            ("Built-in pages are real tabs", "Settings, History and Downloads now have their own icon in the tab strip — opening one never replaces the page you are on (Home stays put), and clicking the toolbar button again focuses the existing tab instead of piling up duplicates"),
+            ("Built-in tabs behave like any other tab", "They are saved in session restore, work with Ctrl+Shift+T / Ctrl+Shift+D, and links inside Settings (Open history / Open downloads) jump to that page's own tab"),
+            ("Tab strip redesign", "With the exact same layout — layered steel surface with a faint oxide glow, pill tabs with hairline borders, soft active gradient with an oxide underline along the bottom edge, refined site tiles, close buttons and + button"),
         ],
     ),
     (
         "0.3.4",
         &[
-            "YouTube-style motion — quick press-in with a springy release on every button, plus Material touch ripples on toolbar buttons, tabs, Fe Control controls, Home tiles, bookmarks and built-in page buttons",
-            "Tabs — the oxide indicator now slides in and out like a YouTube tab underline, closing tabs shrink away instead of vanishing, tile icons pop on activation, + rotates with a spring",
-            "Fe Control & switches — decelerating panel slide, Material switch knobs that stretch toward the far side while pressed, springier sliders, gauges and download chips",
-            "Home — tiles lift with a spring and squish on press, the search bar focus ring eases in and its icon pops, the bookmark star bounces when a page is saved, the what's-new dialog springs open, and the update list has a dark thin scrollbar",
+            ("YouTube-style motion", "Quick press-in with a springy release on every button, plus Material touch ripples on toolbar buttons, tabs, Fe Control controls, Home tiles, bookmarks and built-in page buttons"),
+            ("Tabs", "The oxide indicator now slides in and out like a YouTube tab underline, closing tabs shrink away instead of vanishing, tile icons pop on activation, + rotates with a spring"),
+            ("Fe Control & switches", "Decelerating panel slide, Material switch knobs that stretch toward the far side while pressed, springier sliders, gauges and download chips"),
+            ("Home", "Tiles lift with a spring and squish on press, the search bar focus ring eases in and its icon pops, the bookmark star bounces when a page is saved, the what's-new dialog springs open, and the update list has a dark thin scrollbar"),
         ],
     ),
     (
         "0.3.5",
         &[
-            "Search placeholder now matches your search engine everywhere — Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
-            "Built-in pages polish — History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover",
-            "Fe Control polish — live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel before switching tabs, disabled sliders brighten on hover",
-            "Cleaner empty states — History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere",
+            ("Search placeholder matches your engine", "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings"),
+            ("Built-in pages polish", "History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover"),
+            ("Fe Control polish", "Live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel before switching tabs, disabled sliders brighten on hover"),
+            ("Cleaner empty states", "History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere"),
+        ],
+    ),
+    (
+        "0.3.6",
+        &[
+            ("What's-new dialog rebuilt for reading", "The newest version is now front and centre, with a numbered headline for every change instead of one wall of text; older versions fold into expandable 'Earlier releases' rows that show how many changes each one brought. Same wording, much easier to scan"),
+            ("Clear dismissal", "A primary 'Got it' button closes the dialog — so do ✕, Esc and clicking the backdrop — and marks the version as seen"),
+            ("Changelog fix", "Restored a garbled line in the v0.2.3 notes (the plural labels fix on Downloads and History)"),
         ],
     ),
 ];
@@ -2251,10 +2260,12 @@ fn update_popup_script() -> String {
     ));
     for (ver, items) in UPDATES {
         s.push_str(&format!("[\"{}\",[", ver));
-        for it in *items {
-            s.push('"');
-            s.push_str(&js_str(it));
-            s.push_str("\",");
+        for (title, body) in *items {
+            s.push_str("[\"");
+            s.push_str(&js_str(title));
+            s.push_str("\",\"");
+            s.push_str(&js_str(body));
+            s.push_str("\"],");
         }
         s.push_str("]],");
     }

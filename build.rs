@@ -8,8 +8,8 @@ fn main() {
         res.set_icon("icon.ico");
         res.set("FileDescription", "Ferrum");
         res.set("ProductName", "Ferrum");
-        res.set("FileVersion", "0.3.5");
-        res.set("ProductVersion", "0.3.5");
+        res.set("FileVersion", "0.3.6");
+        res.set("ProductVersion", "0.3.6");
         res.set("OriginalFilename", "ferrum.exe");
         res.set("LegalCopyright", "Ferrum");
         match res.compile() {
