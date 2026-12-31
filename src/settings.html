@@ -81,7 +81,7 @@
     background: rgba(20,23,27,.55);
     border: 1px solid rgba(255,255,255,.10); border-radius: 18px;
     padding: 0 15px;
-    backdrop-filter: blur(6px);
+    /* sits on the already-blurred top bar — a second blur would be invisible */
     box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
     transition: border-color .2s var(--ease), box-shadow .2s var(--ease), background .2s var(--ease);
   }
@@ -140,10 +140,11 @@
   .sec h2 { font-size: 18px; font-weight: 600; letter-spacing: .2px; }
   .sec .kicker { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--oxide); letter-spacing: .6px; }
   .card {
+    /* backdrop is the page's smooth gradient — blurring it is a no-op, so no
+       backdrop-filter here (saves a blur pass every scroll frame) */
     background: linear-gradient(180deg, rgba(255,255,255,.035), rgba(255,255,255,0) 46%), var(--card);
     border: 1px solid var(--stroke);
     border-radius: 14px;
-    backdrop-filter: blur(6px);
     box-shadow: 0 12px 34px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.045);
     overflow: hidden;
     transition: border-color .25s var(--ease), box-shadow .25s var(--ease);

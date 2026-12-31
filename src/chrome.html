@@ -709,7 +709,7 @@
     }
     function initGL() {
       if (gl) return true;
-      gl = canvas.getContext('webgl', { antialias: false, alpha: false });
+      gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false });
       if (!gl) return false;
       prog = gl.createProgram();
       gl.attachShader(prog, sh(gl.VERTEX_SHADER,
@@ -773,7 +773,7 @@
     var flash = 0; // glow burst on button presses
     var lastDraw = -1000, lastInteract = -10000;
     var onHome = true;      // set by shaderApi.setPage (Rust -> ferrumPage)
-    var running = false, blurred = false, rafId = 0;
+    var running = false, blurred = false, rafId = 0, timerId = 0;
 
     function resize() {
       if (!gl) return;
@@ -787,15 +787,69 @@
       lastDraw = -1000; // repaint the fresh canvas immediately
     }
     function shouldRun() { return onHome && !document.hidden && !blurred; }
-    function schedule() {
-      if (running || rafId || !shouldRun()) return;
+    function isActive(now) {
+      var rage = (now - start) / 1000 - ripStart;
+      return (now - lastInteract < 1500) || (rage >= 0 && rage < 2.6) || flash > 0.01;
+    }
+    function draw(now) {
+      var t = (now - start) / 1000;
+      mx += (glowTX - mx) * 0.06; my += (glowTY - my) * 0.06;
+      gl.uniform2f(uRes, canvas.width, canvas.height);
+      gl.uniform1f(uTime, reduced ? 0 : t);
+      gl.uniform2f(uMouse, mx, my);
+      gl.uniform1f(uEnergy, 0.5 + 0.5 * Math.sin(now / 900) + flash * 2.2);
+      flash *= 0.88;
+      gl.uniform3f(uRipple, ripX, ripY, ripStart);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+    // PERF: while the pointer / ripples / flash are active we follow vsync with
+    // rAF exactly like before (60 fps). Once idle, rAF stops completely and a
+    // single setTimeout drives the ~8 fps idle cadence — no 60 Hz wakeups, no
+    // frames requested between draws. Looks and fps are unchanged.
+    function frame(now) {
+      rafId = 0;
+      if (!shouldRun()) { running = false; return; }
+      var active = isActive(now);
+      if (now - lastDraw >= (active ? 16 : 125)) {
+        lastDraw = now;
+        draw(now);
+        if (reduced) { running = false; return; } // one static frame is enough
+      }
+      if (active) {
+        rafId = requestAnimationFrame(frame);
+      } else {
+        running = false;
+        scheduleIdle(now);
+      }
+    }
+    function scheduleIdle(now) {
+      if (!shouldRun() || timerId) return;
+      var wait = Math.max(8, 125 - (now - lastDraw));
+      timerId = setTimeout(function () {
+        timerId = 0;
+        if (!shouldRun()) { running = false; return; }
+        var t = performance.now();
+        if (isActive(t)) { kick(); return; } // interaction started meanwhile
+        lastDraw = t;
+        draw(t);
+        if (reduced) { running = false; return; }
+        running = false;
+        scheduleIdle(t);
+      }, wait);
+    }
+    // start / resume / interaction: go straight back onto rAF (next vsync)
+    function kick() {
+      if (!shouldRun()) return;
       if (!initGL()) return;
+      if (timerId) { clearTimeout(timerId); timerId = 0; }
+      if (rafId) return;
       running = true;
       rafId = requestAnimationFrame(frame);
     }
     function stop() {
       running = false;
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+      if (timerId) { clearTimeout(timerId); timerId = 0; }
     }
 
     addEventListener('resize', function () { if (onHome) resize(); });
@@ -812,54 +866,36 @@
       ripY = 1.0 - cy / innerHeight;
       ripStart = (performance.now() - start) / 1000;
       lastInteract = performance.now();
+      kick();
     });
     window.ferrumRipple = function (x, yTop) {
       ripX = x; ripY = 1.0 - yTop;
       ripStart = (performance.now() - start) / 1000;
       flash = 1;
       lastInteract = performance.now();
+      kick();
     };
-    window.ferrumTouch = function () { lastInteract = performance.now(); };
+    window.ferrumTouch = function () { lastInteract = performance.now(); kick(); };
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) stop(); else schedule();
+      if (document.hidden) stop(); else kick();
     });
     // CPU: pause when the window loses focus (Rust tells us real OS focus),
     // adaptive fps — 60 fps while interacting, ~8 fps idle, 0 off the Home page
     window.ferrumFocus = function (on) {
       document.body.classList.toggle('paused', !on);
       blurred = !on;
-      if (blurred) stop(); else schedule();
+      if (blurred) stop(); else kick();
     };
-
-    function frame(now) {
-      rafId = 0;
-      if (!shouldRun()) { running = false; return; }
-      var t = (now - start) / 1000;
-      var rage = t - ripStart;
-      var active = (now - lastInteract < 1500) || (rage >= 0 && rage < 2.6) || flash > 0.01;
-      if (now - lastDraw < (active ? 16 : 125)) { rafId = requestAnimationFrame(frame); return; }
-      lastDraw = now;
-      mx += (glowTX - mx) * 0.06; my += (glowTY - my) * 0.06;
-      gl.uniform2f(uRes, canvas.width, canvas.height);
-      gl.uniform1f(uTime, reduced ? 0 : t);
-      gl.uniform2f(uMouse, mx, my);
-      gl.uniform1f(uEnergy, 0.5 + 0.5 * Math.sin(now / 900) + flash * 2.2);
-      flash *= 0.88;
-      gl.uniform3f(uRipple, ripX, ripY, ripStart);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      if (reduced) { running = false; return; } // one static frame is enough
-      rafId = requestAnimationFrame(frame);
-    }
 
     return {
       setPage: function (home) {
-        if (home === onHome && (home === false || running || rafId)) return;
+        if (home === onHome && (home === false || running || rafId || timerId)) return;
         onHome = home;
         if (home) {
           document.body.classList.remove('offhome');
           if (!initGL()) return;
           resize();
-          schedule();
+          kick();
         } else {
           stop();
           document.body.classList.add('offhome');
