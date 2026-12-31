@@ -294,9 +294,11 @@
   .dlbtn.done { color: var(--good); }
   .dlbtn.done svg { filter: drop-shadow(0 0 5px rgba(127,174,122,.55)); }
   .dlbtn.fail { color: #e07868; }
-  /* downloads chip stays lit while the Downloads tab is active */
+  /* downloads chip stays lit while the Downloads sheet is open */
   .dlbtn.on { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
   .dlbtn.on svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
+  /* selected state stays clickable: hovering hints that clicking closes the sheet */
+  .dlbtn.on:hover { color: var(--oxide-hi); background: #262d37; box-shadow: inset 0 0 0 1px var(--oxide), 0 0 16px rgba(201,107,74,.26); }
   @keyframes dlBounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(2.5px); } }
 
   /* ---------- find in page (floats over the right end of the tab strip) ---------- */
@@ -911,10 +913,13 @@
   document.getElementById('fwd').onclick = function () { send('forward|'); };
   document.getElementById('reload').onclick = function () { send('reload|'); };
   document.getElementById('home').onclick = function () { send('nav|home'); };
-  // Fe cell = Settings: opens Settings as its own tab (or switches to the
-  // existing Settings tab) — the page you are on, like Home, is never replaced.
+  // Fe cell = Settings: opens the Settings sheet over the current page; clicking
+  // it again while Settings is showing closes it (back to the page underneath).
   // The Fe Control side panel closes too.
-  document.getElementById('cell').onclick = function () { togglePanel(false); send('open|settings'); };
+  document.getElementById('cell').onclick = function () {
+    togglePanel(false);
+    send(sheetKind === 'settings' ? 'sheet|close' : 'open|settings');
+  };
   document.getElementById('wmin').onclick = function () { send('win|min'); };
   document.getElementById('wmax').onclick = function () { send('win|max'); };
   document.getElementById('wclose').onclick = function () { send('win|close'); };
@@ -1575,11 +1580,12 @@
       dlTimer = setTimeout(function () {
         dlBtn.classList.remove('busy', 'done', 'fail');
         dlLabel.textContent = '';
-        dlBtn.title = 'Downloads';
+        dlBtn.title = dlBtn.classList.contains('on') ? 'Close Downloads' : 'Downloads';
       }, 5000);
     }
   };
-  dlBtn.onclick = function () { send('open|downloads'); };
+  // click while Downloads is showing = close it (same toggle as the Fe cell)
+  dlBtn.onclick = function () { send(sheetKind === 'downloads' ? 'sheet|close' : 'open|downloads'); };
 
   // ---------- find in page (Ctrl+F) ----------
   var findbar = document.getElementById('findbar');
@@ -1688,11 +1694,15 @@
   var searchPlaceholder = 'Search ' + ENGINES[0] + ' or type a URL';
   // which built-in sheet (if any) is open: lights up its opener button and
   // turns the address bar into a location hint
-  var sheetOpen = false;
+  var sheetOpen = false, sheetKind = '';
   window.ferrumSheet = function (kind) {
     sheetOpen = !!kind;
-    document.getElementById('cell').classList.toggle('active', kind === 'settings');
+    sheetKind = kind || '';
+    var cellEl = document.getElementById('cell');
+    cellEl.classList.toggle('active', kind === 'settings');
+    cellEl.title = kind === 'settings' ? 'Close settings' : 'Ferrum settings';
     dlBtn.classList.toggle('on', kind === 'downloads');
+    dlBtn.title = kind === 'downloads' ? 'Close Downloads' : 'Downloads';
     addr.placeholder = kind === 'settings' ? 'Ferrum Settings'
       : kind === 'history' ? 'Ferrum History'
       : kind === 'downloads' ? 'Ferrum Downloads'
