@@ -56,10 +56,10 @@ autofill on sign-in pages. Optional, and you can turn it off in Settings.
 ### 🏠 Built-in pages, Ferrum design
 - **Speed-dial home** with a search bar, quick tiles and your bookmarks
 - **History** — searchable, grouped, delete single entries or clear everything
-- **Settings** — autofill & history toggles, clear browsing data
+- **Settings** — autofill, history & session toggles, search-engine picker, clear browsing data
 - **Downloads** — live toolbar chip and a page with Open / Show in folder
 - **Find in page** (Ctrl+F), **per-tab zoom** (Ctrl +/−/0) and a bookmark star right in the address bar
-- Settings, History and Downloads open as a **sheet over the page** — not a tab — so your tabs are never replaced (✕ or Esc closes it)
+- Settings, History and Downloads are **real tabs with their own icon** — open one and your page (Home, YouTube, …) stays exactly where it is; clicking the toolbar button again focuses the existing tab instead of making duplicates
 
 ### 🌑 Dark by design
 Pages load on steel `#171a1f` — never a white flash. The whole UI is a
@@ -120,9 +120,10 @@ optional, and Ferrum runs fine with the system runtime.
 
 - [x] Keyboard shortcuts (Ctrl+T, Ctrl+W, Ctrl+L, …)
 - [x] Bookmarks
+- [x] Multiple search engines (Google, DuckDuckGo, Bing)
+- [x] Session restore, F11 fullscreen, reopen closed tab (Ctrl+Shift+T), duplicate tab (Ctrl+Shift+D)
 - [ ] Per-site dark mode toggle
 - [ ] Custom speed-dial tiles
-- [ ] Multiple search engines
 
 ## 📄 License
 

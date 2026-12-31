@@ -104,7 +104,7 @@
     box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
     transform: scale(1.04);
   }
-  /* Fe cell stays lit while its Settings sheet is open (click again = close) */
+  /* Fe cell stays lit while the Settings tab is active */
   .cell.active {
     border-color: var(--oxide);
     box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
@@ -237,7 +237,7 @@
   .dlbtn.done { color: var(--good); }
   .dlbtn.done svg { filter: drop-shadow(0 0 5px rgba(127,174,122,.55)); }
   .dlbtn.fail { color: #e07868; }
-  /* downloads chip stays lit while the Downloads sheet is open */
+  /* downloads chip stays lit while the Downloads tab is active */
   .dlbtn.on { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
   .dlbtn.on svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
   @keyframes dlBounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(2.5px); } }
@@ -293,7 +293,11 @@
     grid-area: 2 / 2;
     display: flex; align-items: center; gap: 5px;
     padding: 0 8px;
-    background: linear-gradient(180deg, #181c21, var(--steel));
+    /* soft top light + a whisper of oxide on the left, body falls into the toolbar steel */
+    background:
+      radial-gradient(320px 54px at 4% -10%, rgba(201,107,74,.09), transparent 72%),
+      linear-gradient(180deg, #1d222a 0%, #171b21 58%, #14171c 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
     border-bottom: 1px solid var(--line);
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */
@@ -308,26 +312,30 @@
     padding: 0 7px 0 8px;
     border-radius: 9px;
     background: transparent;
+    box-shadow: inset 0 0 0 1px transparent;
     cursor: pointer;
     transition: background .16s var(--ease), box-shadow .16s var(--ease), color .16s var(--ease), transform .12s var(--ease);
     position: relative;
     animation: tabIn .24s var(--ease) both;
   }
-  /* tiny site tile: home glyph on Home, coloured host letter for web tabs */
+  /* tiny site tile: built-in glyph (Home / Settings / History / Downloads) or
+     a coloured host letter for web tabs */
   .tab .t-fav {
     flex: none; width: 16px; height: 16px; border-radius: 5px;
     display: flex; align-items: center; justify-content: center;
     font: 700 9px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
-    opacity: .85; transition: opacity .16s var(--ease), box-shadow .16s var(--ease);
+    opacity: .88;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.06);
+    transition: opacity .16s var(--ease), box-shadow .16s var(--ease);
   }
   .tab .t-fav svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .tab:hover .t-fav, .tab.active .t-fav { opacity: 1; }
-  .tab.active .t-fav { box-shadow: 0 0 8px rgba(201,107,74,.16); }
+  .tab.active .t-fav { box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), 0 0 10px rgba(201,107,74,.2); }
   @keyframes tabIn {
     from { opacity: 0; transform: translateY(-5px) scale(.95); }
     to { opacity: 1; transform: none; }
   }
-  .tab:hover { background: var(--steel-hi); color: var(--bone); }
+  .tab:hover { background: rgba(255,255,255,.048); box-shadow: inset 0 0 0 1px rgba(255,255,255,.055); color: var(--bone); }
   .tab:active { transform: scale(.985); }
   .tab .t-title {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -336,33 +344,44 @@
   }
   .tab:hover .t-title { color: var(--bone); }
   .tab.active {
-    background: linear-gradient(180deg, var(--steel-hi), var(--steel));
-    box-shadow: inset 0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.05), 0 0 16px rgba(201,107,74,.08);
+    background: linear-gradient(180deg, #2c323c 0%, #232932 55%, #1e232a 100%);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.085), inset 0 1px 0 rgba(255,255,255,.1), 0 2px 7px rgba(0,0,0,.38);
   }
   .tab.active .t-title { color: var(--bone); }
+  /* oxide underline sitting on the bottom edge of the active tab */
   .tab.active::before {
-    content: ''; position: absolute; left: 8px; right: 8px; top: 0; height: 2px;
-    border-radius: 1px;
-    background: linear-gradient(90deg, var(--oxide), var(--oxide-hi));
-    box-shadow: 0 0 8px rgba(201,107,74,.75), 0 0 18px rgba(201,107,74,.42);
+    content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px;
+    border-radius: 2px 2px 0 0;
+    background: linear-gradient(90deg, var(--oxide), var(--oxide-hi) 50%, var(--oxide));
+    box-shadow: 0 0 7px rgba(201,107,74,.65), 0 -1px 10px rgba(201,107,74,.28);
   }
   .tab .t-x {
     flex: none; width: 18px; height: 18px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     color: var(--muted); opacity: 0;
-    transition: opacity .16s var(--ease), background .16s var(--ease), color .16s var(--ease);
+    transition: opacity .16s var(--ease), background .16s var(--ease), color .16s var(--ease), transform .12s var(--ease);
   }
-  .tab:hover .t-x, .tab.active .t-x { opacity: 1; }
-  .tab .t-x:hover { background: #b3392a; color: #fff; }
+  .tab:hover .t-x, .tab.active .t-x { opacity: .85; }
+  .tab .t-x:hover { background: #b3392a; color: #fff; opacity: 1; transform: scale(1.08); }
   .tab .t-x svg { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
   .newtab { flex: none; width: 26px; height: 26px; border-radius: 8px; position: relative; z-index: 1; }
   .newtab svg { width: 13px; height: 13px; transition: transform .28s var(--ease); }
   .newtab:hover svg { transform: rotate(90deg); }
-  .newtab:hover { color: var(--oxide-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), 0 0 12px rgba(201,107,74,.22); }
   /* keep the + reachable at the right edge while tabs scroll under it */
-  .newtab { position: sticky; right: 0; background: rgba(20,23,27,.55); border: 1px solid rgba(255,255,255,.07); }
-  .newtab:hover { background: var(--steel-hi); border-color: var(--oxide-dim); }
+  .newtab {
+    position: sticky; right: 0;
+    color: var(--muted);
+    background: rgba(255,255,255,.04);
+    border: 1px solid rgba(255,255,255,.08);
+    transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease);
+  }
+  .newtab:hover {
+    color: var(--oxide-hi);
+    background: rgba(201,107,74,.15);
+    border-color: var(--oxide-dim);
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.12), 0 0 12px rgba(201,107,74,.22);
+  }
 
   /* ---------- left rail ---------- */
   .rail {
@@ -640,7 +659,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.3.2</b></div>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.3.3</b></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -742,10 +761,10 @@
   document.getElementById('fwd').onclick = function () { send('forward|'); };
   document.getElementById('reload').onclick = function () { send('reload|'); };
   document.getElementById('home').onclick = function () { send('nav|home'); };
-  // Fe cell = settings opener: opens the Settings sheet over the content area
-  // (a separate thing — not a tab, your tabs stay exactly as they are).
-  // Clicking again closes it; the Fe Control side panel closes too.
-  document.getElementById('cell').onclick = function () { togglePanel(false); send('sheet|settings'); };
+  // Fe cell = Settings: opens Settings as its own tab (or switches to the
+  // existing Settings tab) — the page you are on, like Home, is never replaced.
+  // The Fe Control side panel closes too.
+  document.getElementById('cell').onclick = function () { togglePanel(false); send('open|settings'); };
   document.getElementById('wmin').onclick = function () { send('win|min'); };
   document.getElementById('wmax').onclick = function () { send('win|max'); };
   document.getElementById('wclose').onclick = function () { send('win|close'); };
@@ -1145,20 +1164,35 @@
     window.ferrumShortcut(name);
   });
 
-  // tiny site tile for each tab: home glyph on Home, coloured host letter otherwise
+  // tiny site tile for each tab: built-in pages get their own glyph + tint,
+  // web tabs get a coloured host letter
+  var TAB_ICONS = {
+    home: '<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h4.5v-5.5h4V20h4.5V10"/></svg>',
+    settings: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4L18 18M18 6l-1.6 1.6M7.6 16.4L6 18"/></svg>',
+    history: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg>',
+    downloads: '<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>'
+  };
+  var TAB_TINT = {
+    home: ['rgba(201,107,74,.16)', 'var(--oxide-hi)'],
+    settings: ['rgba(201,107,74,.16)', 'var(--oxide-hi)'],
+    history: ['rgba(122,152,190,.18)', '#a9c3e2'],
+    downloads: ['rgba(127,174,122,.18)', '#9ecfa0']
+  };
   function tabFav(rec, t) {
     var url = t.url || '';
-    var key = url || (t.title === 'Home' ? 'home' : '?');
+    var kind = t.internal || (url ? '' : 'home');
+    var key = url || ('@' + kind);
     if (rec.favKey === key) return;
     rec.favKey = key;
-    if (!url) {
-      rec.fav.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h4.5v-5.5h4V20h4.5V10"/></svg>';
-      rec.fav.style.background = 'rgba(201,107,74,.15)';
-      rec.fav.style.color = 'var(--oxide-hi)';
+    if (TAB_ICONS[kind]) {
+      rec.fav.innerHTML = TAB_ICONS[kind];
+      var tint = TAB_TINT[kind] || TAB_TINT.home;
+      rec.fav.style.background = tint[0];
+      rec.fav.style.color = tint[1];
       return;
     }
     var host = url.replace(/^[a-z]+:\/\//i, '').split(/[\/?#]/)[0].replace(/^www\./i, '');
-    var letter = (host.replace(/[^a-z0-9]/gi, '')[0] || '?').toUpperCase();
+    var letter = (host.replace(/[^a-z0-9]/gi, '') || '?')[0].toUpperCase();
     var hue = 0;
     for (var i = 0; i < host.length; i++) hue = (hue * 31 + host.charCodeAt(i)) % 360;
     rec.fav.textContent = letter;
@@ -1345,7 +1379,7 @@
       }, 5000);
     }
   };
-  dlBtn.onclick = function () { send('sheet|downloads'); };
+  dlBtn.onclick = function () { send('open|downloads'); };
 
   // ---------- find in page (Ctrl+F) ----------
   var findbar = document.getElementById('findbar');
@@ -1420,11 +1454,11 @@
   var isFullscreen = false;
   window.ferrumFullscreen = function (on) { isFullscreen = !!on; };
 
-  // Esc hierarchy: close find bar, then Fe Control panel, then the sheet
+  // Esc hierarchy: close the find bar, then the Fe Control panel
+  // (built-in pages are tabs now — their own Esc clears search first)
   window.ferrumEsc = function () {
     if (findOpen) { closeFind(); return; }
     if (panel.classList.contains('open')) { togglePanel(false); return; }
-    send('sheet|close');
   };
 
   // one call from Rust keeps address bar + zoom chip + bookmark star in sync
@@ -1434,9 +1468,9 @@
     window.ferrumBookmarkState(bm);
   };
 
-  // which built-in sheet (if any) is open: lights up its opener button and
-  // turns the empty address bar into a location hint
-  window.ferrumSheet = function (kind) {
+  // which built-in page tab (if any) is active: lights up its opener button
+  // in the toolbar and turns the empty address bar into a location hint
+  window.ferrumBuiltin = function (kind) {
     document.getElementById('cell').classList.toggle('active', kind === 'settings');
     dlBtn.classList.toggle('on', kind === 'downloads');
     addr.placeholder = kind === 'settings' ? 'Ferrum Settings'
@@ -1549,8 +1583,8 @@
   }
   wirePanelSwitch('autofillSw', 'autofill');
   wirePanelSwitch('histSw', 'history');
-  // Fe Control "Open history": opens the History sheet over the content area
-  document.getElementById('histBtn').onclick = function () { send('sheet|history'); };
+  // Fe Control "Open history": opens History as its own tab (or switches to it)
+  document.getElementById('histBtn').onclick = function () { send('open|history'); };
   document.getElementById('trim').onclick = function () {
     var b = this;
     if (b.disabled) return;
