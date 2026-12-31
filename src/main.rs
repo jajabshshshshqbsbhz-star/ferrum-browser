@@ -59,10 +59,14 @@ enum Msg {
     /// modal (which lives in the chrome webview behind the content) is on top
     Modal(bool),
     TabNew,
-    /// Open a built-in page (Settings / History / Downloads) in its own tab —
-    /// focuses the existing tab for that page or adds a new one, leaving the
-    /// page you are on untouched.
-    OpenInternal(String),
+    /// Open / swap / close the built-in page sheet ("settings" | "history" |
+    /// "downloads" | "close"). Sheets are NOT tabs - they overlay the content
+    /// area; the active tab, its strip entry and its webview stay untouched.
+    Sheet(String),
+    /// Navigate the active tab to a URL (or Home) and close the sheet.
+    SheetNav(String),
+    /// Reload whichever built-in page the sheet is showing.
+    SheetReload,
     /// Settings → "View changes": bring up Home and pop the full changelog.
     OpenWhatsNew,
     /// Ctrl+Shift+T — reopen the last closed tab
@@ -110,6 +114,25 @@ struct TabsState {
 }
 
 type Shared<T> = Rc<RefCell<T>>;
+
+/// Built-in pages (Settings / History / Downloads) live in one reusable
+/// "sheet" webview that overlays the content area - like a sheet sliding over
+/// the page. It is not a tab: the active tab, its tab-strip entry and its
+/// webview stay right where they are, just hidden while the sheet is open.
+struct SheetState {
+    view: Option<Rc<WebView>>,
+    open: bool,
+    kind: String,
+}
+
+type SharedSheet = Rc<RefCell<SheetState>>;
+
+fn close_sheet(sheet: &SharedSheet) {
+    let mut sh = sheet.borrow_mut();
+    if sh.open {
+        sh.open = false;
+    }
+}
 
 fn main() -> wry::Result<()> {
     // NOTE: no SetCurrentProcessExplicitAppUserModelID here — a custom AUMID
@@ -169,6 +192,11 @@ fn main() -> wry::Result<()> {
         modal_open: false,
         closed: Vec::new(),
     }));
+    let sheet: SharedSheet = Rc::new(RefCell::new(SheetState {
+        view: None,
+        open: false,
+        kind: String::new(),
+    }));
 
     // ---- Job Object: kill-children-on-exit + real CPU/RAM limiters ----
     // The handle stays open for the life of the process (the OS closes it at
@@ -199,6 +227,7 @@ fn main() -> wry::Result<()> {
     // ---------------- chrome webview (toolbar + tab strip + rail) -------
     let ch_slot = chrome_slot.clone();
     let tabs_ch = tabs.clone();
+    let sheet_ch = sheet.clone();
     let job_ch = job.clone();
     let chrome: Rc<WebView> = Rc::new(
         WebViewBuilder::new()
@@ -220,46 +249,70 @@ fn main() -> wry::Result<()> {
                             let id = new_ghost_tab(&tabs_ch, if arg.is_empty() { None } else { Some(arg) });
                             let _ = proxy_ch.send_event(Msg::TabSwitch(id)).map_err(|_| ());
                         }
-                        // Built-in pages are real tabs: focus the existing
-                        // Settings / History / Downloads tab or open a new one
-                        // (the page you are on, e.g. Home, is never replaced)
-                        "open" => {
-                            if matches!(arg, "settings" | "history" | "downloads") {
-                                let _ = proxy_ch.send_event(Msg::OpenInternal(arg.to_string()));
+                        // Built-in pages (Settings / History / Downloads) are
+                        // a sheet over the content area - not tabs; the same
+                        // opener toggles its sheet closed.
+                        "open" | "sheet" => {
+                            if matches!(arg, "settings" | "history" | "downloads" | "close") {
+                                let _ = proxy_ch.send_event(Msg::Sheet(arg.to_string()));
                             }
                         }
                         "nav" => {
-                            if let Some(c) = &chrome {
-                                reset_find(c, &tabs_ch);
+                            if sheet_ch.borrow().open {
+                                // typing a URL / Home while a sheet is open: close
+                                // the sheet and go there in the active tab
+                                let _ = proxy_ch.send_event(Msg::SheetNav(arg.to_string()));
+                            } else {
+                                if let Some(c) = &chrome {
+                                    reset_find(c, &tabs_ch, &sheet_ch);
+                                }
+                                nav_active(&tabs_ch, arg, chrome.as_deref(), &sheet_ch);
                             }
-                            nav_active(&tabs_ch, arg, chrome.as_deref());
                         }
                         "back" => {
-                            if let Some(c) = &chrome {
-                                reset_find(c, &tabs_ch);
+                            if sheet_ch.borrow().open {
+                                let _ = proxy_ch.send_event(Msg::Sheet("close".to_string()));
+                            } else {
+                                if let Some(c) = &chrome {
+                                    reset_find(c, &tabs_ch, &sheet_ch);
+                                }
+                                with_active(&tabs_ch, |v| {
+                                    let _ = v.go_back();
+                                });
                             }
-                            with_active(&tabs_ch, |v| {
-                                let _ = v.go_back();
-                            });
                         }
                         "forward" => {
-                            if let Some(c) = &chrome {
-                                reset_find(c, &tabs_ch);
+                            if !sheet_ch.borrow().open {
+                                if let Some(c) = &chrome {
+                                    reset_find(c, &tabs_ch, &sheet_ch);
+                                }
+                                with_active(&tabs_ch, |v| {
+                                    let _ = v.go_forward();
+                                });
                             }
-                            with_active(&tabs_ch, |v| {
-                                let _ = v.go_forward();
-                            });
                         }
                         "reload" => {
-                            if let Some(c) = &chrome {
-                                reset_find(c, &tabs_ch);
+                            if sheet_ch.borrow().open {
+                                let _ = proxy_ch.send_event(Msg::SheetReload);
+                            } else {
+                                if let Some(c) = &chrome {
+                                    reset_find(c, &tabs_ch, &sheet_ch);
+                                }
+                                reload_active(&tabs_ch, chrome.as_deref());
                             }
-                            reload_active(&tabs_ch, chrome.as_deref());
                         }
                         // Find bar (chrome layer) drives the visible page's
-                        // highlighter
+                        // highlighter - the sheet when it is open, else the tab
                         "find" => {
-                            let view = active_view(&tabs_ch);
+                            let view = {
+                                let sh = sheet_ch.borrow();
+                                if sh.open {
+                                    sh.view.clone()
+                                } else {
+                                    drop(sh);
+                                    active_view(&tabs_ch)
+                                }
+                            };
                             if let Some(v) = view {
                                 if arg == "close" {
                                     let _ = v.evaluate_script(
@@ -276,6 +329,8 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         // Page zoom: per-tab factor, 10% steps, 25%..300%
+                        // (ignored while a built-in sheet covers the page)
+                        "zoom" if sheet_ch.borrow().open => {}
                         "zoom" => {
                             let active = tabs_ch.borrow().active;
                             let cur = tabs_ch
@@ -334,28 +389,20 @@ fn main() -> wry::Result<()> {
                                 proxy_ch.send_event(Msg::TabNew).map_err(|_| ())
                             } else if arg == "reopen" {
                                 proxy_ch.send_event(Msg::ReopenClosed).map_err(|_| ())
-                            } else if arg == "duplicate" {
-                                // Ctrl+Shift+D — same page in a fresh tab: web URL,
-                                // built-in page (Settings / History / Downloads) or Home
+                                                        } else if arg == "duplicate" {
+                                // Ctrl+Shift+D - same page in a fresh tab (web URL or Home)
                                 let active = tabs_ch.borrow().active;
-                                let (url, internal) = tabs_ch
+                                let url = tabs_ch
                                     .borrow()
                                     .tabs
                                     .iter()
                                     .find(|t| t.id == active)
-                                    .map(|t| (t.url.clone(), t.internal.clone()))
+                                    .map(|t| t.url.clone())
                                     .unwrap_or_default();
-                                let id = if matches!(
-                                    internal.as_str(),
-                                    "settings" | "history" | "downloads"
-                                ) {
-                                    new_internal_tab(&tabs_ch, &internal)
-                                } else {
-                                    new_ghost_tab(
-                                        &tabs_ch,
-                                        if url.is_empty() { None } else { Some(url.as_str()) },
-                                    )
-                                };
+                                let id = new_ghost_tab(
+                                    &tabs_ch,
+                                    if url.is_empty() { None } else { Some(url.as_str()) },
+                                );
                                 proxy_ch.send_event(Msg::TabSwitch(id)).map_err(|_| ())
                             } else if let Some((what, val)) = arg.split_once(':') {
                                 let msg = match what {
@@ -421,8 +468,8 @@ fn main() -> wry::Result<()> {
                         // feature switches (Fe Control panel + Settings page)
                         "set" => {
                             handle_set(arg);
-                            // keep an open Settings tab in sync with the panel
-                            broadcast_setting(&tabs_ch, arg);
+                            // keep an open Settings sheet in sync with the panel
+                            broadcast_setting(&sheet_ch, arg);
                             // search engine changed: live-update open Home tabs + address bar
                             if arg.starts_with("engine:") {
                                 broadcast_engine(&tabs_ch);
@@ -466,8 +513,8 @@ fn main() -> wry::Result<()> {
     // webview now) — or a single fresh Home tab.
     let proxy_run = proxy.clone();
     let first = restore_session_or_home(&tabs);
-    materialize_tab(&window, &tabs, &chrome_slot, &init, first, &proxy);
-    layout_tabs(&tabs, &chrome, w, h, false);
+    materialize_tab(&window, &tabs, &chrome_slot, &init, first, &proxy, &sheet);
+    layout_tabs(&tabs, &chrome, w, h, false, &sheet);
 
     // ---------------- stats thread (1 Hz) --------------------------------
     let job_ok_th = job_ok.clone();
@@ -525,6 +572,7 @@ fn main() -> wry::Result<()> {
 
     let panel_open = Rc::new(std::cell::Cell::new(false));
     let tabs_run = tabs.clone();
+    let sheet_run = sheet.clone();
     let chrome_run = chrome.clone();
     let init_run = init.clone();
     let chrome_slot_run = chrome_slot.clone();
@@ -592,35 +640,93 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(Msg::Panel(open)) => {
                 panel_open.set(open);
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, open);
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, open, &sheet_run);
             }
             Event::UserEvent(Msg::Modal(open)) => {
                 // modal lives in the chrome webview (behind the content webview):
                 // hide the page while it's open so the modal is really on top
                 tabs_run.borrow_mut().modal_open = open;
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
             }
-            Event::UserEvent(Msg::OpenInternal(kind)) => {
-                // Built-in pages (Settings / History / Downloads) are ordinary
-                // tabs: switch to the tab that already shows the page or add a
-                // new one next to the current tab — the page you were on stays.
-                reset_find(&chrome_run, &tabs_run);
-                open_internal_tab(
-                    &window,
-                    &tabs_run,
-                    &chrome_slot_run,
-                    &init_run,
-                    &proxy_run,
-                    &kind,
-                );
+            Event::UserEvent(Msg::Sheet(kind)) => {
+                // Built-in pages (Settings / History / Downloads) are a sheet
+                // over the content area - not a tab. Opening another kind swaps
+                // the page inside the same sheet webview; the same kind toggles.
+                let (was_open, was_kind) = {
+                    let sh = sheet_run.borrow();
+                    (sh.open, sh.kind.clone())
+                };
+                if kind == "close" || (was_open && was_kind == kind) {
+                    sheet_run.borrow_mut().open = false;
+                    reset_find(&chrome_run, &tabs_run, &sheet_run);
+                } else {
+                    let html = match kind.as_str() {
+                        "settings" => settings_page_html(),
+                        "history" => history_page_html(),
+                        "downloads" => downloads_page_html(),
+                        _ => String::new(),
+                    };
+                    if !html.is_empty() {
+                        if let Some(view) = ensure_sheet_view(
+                            &window,
+                            &tabs_run,
+                            &chrome_slot_run,
+                            &sheet_run,
+                            &init_run,
+                            &proxy_run,
+                        ) {
+                            let _ = view.load_html(&html);
+                            {
+                                let mut sh = sheet_run.borrow_mut();
+                                sh.open = true;
+                                sh.kind = kind.clone();
+                            }
+                            reset_find(&chrome_run, &tabs_run, &sheet_run);
+                        }
+                    }
+                }
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+            }
+            Event::UserEvent(Msg::SheetNav(url)) => {
+                // close the sheet, then go to the URL (or built-in page) in the
+                // active tab - exactly like clicking a link
+                close_sheet(&sheet_run);
+                reset_find(&chrome_run, &tabs_run, &sheet_run);
+                nav_active(&tabs_run, &url, Some(&chrome_run), &sheet_run);
+                let s = window.inner_size();
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+            }
+            Event::UserEvent(Msg::SheetReload) => {
+                let (open, kind, view) = {
+                    let sh = sheet_run.borrow();
+                    (sh.open, sh.kind.clone(), sh.view.clone())
+                };
+                if open {
+                    if let Some(v) = view {
+                        let html = match kind.as_str() {
+                            "settings" => settings_page_html(),
+                            "history" => history_page_html(),
+                            "downloads" => downloads_page_html(),
+                            _ => String::new(),
+                        };
+                        if !html.is_empty() {
+                            let _ = v.load_html(&html);
+                            let _ = v
+                                .evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
+                        }
+                    }
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                }
             }
             Event::UserEvent(Msg::OpenWhatsNew) => {
-                // Settings → View changes: focus (or open) the Home tab, reloading
-                // it fresh; its internal|home announcement then pops the dialog.
-                reset_find(&chrome_run, &tabs_run);
+                // Settings -> View changes: close the sheet, focus (or open) the
+                // Home tab, reloading it fresh; its internal|home announcement
+                // then pops the dialog.
+                close_sheet(&sheet_run);
+                reset_find(&chrome_run, &tabs_run, &sheet_run);
                 PENDING_WHATS_NEW.store(true, Ordering::Relaxed);
                 open_internal_tab(
                     &window,
@@ -628,22 +734,25 @@ fn main() -> wry::Result<()> {
                     &chrome_slot_run,
                     &init_run,
                     &proxy_run,
+                    &sheet_run,
                     "home",
                 );
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
             }
             Event::UserEvent(Msg::TabNew) => {
-                reset_find(&chrome_run, &tabs_run);
+                close_sheet(&sheet_run);
+                reset_find(&chrome_run, &tabs_run, &sheet_run);
                 let id = new_ghost_tab(&tabs_run, None);
-                materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run);
+                materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run, &sheet_run);
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
             }
             Event::UserEvent(Msg::ReopenClosed) => {
                 let reopened = tabs_run.borrow_mut().closed.pop();
                 if let Some(c) = reopened {
-                    reset_find(&chrome_run, &tabs_run);
+                    close_sheet(&sheet_run);
+                    reset_find(&chrome_run, &tabs_run, &sheet_run);
                     let id = if !c.internal.is_empty() {
                         new_internal_tab(&tabs_run, &c.internal)
                     } else {
@@ -652,9 +761,9 @@ fn main() -> wry::Result<()> {
                             if c.url.is_empty() { None } else { Some(c.url.as_str()) },
                         )
                     };
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run);
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run, &sheet_run);
                     let s = window.inner_size();
-                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 }
             }
             Event::UserEvent(Msg::Download { name, state }) => {
@@ -663,49 +772,54 @@ fn main() -> wry::Result<()> {
                     json_str(&name),
                     state
                 ));
-                // an open Downloads tab refreshes live when a download finishes
+                // an open Downloads sheet refreshes live when a download finishes
                 if state != 0 {
-                    let views: Vec<Rc<WebView>> = tabs_run
-                        .borrow()
-                        .tabs
-                        .iter()
-                        .filter(|t| t.internal == "downloads")
-                        .filter_map(|t| t.view.clone())
-                        .collect();
-                    for v in views {
-                        let _ = v.load_html(&downloads_page_html());
+                    let sh = sheet_run.borrow();
+                    if sh.open && sh.kind == "downloads" {
+                        if let Some(v) = &sh.view {
+                            let _ = v.load_html(&downloads_page_html());
+                        }
                     }
                 }
             }
             Event::UserEvent(Msg::TabSwitch(id)) => {
                 if tabs_run.borrow().tabs.iter().any(|t| t.id == id) {
+                    let had_sheet = sheet_run.borrow().open;
+                    if had_sheet {
+                        sheet_run.borrow_mut().open = false;
+                    }
                     if tabs_run.borrow().active != id {
-                        reset_find(&chrome_run, &tabs_run);
-                    }
-                    tabs_run.borrow_mut().active = id;
-                    if let Some(t) = tabs_run.borrow_mut().tabs.iter_mut().find(|t| t.id == id) {
-                        t.last_active = std::time::Instant::now();
-                    }
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run);
-                    // the Home page's bookmark strip may be stale (bookmarks can be
-                    // added/removed from other tabs) — refresh it whenever Home is
-                    // brought back to the front
-                    let is_home = tabs_run
-                        .borrow()
-                        .tabs
-                        .iter()
-                        .find(|t| t.id == id)
-                        .map(|t| t.internal == "home")
-                        .unwrap_or(false);
-                    if is_home {
-                        if let Some(v) = active_view(&tabs_run) {
-                            let _ = v.evaluate_script(
-                                "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
-                            );
+                        reset_find(&chrome_run, &tabs_run, &sheet_run);
+                        tabs_run.borrow_mut().active = id;
+                        if let Some(t) = tabs_run.borrow_mut().tabs.iter_mut().find(|t| t.id == id) {
+                            t.last_active = std::time::Instant::now();
                         }
+                        materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run, &sheet_run);
+                        // the Home page's bookmark strip may be stale (bookmarks can be
+                        // added/removed from other tabs) - refresh it whenever Home is
+                        // brought back to the front
+                        let is_home = tabs_run
+                            .borrow()
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == id)
+                            .map(|t| t.internal == "home")
+                            .unwrap_or(false);
+                        if is_home {
+                            if let Some(v) = active_view(&tabs_run) {
+                                let _ = v.evaluate_script(
+                                    "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
+                                );
+                            }
+                        }
+                        let s = window.inner_size();
+                        layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                    } else if had_sheet {
+                        // clicking the active tab while a sheet is open returns to the page
+                        reset_find(&chrome_run, &tabs_run, &sheet_run);
+                        let s = window.inner_size();
+                        layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                     }
-                    let s = window.inner_size();
-                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
                 }
             }
             Event::UserEvent(Msg::MemCheck) => {
@@ -729,16 +843,24 @@ fn main() -> wry::Result<()> {
                             }
                         }
                     }
+                    {
+                        // the hidden sheet webview is disposable too (rebuilt on next open)
+                        let mut sh = sheet_run.borrow_mut();
+                        if !sh.open {
+                            sh.view = None;
+                        }
+                    }
                     if ghosted {
                         let s = window.inner_size();
-                        layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                        layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                     }
                     let _ = trim_tree();
                 }
             }
             Event::UserEvent(Msg::TabClose(id)) => {
+                close_sheet(&sheet_run);
                 if tabs_run.borrow().active == id {
-                    reset_find(&chrome_run, &tabs_run);
+                    reset_find(&chrome_run, &tabs_run, &sheet_run);
                 }
                 {
                     let mut ts = tabs_run.borrow_mut();
@@ -762,14 +884,14 @@ fn main() -> wry::Result<()> {
                 }
                 if tabs_run.borrow().tabs.is_empty() {
                     let id = new_ghost_tab(&tabs_run, None);
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run);
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, id, &proxy_run, &sheet_run);
                 } else {
                     // materialize the newly active tab if it was a ghost
                     let act = tabs_run.borrow().active;
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, act, &proxy_run);
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &init_run, act, &proxy_run, &sheet_run);
                 }
                 let s = window.inner_size();
-                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(size),
@@ -780,7 +902,7 @@ fn main() -> wry::Result<()> {
                     position: PhysicalPosition::new(0.0, 0.0).into(),
                     size: PhysicalSize::new(size.width, size.height).into(),
                 });
-                layout_tabs(&tabs_run, &chrome_run, size.width, size.height, panel_open.get());
+                layout_tabs(&tabs_run, &chrome_run, size.width, size.height, panel_open.get(), &sheet_run);
                 let maximized = window.is_maximized();
                 let _ = chrome_run.evaluate_script(&format!(
                     "window.ferrumMax && window.ferrumMax({})",
@@ -906,6 +1028,7 @@ fn open_internal_tab(
     chrome_slot: &Shared<Option<Rc<WebView>>>,
     init: &str,
     proxy: &tao::event_loop::EventLoopProxy<Msg>,
+    sheet: &SharedSheet,
     kind: &str,
 ) -> u64 {
     let existing = tabs
@@ -931,7 +1054,7 @@ fn open_internal_tab(
             .tabs
             .iter()
             .any(|t| t.id == id && t.view.is_some());
-    materialize_tab(window, tabs, chrome_slot, init, id, proxy);
+    materialize_tab(window, tabs, chrome_slot, init, id, proxy, sheet);
     if was_live {
         // already running: reload the built-in page so its data is up to date
         let html = internal_page_html(kind);
@@ -949,6 +1072,116 @@ fn open_internal_tab(
     id
 }
 
+/// The reusable built-in-page sheet webview: lazily created, overlays the
+/// content area, and routes its IPC to the same handlers the pages always had.
+fn ensure_sheet_view(
+    window: &tao::window::Window,
+    tabs: &Shared<TabsState>,
+    chrome_slot: &Shared<Option<Rc<WebView>>>,
+    sheet: &SharedSheet,
+    init: &str,
+    proxy: &tao::event_loop::EventLoopProxy<Msg>,
+) -> Option<Rc<WebView>> {
+    if let Some(v) = sheet.borrow().view.clone() {
+        return Some(v);
+    }
+    let s = window.inner_size();
+    let (cw, chh) = content_size(s.width, s.height, false);
+    let tabs_cl = tabs.clone();
+    let ch_cl = chrome_slot.clone();
+    let sheet_cl = sheet.clone();
+    let proxy_sh = proxy.clone();
+    let view = WebViewBuilder::new()
+        .with_bounds(Rect {
+            position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
+                .into(),
+            size: PhysicalSize::new(cw, chh).into(),
+        })
+        .with_initialization_script(init.to_string())
+        .with_background_color(PAGE_BG)
+        .with_transparent(true)
+        .with_additional_browser_args(GPU_ARGS)
+        .with_ipc_handler(move |request: Request<String>| {
+            let body = request.body().clone();
+            let chrome = ch_cl.borrow().clone();
+            if let Some((cmd, arg)) = body.split_once('|') {
+                match cmd {
+                    // built-in pages: page links swap the sheet, URLs open in
+                    // the active tab and close the sheet
+                    "nav" => {
+                        if matches!(arg, "settings" | "history" | "downloads") {
+                            let _ = proxy_sh.send_event(Msg::Sheet(arg.to_string()));
+                        } else {
+                            let _ = proxy_sh.send_event(Msg::SheetNav(arg.to_string()));
+                        }
+                    }
+                    "internal" => {}
+                    "set" => {
+                        handle_set(arg);
+                        broadcast_setting(&sheet_cl, arg);
+                        if arg.starts_with("engine:") {
+                            broadcast_engine(&tabs_cl);
+                        }
+                    }
+                    "histdel" => remove_history(arg),
+                    "openpanel" => {
+                        if let Some(c) = chrome {
+                            let _ = c.evaluate_script(
+                                "window.ferrumOpenPanel && window.ferrumOpenPanel()",
+                            );
+                        }
+                    }
+                    // Settings -> View changes: bring up Home and pop the changelog
+                    "whatsnew" => {
+                        let _ = proxy_sh.send_event(Msg::OpenWhatsNew);
+                    }
+                    "dlfile" => handle_dlfile(arg),
+                    "shortcut" => {
+                        if let Some(c) = chrome {
+                            let _ = c.evaluate_script(&format!(
+                                "window.ferrumShortcut && window.ferrumShortcut(\"{}\")",
+                                json_str(arg)
+                            ));
+                        }
+                    }
+                    "findresult" => {
+                        if let Some((cnt, idx)) = arg.split_once('|') {
+                            if let (Ok(count), Ok(index)) = (cnt.parse::<i32>(), idx.parse::<i32>())
+                            {
+                                if let Some(c) = chrome {
+                                    let _ = c.evaluate_script(&format!(
+                                        "window.ferrumFindResult && window.ferrumFindResult({}, {})",
+                                        count, index
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    "sheet" => {
+                        if arg == "close" {
+                            let _ = proxy_sh.send_event(Msg::Sheet("close".to_string()));
+                        }
+                    }
+                    // Esc in a sheet page -> shell decides (find -> panel -> sheet)
+                    "esc" => {
+                        if let Some(c) = chrome {
+                            let _ = c.evaluate_script("window.ferrumEsc && window.ferrumEsc()");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .build_as_child(window)
+        .ok()?;
+    let view = Rc::new(view);
+    let _ = view.set_visible(false);
+    sheet.borrow_mut().view = Some(view.clone());
+    Some(view)
+}
+
+
+
 /// Give a ghost tab its webview — this is where RAM actually gets spent,
 /// and only because you are looking at the tab.
 fn materialize_tab(
@@ -958,6 +1191,7 @@ fn materialize_tab(
     init: &str,
     id: u64,
     proxy: &tao::event_loop::EventLoopProxy<Msg>,
+    sheet: &SharedSheet,
 ) {
     let (start_url, internal, zoom, already) = {
         let ts = tabs.borrow();
@@ -974,6 +1208,7 @@ fn materialize_tab(
     // bounds get corrected by the next layout_tabs; start with a sane size
     let tabs_cl = tabs.clone();
     let ch_cl = chrome_slot.clone();
+    let sheet_cl = sheet.clone();
     let init_owned = init.to_string();
     let proxy_dl1 = proxy.clone();
     let proxy_dl2 = proxy.clone();
@@ -1082,7 +1317,7 @@ fn materialize_tab(
                                         is_bookmarked(&url)
                                     ));
                                     // normal web page -> shader off (ambient only)
-                                    push_page_mode(c, &tabs_cl);
+                                    push_page_mode(c, &tabs_cl, &sheet_cl);
                                 }
                             }
                         }
@@ -1126,7 +1361,7 @@ fn materialize_tab(
                             .map(|t| !t.internal.is_empty())
                             .unwrap_or(false);
                         if from_builtin && matches!(arg, "history" | "settings" | "downloads") {
-                            let _ = proxy_nav.send_event(Msg::OpenInternal(arg.to_string()));
+                            let _ = proxy_nav.send_event(Msg::Sheet(arg.to_string()));
                             return;
                         }
                         let view = tabs_cl
@@ -1138,7 +1373,7 @@ fn materialize_tab(
                         let chrome = ch_cl.borrow().clone();
                         if let Some(v) = view {
                             if let Some(c) = &chrome {
-                                reset_find(c, &tabs_cl);
+                                reset_find(c, &tabs_cl, &sheet_cl);
                             }
                             apply_internal_state(&tabs_cl, id, arg);
                             do_nav(&v, arg, chrome.as_deref());
@@ -1149,7 +1384,7 @@ fn materialize_tab(
                                         "window.ferrumUrl && window.ferrumUrl(\"\")",
                                     );
                                 }
-                                push_page_mode(c, &tabs_cl);
+                                push_page_mode(c, &tabs_cl, &sheet_cl);
                             }
                         }
                     }
@@ -1185,13 +1420,13 @@ fn materialize_tab(
                             if tabs_cl.borrow().active == id {
                                 let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
                             }
-                            push_page_mode(c, &tabs_cl);
+                            push_page_mode(c, &tabs_cl, &sheet_cl);
                         }
                     }
                     // Settings page: toggles + clear browsing data
                     "set" => {
                         handle_set(arg);
-                        broadcast_setting(&tabs_cl, arg);
+                        broadcast_setting(&sheet_cl, arg);
                         if arg.starts_with("engine:") {
                             broadcast_engine(&tabs_cl);
                         }
@@ -1381,11 +1616,15 @@ fn materialize_tab(
 }
 
 /// Resize tabs, keep only the visible one showing, sync address bar + strip.
-fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, panel: bool) {
+/// While a built-in sheet (Settings / History / Downloads) is open it covers
+/// the content area and the active tab's page is hidden behind it - the tabs
+/// themselves are untouched.
+fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, panel: bool, sheet: &SharedSheet) {
     let (cw, chh) = content_size(w, h, panel);
     {
         let ts = tabs.borrow();
-        let content_visible = !ts.modal_open;
+        let sh = sheet.borrow();
+        let content_visible = !ts.modal_open && !sh.open;
         for t in &ts.tabs {
             if let Some(v) = &t.view {
                 let _ = v.set_bounds(Rect {
@@ -1399,10 +1638,24 @@ fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, p
                 let _ = v.set_visible(t.id == ts.active && content_visible);
             }
         }
-        if let Some(active) = ts.tabs.iter().find(|t| t.id == ts.active) {
+        if let Some(sv) = &sh.view {
+            let _ = sv.set_bounds(Rect {
+                position: PhysicalPosition::new(
+                    SIDEBAR_W as f64,
+                    (TOOLBAR_H + TABSTRIP_H) as f64,
+                )
+                .into(),
+                size: PhysicalSize::new(cw, chh).into(),
+            });
+            let _ = sv.set_visible(sh.open && !ts.modal_open);
+        }
+        if sh.open {
+            // built-in sheet: blank address bar / no star / no zoom chip
+            // (the hint + opener lights come from ferrumSheet below)
+            let _ = chrome.evaluate_script("window.ferrumMeta && window.ferrumMeta(\"\", 1.0, false)");
+        } else if let Some(active) = ts.tabs.iter().find(|t| t.id == ts.active) {
             // one evaluate keeps the chrome layer in sync: address bar, zoom
-            // chip and bookmark star state (built-in tabs carry an empty URL,
-            // which blanks the bar and disables the star)
+            // chip and bookmark star state
             let _ = chrome.evaluate_script(&format!(
                 "window.ferrumMeta && window.ferrumMeta(\"{}\", {:.2}, {})",
                 js_str(&active.url),
@@ -1410,41 +1663,45 @@ fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, p
                 is_bookmarked(&active.url)
             ));
         }
+        // light up the opener button + address-bar hint for the open sheet
+        let sheet_kind: &str = if sh.open { sh.kind.as_str() } else { "" };
+        let _ = chrome.evaluate_script(&format!(
+            "window.ferrumSheet && window.ferrumSheet(\"{}\")",
+            json_str(sheet_kind)
+        ));
     }
-    push_page_mode(chrome, tabs);
+    push_page_mode(chrome, tabs, sheet);
     push_tabs_slot(chrome, tabs);
     save_session(tabs);
 }
 
 /// Tell the chrome layer what kind of page is visible. The WebGL shader only
-/// runs on the Home page; every other page (web or built-in Settings / History
-/// / Downloads tab) gets a near-free CSS ambient instead. Also drives the
-/// toolbar highlights + address-bar hint for built-in tabs.
-fn push_page_mode(chrome: &WebView, tabs: &Shared<TabsState>) {
+/// runs on the Home page; every other page / built-in sheet gets a near-free
+/// CSS ambient instead.
+fn push_page_mode(chrome: &WebView, tabs: &Shared<TabsState>, sheet: &SharedSheet) {
     let kind: &str = {
-        let ts = tabs.borrow();
-        let active = ts.tabs.iter().find(|t| t.id == ts.active);
-        match active.map(|t| t.internal.as_str()).unwrap_or("home") {
-            "home" => "home",
-            "settings" => "settings",
-            "history" => "history",
-            "downloads" => "downloads",
-            _ => "web",
+        let sh = sheet.borrow();
+        if sh.open {
+            match sh.kind.as_str() {
+                "settings" => "settings",
+                "history" => "history",
+                "downloads" => "downloads",
+                _ => "web",
+            }
+        } else {
+            drop(sh);
+            let ts = tabs.borrow();
+            let active = ts.tabs.iter().find(|t| t.id == ts.active);
+            match active.map(|t| t.internal.as_str()).unwrap_or("home") {
+                "home" => "home",
+                _ => "web",
+            }
         }
     };
     let mode = if kind == "home" { "home" } else { "web" };
     let _ = chrome.evaluate_script(&format!(
         "window.ferrumPage && window.ferrumPage(\"{}\")",
         mode
-    ));
-    let hint = if matches!(kind, "settings" | "history" | "downloads") {
-        kind
-    } else {
-        ""
-    };
-    let _ = chrome.evaluate_script(&format!(
-        "window.ferrumBuiltin && window.ferrumBuiltin(\"{}\")",
-        hint
     ));
 }
 
@@ -1508,15 +1765,18 @@ fn active_view(tabs: &Shared<TabsState>) -> Option<Rc<WebView>> {
 
 /// Hide the find bar and clear its highlight on the visible page — called on
 /// tab switches, navigations and reloads.
-fn reset_find(chrome: &WebView, tabs: &Shared<TabsState>) {
+fn reset_find(chrome: &WebView, tabs: &Shared<TabsState>, sheet: &SharedSheet) {
     if let Some(v) = active_view(tabs) {
+        let _ = v.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
+    }
+    if let Some(v) = sheet.borrow().view.clone() {
         let _ = v.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
     }
     let _ = chrome.evaluate_script("window.ferrumFindClose && window.ferrumFindClose()");
 }
 
 /// Navigate the active tab ("home" or URL/search).
-fn nav_active(tabs: &Shared<TabsState>, arg: &str, chrome: Option<&WebView>) {
+fn nav_active(tabs: &Shared<TabsState>, arg: &str, chrome: Option<&WebView>, sheet: &SharedSheet) {
     let active = tabs.borrow().active;
     let view = tabs
         .borrow()
@@ -1529,7 +1789,7 @@ fn nav_active(tabs: &Shared<TabsState>, arg: &str, chrome: Option<&WebView>) {
         do_nav(&v, arg, chrome);
         if let Some(c) = chrome {
             push_tabs_to(c, tabs);
-            push_page_mode(c, tabs);
+            push_page_mode(c, tabs, sheet);
             if matches!(arg, "home" | "history" | "settings" | "downloads") {
                 let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
             }
@@ -1742,11 +2002,13 @@ fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
                     let url = it.next().unwrap_or("");
                     let title = it.next().unwrap_or("");
                     let internal = it.next().unwrap_or("");
-                    let id = if matches!(internal, "settings" | "history" | "downloads") {
-                        new_internal_tab(tabs, internal)
-                    } else {
-                        new_ghost_tab(tabs, if url.is_empty() { None } else { Some(url) })
-                    };
+                    if matches!(internal, "settings" | "history" | "downloads") {
+                        continue; // older sessions saved built-in pages as tabs; they are a sheet now
+                    }
+                    let id = new_ghost_tab(
+                        tabs,
+                        if internal == "home" || url.is_empty() { None } else { Some(url) },
+                    );
                     if !title.is_empty() {
                         if let Some(tab) = tabs.borrow_mut().tabs.iter_mut().find(|x| x.id == id) {
                             tab.title = title.to_string();
@@ -2533,24 +2795,20 @@ fn broadcast_engine(tabs: &Shared<TabsState>) {
     }
 }
 
-/// Push a setting change into every open Settings tab so the Fe Control panel
+/// Push a setting change into the open Settings sheet so the Fe Control panel
 /// switches and the Settings page can never disagree.
-fn broadcast_setting(tabs: &Shared<TabsState>, arg: &str) {
+fn broadcast_setting(sheet: &SharedSheet, arg: &str) {
     if let Some((k, v)) = arg.split_once(':') {
         if k == "autofill" || k == "history" || k == "session" {
-            let views: Vec<Rc<WebView>> = tabs
-                .borrow()
-                .tabs
-                .iter()
-                .filter(|t| t.internal == "settings")
-                .filter_map(|t| t.view.clone())
-                .collect();
-            for view in views {
-                let _ = view.evaluate_script(&format!(
-                    "window.ferrumApplySetting && window.ferrumApplySetting(\"{}\", {})",
-                    k,
-                    v == "1"
-                ));
+            let sh = sheet.borrow();
+            if sh.open && sh.kind == "settings" {
+                if let Some(view) = &sh.view {
+                    let _ = view.evaluate_script(&format!(
+                        "window.ferrumApplySetting && window.ferrumApplySetting(\"{}\", {})",
+                        k,
+                        v == "1"
+                    ));
+                }
             }
         }
     }

@@ -1325,6 +1325,7 @@
       if (wm && wm.classList.contains('show')) { document.getElementById('warnNo').click(); return; }
       if (findOpen) { closeFind(); return; }
       if (panel.classList.contains('open')) { togglePanel(false); return; }
+      if (sheetOpen) { send('sheet|close'); return; }
       if (isFullscreen) send('win|fullscreen');
       return;
     }
@@ -1399,7 +1400,7 @@
         el.appendChild(x);
         el.addEventListener('click', function (e) {
           if (e.target.closest('.t-x')) send('tab|close:' + t.id);
-          else if (!rec.active) send('tab|switch:' + t.id);
+          else if (!rec.active || sheetOpen) send('tab|switch:' + t.id);
         });
         el.addEventListener('auxclick', function (e) {
           if (e.button === 1) send('tab|close:' + t.id); // middle-click closes
@@ -1668,6 +1669,7 @@
   window.ferrumEsc = function () {
     if (findOpen) { closeFind(); return; }
     if (panel.classList.contains('open')) { togglePanel(false); return; }
+    if (sheetOpen) send('sheet|close');
   };
 
   // one call from Rust keeps address bar + zoom chip + bookmark star in sync
@@ -1683,7 +1685,11 @@
   // search engine picked in Settings (stats.engine, pushed every second)
   var ENGINES = ['Google', 'DuckDuckGo', 'Bing'];
   var searchPlaceholder = 'Search ' + ENGINES[0] + ' or type a URL';
-  window.ferrumBuiltin = function (kind) {
+  // which built-in sheet (if any) is open: lights up its opener button and
+  // turns the address bar into a location hint
+  var sheetOpen = false;
+  window.ferrumSheet = function (kind) {
+    sheetOpen = !!kind;
     document.getElementById('cell').classList.toggle('active', kind === 'settings');
     dlBtn.classList.toggle('on', kind === 'downloads');
     addr.placeholder = kind === 'settings' ? 'Ferrum Settings'

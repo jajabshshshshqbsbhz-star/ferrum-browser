@@ -55,6 +55,17 @@
   @keyframes topIn { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
   @keyframes secIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   .top { animation: topIn .42s var(--ease) backwards; }
+  /* close button - built-in pages live in a sheet over the page, not a tab */
+  .sheetx {
+    flex: none; width: 32px; height: 32px; border-radius: 9px;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); background: rgba(20,23,27,.5); border: 1px solid var(--line);
+    cursor: pointer;
+    transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), transform .12s var(--ease);
+  }
+  .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3), 0 0 22px rgba(179,57,42,.16); }
+  .sheetx:active { transform: scale(.92); }
   section.sec { animation: secIn .46s var(--ease) backwards; }
   section.sec:nth-of-type(1) { animation-delay: .05s; }
   section.sec:nth-of-type(2) { animation-delay: .10s; }
@@ -374,6 +385,9 @@
     <input id="q" type="text" placeholder="Search settings" spellcheck="false" autocomplete="off" aria-label="Search settings">
     <kbd>/</kbd>
   </div>
+  <button class="sheetx" id="sheetClose" title="Close (Esc)" aria-label="Close">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
+  </button>
 </header>
 
 <div class="shell">
@@ -740,6 +754,9 @@
   };
   // jump to Home and pop the full What's-new changelog
   document.getElementById('viewWhatsNew').onclick = function () { send('whatsnew|'); };
+  // close this sheet (button or Esc) - back to the page underneath
+  var sheetClose = document.getElementById('sheetClose');
+  if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   var clearBtn = document.getElementById('clearHistory');
