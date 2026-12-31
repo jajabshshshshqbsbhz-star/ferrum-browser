@@ -2103,7 +2103,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.6";
+const APP_VERSION: &str = "0.3.7";
 
 /// Every update ever shipped: (version, [(headline, details)]). The what's-new
 /// dialog shows the newest release front and centre and folds older ones away.
@@ -2237,6 +2237,14 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             ("What's-new dialog rebuilt for reading", "The newest version is now front and centre, with a numbered headline for every change instead of one wall of text; older versions fold into expandable 'Earlier releases' rows that show how many changes each one brought. Same wording, much easier to scan"),
             ("Clear dismissal", "A primary 'Got it' button closes the dialog — so do ✕, Esc and clicking the backdrop — and marks the version as seen"),
             ("Changelog fix", "Restored a garbled line in the v0.2.3 notes (the plural labels fix on Downloads and History)"),
+        ],
+    ),
+    (
+        "0.3.7",
+        &[
+            ("Confirm dialogs join the family", "The CPU-limit warning is now a proper Ferrum dialog: gauge icon, 'CPU limit' label, springy entrance, ripple buttons and a primary 'Continue anyway' — Esc and clicking the backdrop cancel it"),
+            ("Rail knows where you are", "The YouTube / Twitch / Discord / Roblox / Reddit shortcuts on the left rail stay lit while the active tab is on that site (subdomains included)"),
+            ("Smaller fixes", "Fe cell no longer runs a pointless blur pass over the corner, the + button is opaque so scrolling tabs never bleed through it, every search and address field gets an oxide caret, one scrollbar style across all pages, and dead version-popup CSS is gone"),
         ],
     ),
 ];
