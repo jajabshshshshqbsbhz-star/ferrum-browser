@@ -133,24 +133,43 @@
     color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
   }
   .side .item {
-    position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px;
+    position: relative; overflow: hidden; isolation: isolate;
+    display: flex; align-items: center; gap: 10px;
     padding: 9px 12px; border-radius: 9px;
     color: var(--muted); text-decoration: none; font-size: 13.5px;
-    transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease);
+    transition: background .18s var(--ease-std), color .18s var(--ease-std), transform .24s var(--ease-spring);
   }
-  .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease); }
-  .side .item:hover { background: var(--steel-hi); color: var(--bone); }
-  .side .item:hover svg { transform: translateX(1.5px); }
-  .side .item.active {
-    color: var(--bone);
+  /* the active pill lives on its own layer so it can fade in / out smoothly
+     instead of snapping (gradients can't be transitioned) - identical at rest */
+  .side .item::after {
+    content: ''; position: absolute; inset: 0; border-radius: 9px; z-index: 0;
     background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
     box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08);
+    opacity: 0; pointer-events: none;
+    transition: opacity .22s var(--ease-std);
   }
-  .side .item.active::before {
-    content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+  /* left oxide bar grows out from the centre (like the History / Downloads rows) */
+  .side .item::before {
+    content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; z-index: 3;
     border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
     box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
+    opacity: 0; transform: scaleY(.35); pointer-events: none;
+    transition: transform .3s var(--ease-spring), opacity .18s var(--ease-std);
   }
+  /* label + icon sit above the active pill / ripple; the ripple itself stays absolute */
+  .side .item > svg, .side .item > span:not(.rip) { position: relative; z-index: 2; }
+  .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease); }
+  /* soft oxide ripple instead of the bright white one (no grey flash over the pill) */
+  .side .item .rip {
+    position: absolute; z-index: 1;
+    background: radial-gradient(circle, rgba(232,151,122,.50) 0%, rgba(201,107,74,.24) 52%, transparent 72%);
+  }
+  .side .item:hover { background: var(--steel-hi); color: var(--bone); }
+  .side .item:hover svg { transform: translateX(1.5px); }
+  .side .item:active { transform: scale(.985); }
+  .side .item.active { color: var(--bone); background: transparent; }
+  .side .item.active::after { opacity: 1; }
+  .side .item.active::before { opacity: 1; transform: scaleY(1); }
   .side .item.active svg { stroke: var(--oxide-hi); }
   .side-foot {
     margin-top: 16px; padding: 10px 12px 0; border-top: 1px solid rgba(255,255,255,.06);
