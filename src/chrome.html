@@ -1037,6 +1037,7 @@
         <span class="name">Auto trim</span>
         <span class="at-right">
           <select id="atDelay" class="delay-pick" title="Auto trim delay" aria-label="Auto trim delay">
+            <option value="0">Instant</option>
             <option value="100" selected>0.1 s</option>
             <option value="2000">2 s</option>
             <option value="4000">4 s</option>
@@ -2823,6 +2824,9 @@ host.appendChild(s);
     var allowedBelow100 = false;
     var hintTimer = 0;
     function baseHint() {
+      if (delaySel.value === '0') {
+        return 'Trims RAM every 0.1 s while over the limit - instant savings.';
+      }
       var opt = delaySel.options[delaySel.selectedIndex];
       var lbl = opt ? opt.textContent : '0.1 s';
       return 'Stays above this for ' + lbl + ': Trim RAM runs on its own.';

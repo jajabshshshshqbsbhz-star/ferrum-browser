@@ -39,7 +39,7 @@ const PANEL_W: u32 = 300;
 // --disk-cache-size caps the browser cache at 50 MB (default grew to 113 MB);
 // the Code Cache is also cleared at startup (see clean_webview_caches).
 const GPU_ARGS: &str =
-    "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache";
+    "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-2d-canvas";
 /// 32x32 RGBA taskbar/window icon (Fe tile), generated at build time file.
 const ICON_RGBA: &[u8] = include_bytes!("icon32.rgba");
 // steel #171a1f - pages load on this, so reloads never flash white
@@ -854,6 +854,13 @@ fn main() -> wry::Result<()> {
         });
     }
 
+    // ---------------- instant Auto trim loop (0 s mode) -------------------
+    // When Auto trim's delay is 0 ("Instant"), check the tree's memory every
+    // 100 ms and drop working sets whenever it is above the limit - keeps RAM
+    // pinned just under the line without waiting for the 1 Hz meter tick.
+    // Idles cheaply (one atomic load per tick) whenever the mode is off.
+    start_instant_trim_loop();
+
     let panel_open = Rc::new(std::cell::Cell::new(false));
     let tab_pool_pending = Rc::new(std::cell::Cell::new(false));
     // spam-burst bookkeeping: when the last open/close happened, whether a
@@ -915,35 +922,50 @@ fn main() -> wry::Result<()> {
                 // ---- Auto trim: RAM above the limit for the chosen delay -> trim ----
                 // (the limit and delay are set from Fe Control's Auto trim
                 // limiter; the reading is the same private working set the RAM
-                // meter shows. Delays at or under the 1 Hz meter tick fire on
-                // the first over-limit reading, i.e. immediately.)
+                // meter shows. Delay 0 = Instant mode: its own 100 ms loop below
+                // handles that, so only the 1 s+ modes run on this tick. A delay
+                // of 0.1 s fires on the first over-limit reading.)
                 {
                     let limit_mb = AUTO_TRIM_MB.load(Ordering::Relaxed);
                     let delay_ms = AUTO_TRIM_DELAY_MS.load(Ordering::Relaxed);
                     let over = limit_mb > 0 && ram > limit_mb * 1024 * 1024;
-                    if over {
-                        let due = if delay_ms <= 1000 {
-                            true
-                        } else {
-                            match auto_trim_since_run.get() {
-                                Some(t) => t.elapsed() >= Duration::from_millis(delay_ms),
-                                None => {
-                                    auto_trim_since_run.set(Some(std::time::Instant::now()));
-                                    false
-                                }
-                            }
-                        };
-                        if due {
-                            // re-arm: the next auto trim waits the chosen delay
-                            auto_trim_since_run.set(Some(std::time::Instant::now()));
-                            let p = proxy_run.clone();
-                            std::thread::spawn(move || {
-                                let freed = trim_tree();
-                                let _ = p.send_event(Msg::AutoTrimmed(freed));
-                            });
-                        }
-                    } else if auto_trim_since_run.get().is_some() {
+                    if delay_ms == 0 {
+                        // Instant mode: the 100 ms loop trims while this meter
+                        // reading says over; publish it and bump the generation
+                        INSTANT_TRIM_OVER.store(
+                            if over { limit_mb * 1024 * 1024 } else { 0 },
+                            Ordering::Relaxed,
+                        );
+                        INSTANT_TRIM_GEN.fetch_add(1, Ordering::Relaxed);
                         auto_trim_since_run.set(None);
+                    } else {
+                        // any other mode (or Instant switched off): the fast loop
+                        // must stay idle
+                        INSTANT_TRIM_OVER.store(0, Ordering::Relaxed);
+                        if over {
+                            let due = if delay_ms <= 1000 {
+                                true
+                            } else {
+                                match auto_trim_since_run.get() {
+                                    Some(t) => t.elapsed() >= Duration::from_millis(delay_ms),
+                                    None => {
+                                        auto_trim_since_run.set(Some(std::time::Instant::now()));
+                                        false
+                                    }
+                                }
+                            };
+                            if due {
+                                // re-arm: the next auto trim waits the chosen delay
+                                auto_trim_since_run.set(Some(std::time::Instant::now()));
+                                let p = proxy_run.clone();
+                                std::thread::spawn(move || {
+                                    let freed = trim_tree();
+                                    let _ = p.send_event(Msg::AutoTrimmed(freed));
+                                });
+                            }
+                        } else if auto_trim_since_run.get().is_some() {
+                            auto_trim_since_run.set(None);
+                        }
                     }
                 }
                 // one WebView2 evaluate per tick instead of three: the chrome
@@ -4085,6 +4107,45 @@ fn trim_tree() -> u64 {
         unsafe { CloseHandle(h) };
     }
     freed
+}
+
+/// Instant Auto trim (delay 0) state, fed by the 1 Hz stats tick: non-zero
+/// while the RAM meter reads above the limit in Instant mode.
+static INSTANT_TRIM_OVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Incremented on every stats tick in Instant mode so the 100 ms loop knows a
+/// fresh meter reading arrived.
+static INSTANT_TRIM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Instant Auto trim (delay 0): every 100 ms, while the latest RAM-meter
+/// reading is above the limit, `trim_tree()`. At most 10 trims per meter tick,
+/// and it stops early for that tick when a trim frees almost nothing (already
+/// lean) - fast RAM recovery without burning CPU re-trimming trimmed processes.
+fn start_instant_trim_loop() {
+    std::thread::spawn(|| {
+        let mut seen_gen = 0u64;
+        let mut trims_left = 0u32;
+        loop {
+            std::thread::sleep(Duration::from_millis(100));
+            if INSTANT_TRIM_OVER.load(Ordering::Relaxed) == 0 {
+                trims_left = 0;
+                continue;
+            }
+            let tick = INSTANT_TRIM_GEN.load(Ordering::Relaxed);
+            if tick != seen_gen {
+                seen_gen = tick;
+                trims_left = 10; // one trim per 100 ms for this meter tick
+            }
+            if trims_left == 0 {
+                continue;
+            }
+            trims_left -= 1;
+            let freed = trim_tree();
+            // already lean: wait for the next meter reading instead of spinning
+            if freed < 2 * 1024 * 1024 {
+                trims_left = 0;
+            }
+        }
+    });
 }
 
 // --- Windows-enforced limiters (Job Objects) ---------------------------
