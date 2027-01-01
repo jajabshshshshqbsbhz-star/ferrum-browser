@@ -586,13 +586,16 @@
     border-left: 1px solid var(--line);
     border-top: 1px solid rgba(201,107,74,.25);
     box-shadow: -14px 0 38px rgba(0,0,0,.5), -2px 0 22px rgba(201,107,74,.07);
-    padding: 12px 8px 12px 14px;
-    display: flex; flex-direction: column; gap: 8px;
+    padding: 8px 8px 8px 14px;
+    display: flex; flex-direction: column; gap: 4px;
     transform: translateX(100%);
     visibility: hidden; /* keeps the blurred shadow off the compositor while closed */
     transition: transform .22s var(--ease-acc), visibility 0s linear .22s;
     overflow-y: auto;
   }
+  /* children keep their own height: without this a tall panel (window shrunk,
+     or another limiter added) squashes flex items instead of scrolling */
+  .panel > * { flex-shrink: 0; }
   .panel.open { transform: none; visibility: visible; transition: transform .34s var(--ease-dec), visibility 0s; }
   /* panel content eases in with a small stagger when the panel opens
      (backwards fill only — no lingering transform override after the anim) */
@@ -627,22 +630,22 @@
     background: rgba(11,14,17,.55);
     border: 1px solid rgba(255,255,255,.065);
     border-radius: 12px;
-    padding: 9px 12px 8px;
+    padding: 7px 12px 6px;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-    display: flex; flex-direction: column; gap: 7px;
+    display: flex; flex-direction: column; gap: 6px;
   }
-  .meter { display: flex; flex-direction: column; gap: 6px; }
+  .meter { display: flex; flex-direction: column; gap: 5px; }
   .meter .row { display: flex; justify-content: space-between; align-items: baseline; }
   .meter .label { font-family: Consolas, "Cascadia Mono", monospace; font-size: 10px; color: var(--muted); letter-spacing: 1.1px; text-transform: uppercase; }
-  .meter .val { font-family: Consolas, "Cascadia Mono", monospace; font-size: 22px; font-weight: 600; letter-spacing: -.2px; }
+  .meter .val { font-family: Consolas, "Cascadia Mono", monospace; font-size: 20px; font-weight: 600; letter-spacing: -.2px; }
   .meter .val small { font-size: 11px; color: var(--muted); font-weight: 400; letter-spacing: .4px; }
   .track { height: 6px; border-radius: 3px; background: #0a0d10; overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.03); }
   .track .fill { height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(90deg, var(--oxide-dim), var(--oxide), var(--oxide-hi)); box-shadow: 0 0 8px rgba(201,107,74,.55), 0 0 20px rgba(201,107,74,.22); transition: width .5s var(--ease-dec); }
-  canvas { width: 100%; height: 30px; display: block; border-radius: 8px; background: linear-gradient(180deg, #0a0d10, #0d1014); border: 1px solid rgba(255,255,255,.05); }
+  canvas { width: 100%; height: 26px; display: block; border-radius: 8px; background: linear-gradient(180deg, #0a0d10, #0d1014); border: 1px solid rgba(255,255,255,.05); }
 
   .procs { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; letter-spacing: .2px; }
   .pstats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-  .pstat { background: rgba(11,14,17,.55); border: 1px solid rgba(255,255,255,.065); border-radius: 10px; padding: 6px 10px 5px; display: flex; flex-direction: column; gap: 2px;
+  .pstat { background: rgba(11,14,17,.55); border: 1px solid rgba(255,255,255,.065); border-radius: 10px; padding: 5px 10px 4px; display: flex; flex-direction: column; gap: 2px;
     transition: border-color .22s var(--ease-std), background .22s var(--ease-std), box-shadow .26s var(--ease-std), transform .3s var(--ease-spring); }
   /* the two stat cards lift a hair and warm up their border on hover */
   .pstat:hover { border-color: rgba(201,107,74,.32); background: rgba(18,21,25,.72); transform: translateY(-1px);
@@ -653,7 +656,7 @@
 
   .trim {
     position: relative;
-    width: 100%; height: 36px; padding: 0 12px;
+    width: 100%; height: 34px; padding: 0 12px;
     display: flex; align-items: center; justify-content: center; gap: 7px;
     background: linear-gradient(180deg, #d27653, #b95c3e);
     border: 1px solid var(--oxide-dim); border-radius: 11px;
@@ -701,12 +704,12 @@
   .trim:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   .trim:disabled { opacity: .6; cursor: default; filter: none; box-shadow: none; }
   .trim.flash { background: linear-gradient(180deg, #5f9a5c, #4c7f49); border-color: var(--good); color: #fff; box-shadow: 0 0 18px rgba(127,174,122,.4); }
-  .trim.ghost { height: 34px; background: rgba(20,23,27,.4); border-color: var(--line); color: var(--bone); font-weight: 500; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
+  .trim.ghost { height: 32px; background: rgba(20,23,27,.4); border-color: var(--line); color: var(--bone); font-weight: 500; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
   .trim.ghost:hover:not(:disabled) { background: var(--steel-hi); border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); filter: none; }
 
   .divider { height: 1px; background: linear-gradient(90deg, transparent, var(--line) 12%, var(--line) 88%, transparent); margin: 1px 0; }
 
-  .limiter { display: flex; flex-direction: column; gap: 6px; padding: 0 2px; }
+  .limiter { display: flex; flex-direction: column; gap: 4px; padding: 0 2px; }
   .limiter .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
   .limiter .head .name { font-size: 13px; font-weight: 600; color: var(--bone); }
   .switch { position: relative; width: 40px; height: 22px; border-radius: 11px; background-color: #0d1013; background-image: linear-gradient(180deg, rgba(255,255,255,.10), rgba(0,0,0,.10)); border: 1px solid var(--line); cursor: pointer; transition: background-color .26s var(--ease), border-color .22s var(--ease), box-shadow .24s var(--ease); flex: none; box-shadow: inset 0 1px 3px rgba(0,0,0,.5); }
@@ -725,7 +728,7 @@
   .slider-row:not(.on):hover { opacity: .78; }
   .slider-row input[type="range"] { pointer-events: none; }
   .slider-row.on input[type="range"] { pointer-events: auto; cursor: pointer; }
-  input[type="range"] { flex: 1; min-width: 0; -webkit-appearance: none; appearance: none; height: 18px; background: transparent; outline: none; margin: 0; }
+  input[type="range"] { flex: 1; min-width: 0; -webkit-appearance: none; appearance: none; height: 16px; background: transparent; outline: none; margin: 0; }
   input[type="range"]::-webkit-slider-runnable-track {
     height: 6px; border-radius: 3px;
     background: linear-gradient(90deg, var(--oxide-dim) 0%, var(--oxide) var(--p, 0%), #1b2026 var(--p, 0%), #1b2026 100%);
@@ -733,10 +736,10 @@
   }
   input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe9de, var(--oxide) 62%, var(--oxide-dim)); border: 2px solid #14171b; cursor: pointer; box-shadow: 0 0 10px rgba(201,107,74,.65), 0 1px 3px rgba(0,0,0,.5); transition: transform .12s var(--ease); }
   input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.1); }
-  .slider-val { flex: none; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 600; color: var(--bone); min-width: 56px; text-align: center; padding: 4px 6px; border-radius: 8px; background: rgba(11,14,17,.6); border: 1px solid var(--line); letter-spacing: .2px; }
+  .slider-val { flex: none; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 600; color: var(--bone); min-width: 56px; text-align: center; padding: 3px 6px; border-radius: 8px; background: rgba(11,14,17,.6); border: 1px solid var(--line); letter-spacing: .2px; }
   .scale { display: flex; justify-content: space-between; padding-right: 66px; margin-top: -5px; font: 9.5px Consolas, monospace; color: #6a737e; letter-spacing: .3px; }
 
-  .hint { font-size: 10.5px; color: var(--muted); line-height: 1.5; padding: 0 2px; }
+  .hint { font-size: 10.5px; color: var(--muted); line-height: 1.45; padding: 0 2px; }
   .hint b { color: var(--warn); font-weight: 600; }
   .badge { display: inline-block; font-family: Consolas, monospace; font-size: 9.5px; color: var(--good); border: 1px solid rgba(127,174,122,.4); border-radius: 5px; padding: 1px 6px; white-space: nowrap; flex: none; }
   .badge.off { color: var(--muted); border-color: var(--line); }
@@ -896,7 +899,7 @@
       <svg class="trim-ico" viewBox="0 0 24 24" aria-hidden="true"><path class="ti1" d="M4 7h16"/><path class="ti2" d="M4 12h11"/><path class="ti3" d="M4 17h7"/></svg>
       <span id="trimLbl">Trim RAM now</span>
     </button>
-    <div class="hint">Working set is what's really in RAM, like Task Manager. Trim drops idle pages instantly.</div>
+    <div class="hint">Like Task Manager. Trim drops idle pages instantly.</div>
 
     <div class="divider"></div>
 
@@ -927,7 +930,7 @@
         <span class="slider-val" id="atOut">200 MB</span>
       </div>
       <div class="scale"><span>10 MB</span><span>2 GB</span></div>
-      <div class="hint" id="atHint">When Ferrum's RAM stays above this for 4 seconds, Trim RAM runs on its own.</div>
+      <div class="hint" id="atHint">Stays above this for 4 s: Trim RAM runs on its own.</div>
     </div>
 
     <div class="divider"></div>
@@ -2269,6 +2272,8 @@ host.appendChild(s);
     jobBadge: document.getElementById('jobBadge'),
     panelVer: document.getElementById('panelVer')
   };
+  // live limiter state for the footer badge (only true while a limit is ON)
+  var LIM_ON = { cpu: false, ram: false };
   var lastCpuTxt = '', lastRamTxt = '', lastBreakTxt = '';
   var lastStats = null;
   // DOM writes for the Fe Control panel — only run while the panel is open
@@ -2295,13 +2300,14 @@ host.appendChild(s);
     }
     if (s.autofill !== undefined) { S.autofillSw.classList.toggle('on', !!s.autofill); S.autofillSw.setAttribute('aria-checked', !!s.autofill); }
     if (s.history !== undefined) { S.histSw.classList.toggle('on', !!s.history); S.histSw.setAttribute('aria-checked', !!s.history); }
-    var jt = s.job ? 'limiter armed' : 'limiter off';
+    var limArmed = !!(s.job && (LIM_ON.cpu || LIM_ON.ram));
+    var jt = limArmed ? 'limiter armed' : 'limiter off';
     if (S.jobBadge.textContent !== jt) S.jobBadge.textContent = jt;
     if (s.ver && S.panelVer) {
       var v = 'v' + s.ver;
       if (S.panelVer.textContent !== v) S.panelVer.textContent = v;
     }
-    var jc = s.job ? 'badge' : 'badge off';
+    var jc = limArmed ? 'badge' : 'badge off';
     if (S.jobBadge.className !== jc) S.jobBadge.className = jc;
   }
   window.ferrumStats = function (s) {
@@ -2403,7 +2409,7 @@ host.appendChild(s);
   }
   wireLimiter('ramSw', 'ramRow', 'ramSlider', 'ramOut',
     function (v) { return (v / 1024).toFixed(1) + ' GB'; },
-    function (v) { send(v === null ? 'limit|ram:off' : 'limit|ram:' + v); });
+    function (v) { LIM_ON.ram = v !== null; send(v === null ? 'limit|ram:off' : 'limit|ram:' + v); });
 
   // CPU limit — 10% is the lowest allowed; going under asks first
   (function () {
@@ -2453,9 +2459,10 @@ host.appendChild(s);
       }
     }
     function apply() {
-      if (!on) { send('limit|cpu:off'); return; }
+      if (!on) { LIM_ON.cpu = false; send('limit|cpu:off'); return; }
       var v = +slider.value;
       if (v < 10 && !allowedBelow10) return; // held until confirmed
+      LIM_ON.cpu = true;
       send('limit|cpu:' + v);
     }
     function toggle() {
