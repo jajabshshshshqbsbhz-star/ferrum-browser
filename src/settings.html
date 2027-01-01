@@ -125,51 +125,48 @@
     display: grid; grid-template-columns: 216px 1fr; gap: 34px;
     align-items: start;
   }
-  @media (max-width: 760px) { .shell { grid-template-columns: 1fr; gap: 18px; } .side { position: static !important; display: flex; flex-wrap: wrap; gap: 4px; } }
+  @media (max-width: 760px) {
+    .shell { grid-template-columns: 1fr; gap: 18px; }
+    .side { position: static !important; display: flex; flex-wrap: wrap; gap: 4px; }
+    .side-ind { display: none; }
+    .side .item.active { background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03)); box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08); }
+  }
 
   .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
   .side .lbl {
     font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
     color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
   }
+  /* sliding active pill: one layer that glides between items (no double highlight,
+     no gradient snap, no flash); the oxide left bar travels with it */
+  .side-ind {
+    position: absolute; left: 0; right: 0; top: 0; height: 36px; z-index: 0;
+    border-radius: 9px; pointer-events: none;
+    background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08);
+    transition: transform .32s var(--ease-dec), height .32s var(--ease-dec);
+  }
+  .side-ind.no-anim { transition: none; }
+  @media (prefers-reduced-motion: reduce) { .side-ind { transition: none; } .side .item { transition: none; } }
+  .side-ind::before {
+    content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+    border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
+    box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
+  }
   .side .item {
-    position: relative; overflow: hidden; isolation: isolate;
+    position: relative; overflow: hidden;
     display: flex; align-items: center; gap: 10px;
     padding: 9px 12px; border-radius: 9px;
     color: var(--muted); text-decoration: none; font-size: 13.5px;
+    background: transparent;
     transition: background .18s var(--ease-std), color .18s var(--ease-std), transform .24s var(--ease-spring);
   }
-  /* the active pill lives on its own layer so it can fade in / out smoothly
-     instead of snapping (gradients can't be transitioned) - identical at rest */
-  .side .item::after {
-    content: ''; position: absolute; inset: 0; border-radius: 9px; z-index: 0;
-    background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
-    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08);
-    opacity: 0; pointer-events: none;
-    transition: opacity .22s var(--ease-std);
-  }
-  /* left oxide bar grows out from the centre (like the History / Downloads rows) */
-  .side .item::before {
-    content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; z-index: 3;
-    border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
-    box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
-    opacity: 0; transform: scaleY(.35); pointer-events: none;
-    transition: transform .3s var(--ease-spring), opacity .18s var(--ease-std);
-  }
-  /* label + icon sit above the active pill / ripple; the ripple itself stays absolute */
-  .side .item > svg, .side .item > span:not(.rip) { position: relative; z-index: 2; }
+  .side .item > svg, .side .item > span { position: relative; z-index: 2; }
   .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease); }
-  /* soft oxide ripple instead of the bright white one (no grey flash over the pill) */
-  .side .item .rip {
-    position: absolute; z-index: 1;
-    background: radial-gradient(circle, rgba(232,151,122,.50) 0%, rgba(201,107,74,.24) 52%, transparent 72%);
-  }
-  .side .item:hover { background: var(--steel-hi); color: var(--bone); }
+  .side .item:not(.active):hover { background: var(--steel-hi); color: var(--bone); }
   .side .item:hover svg { transform: translateX(1.5px); }
   .side .item:active { transform: scale(.985); }
-  .side .item.active { color: var(--bone); background: transparent; }
-  .side .item.active::after { opacity: 1; }
-  .side .item.active::before { opacity: 1; transform: scaleY(1); }
+  .side .item.active { color: var(--bone); }
   .side .item.active svg { stroke: var(--oxide-hi); }
   .side-foot {
     margin-top: 16px; padding: 10px 12px 0; border-top: 1px solid rgba(255,255,255,.06);
@@ -400,6 +397,7 @@
 
 <div class="shell">
   <nav class="side" id="nav" aria-label="Settings sections">
+    <span class="side-ind no-anim" id="sideInd" aria-hidden="true"></span>
     <div class="lbl">Settings</div>
     <a class="item active" href="#autofill" data-sec="autofill">
       <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>
@@ -678,7 +676,7 @@
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
     if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    var host = e.target && e.target.closest && e.target.closest('.btn, .totop, .segbtn, .side .item');
+    var host = e.target && e.target.closest && e.target.closest('.btn, .totop, .segbtn');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
     var size = Math.max(r.width, r.height) * 2.4;
@@ -797,14 +795,38 @@ host.appendChild(s);
     }, 2000);
   };
 
-  // ---- sidebar: smooth scroll + active section on scroll ----
+  // ---- sidebar: sliding active pill + smooth scroll + active section on scroll ----
   var links = Array.prototype.slice.call(document.querySelectorAll('.side .item'));
   var secs = links.map(function (a) { return document.getElementById(a.dataset.sec); });
-  // while a sidebar click is smooth-scrolling to its section the spy would
-  // light up every section it passes through - hold it off until the scroll lands
-  var spyLockUntil = 0, spyUnlock = 0;
+  var sideInd = document.getElementById('sideInd');
+  var activeIdx = 0;
+
+  // position the pill over the active item (measured on change / resize)
+  function placeIndicator(animate) {
+    var a = links[activeIdx];
+    if (!sideInd || !a) return;
+    if (!animate) sideInd.classList.add('no-anim');
+    sideInd.style.transform = 'translateY(' + a.offsetTop + 'px)';
+    sideInd.style.height = a.offsetHeight + 'px';
+    if (!animate) { void sideInd.offsetWidth; sideInd.classList.remove('no-anim'); }
+  }
   function setActive(idx) {
+    if (idx === activeIdx) return;
+    activeIdx = idx;
     links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
+    placeIndicator(true);
+  }
+  // clicking an item smooth-scrolls to its section. The spy stays quiet while
+  // that scroll runs and is released as soon as scrolling stops (no scroll event
+  // for 140 ms, hard cap 1600 ms), then resyncs once - no flicker through
+  // sections even on long scrolls.
+  var clickScrolling = false, clickScrollTimer = 0, clickScrollMax = 0;
+  function endClickScroll() {
+    if (!clickScrolling) return;
+    clickScrolling = false;
+    clearTimeout(clickScrollTimer);
+    clearTimeout(clickScrollMax);
+    if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
   }
   links.forEach(function (a, i) {
     a.addEventListener('click', function (e) {
@@ -812,20 +834,20 @@ host.appendChild(s);
       // a search filter may be hiding the section - clear it first
       if (q.value) { q.value = ''; q.dispatchEvent(new Event('input')); }
       setActive(i);
-      spyLockUntil = Date.now() + 900;
-      clearTimeout(spyUnlock);
-      spyUnlock = setTimeout(function () {
-        spyLockUntil = 0;
-        if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
-      }, 900);
-      if (secs[i]) secs[i].scrollIntoView({ behavior: 'smooth', block: 'start' });
+      clickScrolling = true;
+      clearTimeout(clickScrollTimer);
+      clearTimeout(clickScrollMax);
+      clickScrollTimer = setTimeout(endClickScroll, 140);
+      clickScrollMax = setTimeout(endClickScroll, 1600);
+      var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (secs[i]) secs[i].scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
     });
   });
   // rAF-throttled scroll spy + back-to-top visibility (one layout read per frame max)
   var spyTick = false;
   function spy() {
     spyTick = false;
-    if (Date.now() < spyLockUntil) return;
+    if (clickScrolling) return;
     var best = 0;
     var lastVisible = 0;
     for (var i = 0; i < secs.length; i++) {
@@ -840,9 +862,18 @@ host.appendChild(s);
   var toTop = document.getElementById('toTop');
   addEventListener('scroll', function () {
     if (toTop) toTop.classList.toggle('show', scrollY > 320);
+    if (clickScrolling) {
+      // keep the spy locked until the smooth scroll really stops
+      clearTimeout(clickScrollTimer);
+      clickScrollTimer = setTimeout(endClickScroll, 140);
+      return;
+    }
     if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
   }, { passive: true });
   if (toTop) toTop.onclick = function () { scrollTo({ top: 0, behavior: 'smooth' }); };
+  placeIndicator(false);
+  addEventListener('resize', function () { placeIndicator(false); });
+  addEventListener('load', function () { placeIndicator(false); });
 
   // ---- search settings: filter rows ----
   var q = document.getElementById('q');
