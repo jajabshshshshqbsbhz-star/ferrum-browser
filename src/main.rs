@@ -2453,6 +2453,10 @@ fn materialize_tab(
                     // (for the tab you're on) the molten-edge pour. Built-in
                     // pages load from memory — no indication wanted.
                     "load" => {
+                        // Built-in pages never START a loading bead, but their
+                        // "done" (load|0) is always forwarded: leaving a slow
+                        // web page mid-load for Home/History/Settings would
+                        // otherwise leave that tab's bead pulsing forever.
                         let internal = tabs_cl
                             .borrow()
                             .tabs
@@ -2460,7 +2464,7 @@ fn materialize_tab(
                             .find(|t| t.id == id)
                             .map(|t| !t.internal.is_empty())
                             .unwrap_or(false);
-                        if !internal
+                        if (!internal || arg == "0")
                             && let Some(c) = ch_cl.borrow().clone()
                         {
                             let _ = c.evaluate_script(&format!(
