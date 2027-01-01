@@ -993,6 +993,21 @@ fn main() -> wry::Result<()> {
                 focus_visible(&chrome_run, &tabs_run, &sheet_run);
             }
             Event::UserEvent(Msg::SheetReady) => {
+                // the shell document has run its script: __feSheetHistory &
+                // friends exist now, so the initial history prefetch can
+                // finally be trusted to land (an evaluate before this moment
+                // would be silently dropped into a blank document)
+                {
+                    let mut sh = sheet_run.borrow_mut();
+                    if !sh.hist_fetch {
+                        sh.hist_fetch = true;
+                        let p = proxy_run.clone();
+                        std::thread::spawn(move || {
+                            let (data, _) = history_data();
+                            let _ = p.send_event(Msg::HistoryData(data));
+                        });
+                    }
+                }
                 let (open, kind, view) = {
                     let sh = sheet_run.borrow();
                     (sh.open, sh.kind.clone(), sh.view.clone())
@@ -2313,7 +2328,7 @@ fn ensure_sheet_view(
         sh.view = Some(view.clone());
         sh.ready = false;
         // this fresh shell has no history payload yet ("nothing pushed"):
-        // the next History open (or the prefetch below) fills it
+        // the SheetReady prefetch (and any later open) fills it
         sh.hist_gen = u64::MAX;
         sh.dl_gen = dl_gen;
         sh.set_gen = set_gen;
@@ -2321,16 +2336,11 @@ fn ensure_sheet_view(
         // first layout only has to flip visibility when the panel is closed
         sh.shown = false;
         sh.bounds = (cw, chh);
-        // prefetch history on a worker so the first History open already has
-        // data instead of flashing the loading state
-        if !sh.hist_fetch {
-            sh.hist_fetch = true;
-            let p = proxy.clone();
-            std::thread::spawn(move || {
-                let (data, _) = history_data();
-                let _ = p.send_event(Msg::HistoryData(data));
-            });
-        }
+        // NOTE: no history prefetch here — the shell document hasn't run its
+        // script yet, so an early push would evaluate into a void and be
+        // silently dropped (the History page would sit in its loading state
+        // forever). Msg::SheetReady — fired once the shell's hooks exist —
+        // owns the first fetch.
     }
     tabs.borrow_mut().last_view_change = std::time::Instant::now();
     Some(view)

@@ -376,6 +376,19 @@
   .ck-n { flex: none; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
   .ck-row .btn { height: 24px; padding: 0 9px; font-size: 10.5px; }
   .ck-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 12px; }
+  /* the panel slides open like every other Ferrum surface, its rows stagger
+     in, and a departing row slides out instead of blinking away */
+  .ckbox { animation: ckIn .22s var(--ease-dec); }
+  .ckbox.closing { animation: ckOut .15s var(--ease-std) forwards; }
+  @keyframes ckIn { from { opacity: 0; transform: translateY(-6px); } }
+  @keyframes ckOut { to { opacity: 0; transform: translateY(-4px); } }
+  .ck-row { animation: ckRowIn .26s var(--ease-dec) backwards; animation-delay: calc(min(var(--i, 0), 12) * 18ms); }
+  @keyframes ckRowIn { from { opacity: 0; transform: translateY(4px); } }
+  .ck-row.bye { animation: ckRowBye .18s var(--ease-dec) forwards; pointer-events: none; }
+  @keyframes ckRowBye { to { opacity: 0; transform: translateX(10px); } }
+  .ck-empty.scanning { animation: ckScan 1.2s ease-in-out infinite; }
+  @keyframes ckScan { 50% { opacity: .45; } }
+  .segbtn:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
 
   /* ---------- about hero ---------- */
   .hero { display: flex; align-items: center; gap: 18px; padding: 20px 18px; }
@@ -909,12 +922,40 @@ host.appendChild(s);
   var ckAll = document.getElementById('ckAll');
   var ckSites = []; // [{d:'site', n:count}] — Rust pushes via __feCookieSites
   var ckArmed = 0;
+  var ckLoaded = false; // the list for this box-open is still in flight
+  var ckClosing = 0;    // close animation timer
+  var ckPending = 0;    // delete confirmations in flight (their optimistic view already shows the truth)
 
   function ckEl(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
+  }
+  // Totals + empty state only — used by the surgical delete so surviving
+  // rows (and their entrance animation) are never rebuilt mid-action.
+  function paintCkTotals(shown, cookies) {
+    if (shown === undefined) {
+      var q = ckq.value.trim().toLowerCase();
+      shown = 0; cookies = 0;
+      ckSites.forEach(function (s) {
+        cookies += s.n;
+        if (!q || s.d.indexOf(q) !== -1) shown++;
+      });
+    }
+    ckEmpty.hidden = shown !== 0;
+    if (shown) {
+      ckEmpty.classList.remove('scanning');
+    } else {
+      ckEmpty.textContent = ckLoaded
+        ? 'No cookies yet — sites you visit will keep them here.'
+        : 'Scanning cookies…';
+      ckEmpty.classList.toggle('scanning', !ckLoaded);
+    }
+    ckAll.disabled = !ckSites.length;
+    ckTotal.textContent = ckSites.length
+      ? ckSites.length + (ckSites.length === 1 ? ' site' : ' sites') + ' · ' + cookies + (cookies === 1 ? ' cookie' : ' cookies')
+      : '';
   }
   function paintCkRows() {
     var q = ckq.value.trim().toLowerCase();
@@ -923,8 +964,8 @@ host.appendChild(s);
     ckSites.forEach(function (s) {
       cookies += s.n;
       if (q && s.d.indexOf(q) === -1) return;
-      shown++;
       var row = ckEl('div', 'ck-row');
+      row.style.setProperty('--i', shown); // capped stagger in CSS
       row.setAttribute('role', 'listitem');
       row.appendChild(ckEl('span', 'ck-dot'));
       var site = ckEl('span', 'ck-site', s.d);
@@ -936,32 +977,49 @@ host.appendChild(s);
       del.dataset.site = s.d;
       row.appendChild(del);
       frag.appendChild(row);
+      shown++;
     });
     ckList.textContent = '';
     ckList.appendChild(frag);
-    ckEmpty.hidden = shown !== 0;
-    ckAll.disabled = !ckSites.length;
-    ckTotal.textContent = ckSites.length
-      ? ckSites.length + (ckSites.length === 1 ? ' site' : ' sites') + ' · ' + cookies + (cookies === 1 ? ' cookie' : ' cookies')
-      : '';
+    paintCkTotals(shown, cookies);
   }
   cookieBtn.onclick = function () {
-    var opening = cookieBox.hidden;
-    cookieBox.hidden = !opening;
-    if (opening) {
+    if (ckClosing) { clearTimeout(ckClosing); ckClosing = 0; }
+    if (cookieBox.hidden) {
+      cookieBox.classList.remove('closing');
+      cookieBox.hidden = false;
+      ckLoaded = false; // fresh scan on every open — it only costs when you look
       send('cookies|list');
+      // paint the scanning state NOW (rows from the last view can stay
+      // visible; an empty jar shows "Scanning cookies…" instead of a
+      // premature "no cookies" while the enumeration is in flight)
+      paintCkTotals();
       try { ckq.focus(); } catch (e) {}
+    } else {
+      cookieBox.classList.add('closing');
+      ckClosing = setTimeout(function () {
+        cookieBox.hidden = true;
+        cookieBox.classList.remove('closing');
+        ckClosing = 0;
+      }, 150);
     }
   };
   ckq.addEventListener('input', paintCkRows);
-  // per-site delete: optimistic row removal, Rust replies with the fresh list
+  // per-site delete: the row slides out and the totals drop with it — the
+  // Rust push repaints the exact same survivors, so nothing flickers
   ckList.addEventListener('click', function (e) {
     var btn = e.target && e.target.closest ? e.target.closest('.btn[data-site]') : null;
     if (!btn) return;
     var site = btn.dataset.site;
     send('cookies|delsite:' + site);
+    ckPending++;
+    var row = btn.closest ? btn.closest('.ck-row') : null;
+    if (row) {
+      row.classList.add('bye');
+      setTimeout(function () { row.remove(); }, 190);
+    }
     ckSites = ckSites.filter(function (s) { return s.d !== site; });
-    paintCkRows();
+    paintCkTotals();
   });
   function disarmCkAll() {
     clearTimeout(ckArmed);
@@ -982,10 +1040,20 @@ host.appendChild(s);
     clearTimeout(ckArmed);
     disarmCkAll();
     send('cookies|delall');
+    ckPending++;
     ckSites = [];
     paintCkRows();
   };
   window.__feCookieSites = function (sites) {
+    ckLoaded = true;
+    // a delete's confirmation carries exactly the rows the optimistic view
+    // already shows — rebuilding now would cancel the slide-out animation
+    // mid-flight and replay every survivor's entrance stagger
+    if (ckPending > 0) {
+      ckPending--;
+      ckSites = sites || [];
+      return;
+    }
     ckSites = sites || [];
     disarmCkAll();
     paintCkRows();
