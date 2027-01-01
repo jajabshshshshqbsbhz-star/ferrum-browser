@@ -2464,7 +2464,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.30.0";
+const APP_VERSION: &str = "0.3.2";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.
@@ -2661,23 +2661,6 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             "New Home shader",
             "Flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)",
         )],
-    ),
-    (
-        "0.3.2",
-        &[
-            (
-                "Settings UI polish",
-                "Sliding search-engine pill, staggered sidebar entrance, animated no-match state with a Clear search button, floating back-to-top button, 'saved automatically' indicator",
-            ),
-            (
-                "Settings shortcuts",
-                "Press / to jump to the search field (Esc clears the filter first)",
-            ),
-            (
-                "Settings performance",
-                "Scroll-spy does one layout read per frame, no blur pass on the sticky bar, lighter hover repaints",
-            ),
-        ],
     ),
     (
         "0.3.3",
@@ -2877,7 +2860,7 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "0.30.0",
+        "0.3.2",
         &[
             (
                 "Drag tabs to reorder them",
