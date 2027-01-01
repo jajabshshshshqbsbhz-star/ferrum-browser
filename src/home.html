@@ -154,6 +154,13 @@
     transition: transform .28s var(--ease-spring), border-color .18s var(--ease-std), box-shadow .2s var(--ease-std), background .18s var(--ease-std);
     animation: rise .32s var(--ease-dec) backwards;
   }
+  .bm-chip::after {
+    content: ''; position: absolute; top: -30%; bottom: -30%; left: 0; width: 45%;
+    background: linear-gradient(100deg, transparent 10%, rgba(255,255,255,.10) 50%, transparent 90%);
+    transform: translateX(-180%) skewX(-18deg);
+    opacity: 0; pointer-events: none;
+  }
+  .bm-chip:hover::after { animation: tileSheen .7s var(--ease-dec); }
   .bm-chip:hover { transform: translateY(-2px) scale(1.02); border-color: var(--oxide); background: rgba(31,36,43,.65); box-shadow: 0 6px 18px rgba(0,0,0,.38), 0 0 14px rgba(201,107,74,.28); }
   .bm-chip:active { transform: scale(.96); transition-duration: .06s; }
   .bm-chip:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }

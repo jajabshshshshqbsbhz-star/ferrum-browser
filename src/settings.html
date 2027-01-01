@@ -81,7 +81,10 @@
     padding: 15px 32px 13px;
     /* opaque gradient instead of backdrop-filter — no blur pass on every scroll frame */
     background: linear-gradient(180deg, rgba(16,18,22,.985) 84%, rgba(16,18,22,0));
+    transition: box-shadow .22s var(--ease-std);
   }
+  /* once the page scrolls, a hairline under the sticky bar separates content */
+  .top.scrolled { box-shadow: 0 1px 0 rgba(255,255,255,.06), 0 12px 26px -20px rgba(0,0,0,.55); }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
   .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
   .brand .fe span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.5); }
@@ -1073,6 +1076,13 @@ host.appendChild(s);
   // jump to Home and pop the full What's-new changelog
   document.getElementById('viewWhatsNew').onclick = function () { send('whatsnew|'); };
   // close this sheet (button or Esc) - back to the page underneath
+  // hairline under the sticky top bar once the page is scrolled
+  var topBar = document.querySelector('.top');
+  var topScrolled = false;
+  addEventListener('scroll', function () {
+    var sc = (window.scrollY || document.documentElement.scrollTop || 0) > 4;
+    if (sc !== topScrolled && topBar) { topScrolled = sc; topBar.classList.toggle('scrolled', sc); }
+  }, { passive: true });
   var sheetClose = document.getElementById('sheetClose');
   if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });

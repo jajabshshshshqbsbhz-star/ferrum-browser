@@ -282,6 +282,9 @@
 
   .gauge.active { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
   .gauge.active svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
+  /* the Home button stays lit while the Home page is what you're looking at */
+  #home.on { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
+  #home.on svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.5)); }
 
   .ram {
     font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; color: var(--muted);
@@ -1567,6 +1570,8 @@ host.appendChild(s);
   window.ferrumPage = function (kind) {
     isHomePage = (kind === 'home');
     shaderApi.setPage(isHomePage);
+    var hb = document.getElementById('home');
+    if (hb) hb.classList.toggle('on', isHomePage);
   };
 
   var panelOpenAnim = 0;
