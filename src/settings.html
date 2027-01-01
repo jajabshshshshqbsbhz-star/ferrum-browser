@@ -354,6 +354,29 @@
   .segbtn:active { transform: scale(.93); transition-duration: .05s; }
   .segbtn.on { color: var(--bone); }
 
+  /* ---------- cookies and site data ---------- */
+  .ckbox { margin: 2px 10px 10px; border: 1px solid var(--line); border-radius: 12px;
+    background: rgba(10,13,16,.55); overflow: hidden; }
+  .ck-top { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
+    border-bottom: 1px solid var(--line); }
+  .ck-q { flex: 1; min-width: 0; height: 30px; padding: 0 12px; border-radius: 8px;
+    background: rgba(10,13,16,.7); border: 1px solid var(--line); color: var(--bone);
+    font: 12.5px "Segoe UI", system-ui, sans-serif; outline: none; }
+  .ck-q:focus { border-color: var(--oxide-dim); box-shadow: 0 0 0 2px rgba(201,107,74,.14); }
+  .ck-total { flex: none; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
+  .btn.sm { height: 28px; padding: 0 10px; font-size: 11px; }
+  .ck-list { max-height: 264px; overflow-y: auto; }
+  .ck-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; }
+  .ck-row + .ck-row { border-top: 1px solid rgba(255,255,255,.04); }
+  .ck-row:hover { background: rgba(255,255,255,.025); }
+  .ck-dot { flex: none; width: 7px; height: 7px; border-radius: 99px;
+    background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.35); }
+  .ck-site { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 12.5px "Segoe UI", system-ui, sans-serif; color: var(--bone); }
+  .ck-n { flex: none; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
+  .ck-row .btn { height: 24px; padding: 0 9px; font-size: 10.5px; }
+  .ck-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 12px; }
+
   /* ---------- about hero ---------- */
   .hero { display: flex; align-items: center; gap: 18px; padding: 20px 18px; }
   .hero .mark {
@@ -506,6 +529,21 @@
         </div>
         <div class="row">
           <div class="txt">
+            <div class="t">Keep history up to</div>
+            <div class="s">How many pages Ferrum remembers — 10,000 by default, 100,000 at the max. The History page stays fast at any size.</div>
+          </div>
+          <div class="ctl">
+            <div class="seg" id="hlSeg" role="radiogroup" aria-label="History page limit">
+              <span class="seg-ind" id="hlInd" aria-hidden="true"></span>
+              <button class="segbtn {{HL_1K}}" role="radio" aria-checked="false" data-hl="1000">1k</button>
+              <button class="segbtn {{HL_10K}}" role="radio" aria-checked="false" data-hl="10000">10k</button>
+              <button class="segbtn {{HL_50K}}" role="radio" aria-checked="false" data-hl="50000">50k</button>
+              <button class="segbtn {{HL_100K}}" role="radio" aria-checked="false" data-hl="100000">100k</button>
+            </div>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
             <div class="t">History</div>
             <div class="s">Search, reopen and remove the pages you've visited.</div>
           </div>
@@ -536,6 +574,37 @@
           <div class="ctl">
             <button class="btn danger" id="clearHistory">Clear history</button>
           </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Clear cookies on exit</div>
+            <div class="s">Signs you out of every site when Ferrum closes. Saved passwords and history are kept.</div>
+          </div>
+          <div class="ctl">
+            <span class="state {{COOKIECLEAR_CLASS}}" id="cookieClearState"></span>
+            <button class="switch {{COOKIECLEAR_CLASS}}" id="swCookieClear" role="switch" aria-checked="{{COOKIECLEAR_ARIA}}" aria-label="Clear cookies on exit"><span class="knob"></span></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Cookies and site data</div>
+            <div class="s">Cookies remember your sign-ins and site settings. See which sites keep them here, then delete one site's or all of them.</div>
+          </div>
+          <div class="ctl">
+            <button class="btn" id="cookieBtn">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9h.01M14.5 10h.01M9 13.5h.01M14 14.5h.01M11.5 16h.01"/></svg>
+              Manage cookies
+            </button>
+          </div>
+        </div>
+        <div class="ckbox" id="cookieBox" hidden>
+          <div class="ck-top">
+            <input id="ckq" type="text" class="ck-q" placeholder="Filter sites" spellcheck="false" autocomplete="off" aria-label="Filter cookie sites">
+            <span class="ck-total" id="ckTotal"></span>
+            <button class="btn danger sm" id="ckAll" type="button">Delete all</button>
+          </div>
+          <div class="ck-list" id="ckList" role="list" aria-label="Cookie sites"></div>
+          <div class="ck-empty" id="ckEmpty" hidden>No cookies yet — sites you visit will keep them here.</div>
         </div>
       </div>
     </section>
@@ -721,7 +790,8 @@ host.appendChild(s);
   // ---- switches ----
   function paintState(key, on) {
     var st = document.getElementById(key === 'autofill' ? 'autofillState'
-      : key === 'history' ? 'historyState' : 'sessionState');
+      : key === 'history' ? 'historyState'
+      : key === 'cookieclear' ? 'cookieClearState' : 'sessionState');
     if (st) { st.textContent = on ? 'On' : 'Off'; st.classList.toggle('on', on); }
   }
   function wireSwitch(id, key) {
@@ -740,11 +810,13 @@ host.appendChild(s);
   wireSwitch('swAutofill', 'autofill');
   wireSwitch('swHistory', 'history');
   wireSwitch('swSession', 'session');
+  wireSwitch('swCookieClear', 'cookieclear');
   // Rust calls this when the Fe Control panel flips a switch while Settings is
   // open, so the two UIs can never disagree
   window.ferrumApplySetting = function (key, on) {
     var el = key === 'autofill' ? document.getElementById('swAutofill')
       : key === 'history' ? document.getElementById('swHistory')
+      : key === 'cookieclear' ? document.getElementById('swCookieClear')
       : key === 'session' ? document.getElementById('swSession') : null;
     if (!el) return;
     el.classList.toggle('on', !!on);
@@ -789,6 +861,135 @@ host.appendChild(s);
   moveSeg();
   addEventListener('resize', moveSeg);
   addEventListener('load', moveSeg);
+
+  // ---- history retention (same segmented-control pattern as the engine) ----
+  var hlSeg = document.getElementById('hlSeg');
+  var hlInd = document.getElementById('hlInd');
+  var hlBtns = hlSeg ? Array.prototype.slice.call(hlSeg.querySelectorAll('.segbtn')) : [];
+  function moveHl() {
+    var on = hlSeg.querySelector('.segbtn.on');
+    for (var i = 0; i < hlBtns.length; i++) hlBtns[i].setAttribute('aria-checked', hlBtns[i] === on ? 'true' : 'false');
+    if (!on) { hlInd.style.width = '0px'; return; }
+    var sr = hlSeg.getBoundingClientRect(), br = on.getBoundingClientRect();
+    // hidden by the settings search filter: keep the last geometry instead of collapsing to 0
+    if (!sr.width || !br.width) return;
+    hlInd.style.width = br.width + 'px';
+    hlInd.style.transform = 'translateX(' + (br.left - sr.left - hlSeg.clientLeft) + 'px)';
+  }
+  hlBtns.forEach(function (b) {
+    b.addEventListener('click', function () {
+      if (b.classList.contains('on')) return;
+      hlBtns.forEach(function (x) { x.classList.toggle('on', x === b); });
+      moveHl();
+      send('set|historylimit:' + b.dataset.hl);
+    });
+  });
+  hlSeg.addEventListener('keydown', function (e) {
+    var dir = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1
+      : (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 0;
+    if (!dir) return;
+    var i = hlBtns.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    var next = hlBtns[(i + dir + hlBtns.length) % hlBtns.length];
+    next.focus();
+    next.click();
+  });
+  moveHl();
+  addEventListener('resize', moveHl);
+  addEventListener('load', moveHl);
+
+  // ---- cookies and site data (Privacy) ----
+  var cookieBox = document.getElementById('cookieBox');
+  var cookieBtn = document.getElementById('cookieBtn');
+  var ckList = document.getElementById('ckList');
+  var ckEmpty = document.getElementById('ckEmpty');
+  var ckTotal = document.getElementById('ckTotal');
+  var ckq = document.getElementById('ckq');
+  var ckAll = document.getElementById('ckAll');
+  var ckSites = []; // [{d:'site', n:count}] — Rust pushes via __feCookieSites
+  var ckArmed = 0;
+
+  function ckEl(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text !== undefined && text !== null) n.textContent = text;
+    return n;
+  }
+  function paintCkRows() {
+    var q = ckq.value.trim().toLowerCase();
+    var frag = document.createDocumentFragment();
+    var shown = 0, cookies = 0;
+    ckSites.forEach(function (s) {
+      cookies += s.n;
+      if (q && s.d.indexOf(q) === -1) return;
+      shown++;
+      var row = ckEl('div', 'ck-row');
+      row.setAttribute('role', 'listitem');
+      row.appendChild(ckEl('span', 'ck-dot'));
+      var site = ckEl('span', 'ck-site', s.d);
+      site.title = s.d;
+      row.appendChild(site);
+      row.appendChild(ckEl('span', 'ck-n', s.n + (s.n === 1 ? ' cookie' : ' cookies')));
+      var del = ckEl('button', 'btn danger sm', 'Delete');
+      del.type = 'button';
+      del.dataset.site = s.d;
+      row.appendChild(del);
+      frag.appendChild(row);
+    });
+    ckList.textContent = '';
+    ckList.appendChild(frag);
+    ckEmpty.hidden = shown !== 0;
+    ckAll.disabled = !ckSites.length;
+    ckTotal.textContent = ckSites.length
+      ? ckSites.length + (ckSites.length === 1 ? ' site' : ' sites') + ' · ' + cookies + (cookies === 1 ? ' cookie' : ' cookies')
+      : '';
+  }
+  cookieBtn.onclick = function () {
+    var opening = cookieBox.hidden;
+    cookieBox.hidden = !opening;
+    if (opening) {
+      send('cookies|list');
+      try { ckq.focus(); } catch (e) {}
+    }
+  };
+  ckq.addEventListener('input', paintCkRows);
+  // per-site delete: optimistic row removal, Rust replies with the fresh list
+  ckList.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('.btn[data-site]') : null;
+    if (!btn) return;
+    var site = btn.dataset.site;
+    send('cookies|delsite:' + site);
+    ckSites = ckSites.filter(function (s) { return s.d !== site; });
+    paintCkRows();
+  });
+  function disarmCkAll() {
+    clearTimeout(ckArmed);
+    ckAll.dataset.armed = '';
+    ckAll.classList.remove('armed');
+    ckAll.textContent = 'Delete all';
+  }
+  ckAll.onclick = function () {
+    if (!ckSites.length) return;
+    if (!ckAll.dataset.armed) {
+      ckAll.dataset.armed = '1';
+      ckAll.classList.add('armed');
+      ckAll.textContent = 'Click again to delete';
+      clearTimeout(ckArmed);
+      ckArmed = setTimeout(disarmCkAll, 4000);
+      return;
+    }
+    clearTimeout(ckArmed);
+    disarmCkAll();
+    send('cookies|delall');
+    ckSites = [];
+    paintCkRows();
+  };
+  window.__feCookieSites = function (sites) {
+    ckSites = sites || [];
+    disarmCkAll();
+    paintCkRows();
+  };
 
   // ---- actions ----
   document.getElementById('openHistory').onclick = function () { send('nav|history'); };
@@ -1083,6 +1284,8 @@ host.appendChild(s);
   });
   var segSec = seg && seg.closest ? seg.closest('.sec') : null;
   var segShown = segSec ? segSec.style.display !== 'none' : true;
+  var hlSec2 = document.getElementById('hlSeg');
+  var hlShown = hlSec2 && hlSec2.closest ? hlSec2.closest('.sec').style.display !== 'none' : true;
   var noMatchShown = false;
   q.addEventListener('input', function () {
     var s = q.value.trim().toLowerCase();
@@ -1105,6 +1308,13 @@ host.appendChild(s);
     // the engine pill only needs re-measuring when its own section appears/disappears
     var nowShown = segSec ? segSec.style.display !== 'none' : true;
     if (nowShown !== segShown) { segShown = nowShown; moveSeg(); }
+    // same for the history-limit pill, and the cookie panel follows its
+    // opener row (hiding it keeps a filtered view from orphaning the panel)
+    var hlSec = hlSeg && hlSeg.closest ? hlSeg.closest('.sec') : null;
+    var hlNow = hlSec ? hlSec.style.display !== 'none' : true;
+    if (hlNow !== hlShown) { hlShown = hlNow; moveHl(); }
+    var ckRow = cookieBtn && cookieBtn.closest ? cookieBtn.closest('.row') : null;
+    if (ckRow && !cookieBox.hidden) cookieBox.hidden = !ckRow._hit;
   });
 
   // ---- embedded sheet-shell hooks: settings sync, reset, entrance replay ----
@@ -1113,9 +1323,13 @@ host.appendChild(s);
     window.ferrumApplySetting('autofill', !!o.autofill);
     window.ferrumApplySetting('history', !!o.history);
     window.ferrumApplySetting('session', !!o.session);
+    window.ferrumApplySetting('cookieclear', !!o.cookieclear);
     var eng = ['google', 'ddg', 'bing'][o.engine | 0] || 'google';
     segBtns.forEach(function (b) { b.classList.toggle('on', b.dataset.engine === eng); });
     moveSeg();
+    var hl = o.histlimit | 0;
+    hlBtns.forEach(function (b) { b.classList.toggle('on', Number(b.dataset.hl) === hl); });
+    moveHl();
   };
   window.__fePageReset = function () {
     resetClearBtn();
