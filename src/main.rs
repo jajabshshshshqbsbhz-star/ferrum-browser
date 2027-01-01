@@ -98,6 +98,9 @@ enum Msg {
     PrewarmTab,
     /// The chrome document finished loading its script: push the first layout.
     ChromeReady,
+    /// The user closed the find bar: give the keyboard back to the page
+    /// (unless Fe Control still wants it).
+    FindClosed,
     /// Settings → "View changes": bring up Home and pop the full changelog.
     OpenWhatsNew,
     /// Ctrl+Shift+T — reopen the last closed tab
@@ -525,6 +528,10 @@ fn main() -> wry::Result<()> {
                                     ));
                                 }
                             }
+                            if arg == "close" {
+                                // closing the find bar hands the keyboard back to the page
+                                let _ = proxy_ch.send_event(Msg::FindClosed);
+                            }
                         }
                         // Page zoom: per-tab factor, 10% steps, 25%..300%
                         // (ignored while a built-in sheet covers the page)
@@ -885,6 +892,16 @@ fn main() -> wry::Result<()> {
                 panel_open.set(open);
                 let s = window.inner_size();
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, open, &sheet_run);
+                // closing Fe Control returns the keyboard to the visible page
+                if !open {
+                    focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
+            }
+            Event::UserEvent(Msg::FindClosed) => {
+                // Fe Control is a chrome-layer overlay: keep the keyboard on it
+                if !panel_open.get() {
+                    focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
             }
             Event::UserEvent(Msg::Modal(open)) => {
                 // modal lives in the chrome webview (behind the content webview):
