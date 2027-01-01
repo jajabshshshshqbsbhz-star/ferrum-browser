@@ -1832,7 +1832,7 @@ host.appendChild(s);
         delete tabEls[id];
         delete loadingTabs[id];
         gone.classList.add('closing');
-        setTimeout(function () { gone.remove(); updateTabInd(); }, 190);
+        setTimeout(function () { gone.remove(); updateTabInd(); updateStripFade(); }, 190);
       }
     });
     // keep DOM order identical to the model, without moving nodes needlessly
@@ -2416,12 +2416,17 @@ host.appendChild(s);
     fsPulse(on ? 'fs-enter' : 'fs-exit');
   };
 
-  // Esc hierarchy: close the find bar, then the Fe Control panel
-  // (built-in pages are tabs now — their own Esc clears search first)
+  // Esc hierarchy (same order as the chrome keydown handler): dialog, find
+  // bar, Fe Control panel, sheet, fullscreen
   window.ferrumEsc = function () {
+    var awm = document.getElementById('atWarnModal');
+    if (awm && awm.classList.contains('show')) { document.getElementById('atWarnNo').click(); return; }
+    var wm = document.getElementById('warnModal');
+    if (wm && wm.classList.contains('show')) { document.getElementById('warnNo').click(); return; }
     if (findOpen) { closeFind(); return; }
     if (panel.classList.contains('open')) { togglePanel(false); return; }
-    if (sheetOpen) send('sheet|close');
+    if (sheetOpen) { send('sheet|close'); return; }
+    if (isFullscreen) send('win|fullscreen');
   };
 
   // one call from Rust keeps address bar + zoom chip + bookmark star in sync
@@ -2659,18 +2664,29 @@ host.appendChild(s);
   // replies ferrumModalShown), and the page comes back only after the
   // fade-out has finished - otherwise the dialog overlaps the page mid-fade.
   var modalShownCb = null;
+  var modalShowToken = 0;
   window.ferrumModalShown = function () {
     if (modalShownCb) { var f = modalShownCb; modalShownCb = null; f(); }
   };
   function openModal(modal, onShown) {
-    modalShownCb = function () { modal.classList.add('show'); if (onShown) onShown(); };
+    // token: a late reply / fallback timer from a dialog that was closed (or
+    // replaced) meanwhile must never add .show to the wrong dialog
+    var token = ++modalShowToken;
+    modalShownCb = function () {
+      if (token !== modalShowToken) return;
+      modal.classList.add('show');
+      if (onShown) onShown();
+    };
     send('win|modal1');
     // safety: if the shell never replies, still show the dialog
     setTimeout(function () {
+      if (token !== modalShowToken) return;
       if (modalShownCb) { var f = modalShownCb; modalShownCb = null; f(); }
     }, 160);
   }
   function closeModal(modal, onClosed) {
+    modalShowToken++; // cancel any pending open reply / fallback for this dialog
+    modalShownCb = null;
     modal.classList.remove('show');
     // .modal fades over 180ms - let it finish before the page comes back
     setTimeout(function () { send('win|modal0'); if (onClosed) onClosed(); }, 195);

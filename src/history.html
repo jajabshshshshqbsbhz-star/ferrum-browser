@@ -542,6 +542,11 @@ host.appendChild(s);
   }
   if (sideBar) sideBar.addEventListener('scroll', updateSideFade, { passive: true });
   addEventListener('resize', updateSideFade);
+  if (window.ResizeObserver && sideBar) {
+    // the sheet preloads History as a hidden iframe: re-check the clipped
+    // chip edges the moment the page gets real layout
+    try { new ResizeObserver(updateSideFade).observe(sideBar); } catch (e) {}
+  }
 
   // Rows are rendered in CHUNKS: the full match list is computed over the
   // in-memory DATA in one fast scan (100,000 pages ≈ a few ms), but only the
@@ -999,6 +1004,7 @@ host.appendChild(s);
     state.day = 'all';
     q.value = '';
     applyFilter();
+    updateSideFade();
   };
   window.__fePageEnter = function () {
     var els = document.querySelectorAll('.shell, .top');
@@ -1007,6 +1013,7 @@ host.appendChild(s);
       void els[i].offsetWidth;
       els[i].style.animation = '';
     }
+    updateSideFade();
   };
 
   buildAll();

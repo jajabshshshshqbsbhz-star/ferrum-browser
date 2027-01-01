@@ -855,6 +855,7 @@ host.appendChild(s);
   var segInd = document.getElementById('segInd');
   var segBtns = Array.prototype.slice.call(document.querySelectorAll('#engineSeg .segbtn'));
   function moveSeg() {
+    if (!seg || !segInd) return;
     var on = seg.querySelector('.segbtn.on');
     for (var i = 0; i < segBtns.length; i++) segBtns[i].setAttribute('aria-checked', segBtns[i] === on ? 'true' : 'false');
     if (!on) { segInd.style.width = '0px'; return; }
@@ -892,6 +893,7 @@ host.appendChild(s);
   var hlInd = document.getElementById('hlInd');
   var hlBtns = hlSeg ? Array.prototype.slice.call(hlSeg.querySelectorAll('.segbtn')) : [];
   function moveHl() {
+    if (!hlSeg || !hlInd) return;
     var on = hlSeg.querySelector('.segbtn.on');
     for (var i = 0; i < hlBtns.length; i++) hlBtns[i].setAttribute('aria-checked', hlBtns[i] === on ? 'true' : 'false');
     if (!on) { hlInd.style.width = '0px'; return; }
