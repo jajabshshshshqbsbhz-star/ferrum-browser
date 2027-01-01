@@ -1139,8 +1139,8 @@
     s.style.width = s.style.height = size + 'px';
     s.style.left = (e.clientX - r.left) + 'px';
     s.style.top = (e.clientY - r.top) + 'px';
-        Array.prototype.forEach.call(host.querySelectorAll('.rip'), function (x) { x.remove(); }); // one ripple at a time (no bright pile-up when spamming)
-host.appendChild(s);
+    Array.prototype.forEach.call(host.querySelectorAll('.rip'), function (x) { x.remove(); }); // one ripple at a time (no bright pile-up when spamming)
+    host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
     setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
@@ -1686,6 +1686,24 @@ host.appendChild(s);
     }
   });
   document.addEventListener('keydown', function (e) {
+    // A warning dialog is modal: until it is answered, keys must not reach
+    // browser shortcuts or the Home typing relay behind the hidden page.
+    // Esc cancels (same as the Cancel button); Tab / Enter / Space still reach
+    // the dialog's own buttons (Tab is trapped by the dialog's key handler).
+    var am = document.getElementById('atWarnModal');
+    var wm = document.getElementById('warnModal');
+    var modalOpen = (am && am.classList.contains('show')) ? am
+      : (wm && wm.classList.contains('show')) ? wm : null;
+    if (modalOpen) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        var cancel = document.getElementById(modalOpen.id === 'atWarnModal' ? 'atWarnNo' : 'warnNo');
+        if (cancel) cancel.click();
+      } else if (e.key !== 'Tab' && e.key !== 'Enter' && e.key !== ' ' && e.key !== 'Spacebar') {
+        e.preventDefault();
+      }
+      return;
+    }
     var mod = e.ctrlKey || e.metaKey;
     var k = (e.key || '').toLowerCase();
     var code = e.code || '';
@@ -1708,10 +1726,6 @@ host.appendChild(s);
     else if (mod && (k === '-' || k === '_' || code === 'NumpadSubtract')) name = 'zoomout';
     else if (mod && (k === '0' || code === 'Numpad0')) name = 'zoomreset';
     else if (e.key === 'Escape') {
-      var awm = document.getElementById('atWarnModal');
-      if (awm && awm.classList.contains('show')) { document.getElementById('atWarnNo').click(); return; }
-      var wm = document.getElementById('warnModal');
-      if (wm && wm.classList.contains('show')) { document.getElementById('warnNo').click(); return; }
       if (findOpen) { closeFind(); return; }
       if (panel.classList.contains('open')) { togglePanel(false); return; }
       if (sheetOpen) { send('sheet|close'); return; }
@@ -2411,6 +2425,9 @@ host.appendChild(s);
       case 'zoomin': send('zoom|in'); break;
       case 'zoomout': send('zoom|out'); break;
       case 'zoomreset': send('zoom|reset'); break;
+      // Esc relayed from a focused web page: same dismiss hierarchy as the
+      // chrome layer's own Esc key (find -> panel -> sheet -> fullscreen -> stop)
+      case 'esc': window.ferrumEsc(); break;
     }
   };
 
@@ -2820,8 +2837,8 @@ host.appendChild(s);
   })();
 
   // Auto trim - when Ferrum's RAM stays above this limit for the chosen delay
-  // (0.1 s / 2 s / 4 s / 8 s), Rust runs Trim RAM on its own. Under 100 MB
-  // asks first (pages could thrash).
+  // (Instant = a 100 ms loop while over the limit, or 0.1 / 2 / 4 / 8 s),
+  // Rust runs Trim RAM on its own. Under 100 MB asks first (pages could thrash).
   (function () {
     var sw = document.getElementById('atSw');
     var row = document.getElementById('atRow');

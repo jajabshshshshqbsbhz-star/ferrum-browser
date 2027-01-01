@@ -325,6 +325,18 @@
   .hit .rm svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .hit .rm:hover { background: rgba(179,57,42,.3); color: #fff; box-shadow: 0 0 10px rgba(179,57,42,.35); transform: scale(1.08); }
   .hit .rm:active { transform: scale(.9); }
+  /* removing a row: it collapses out instead of vanishing (collapseRow sets
+     an explicit start height so height animates from its real size to 0 and
+     the rows below glide up) */
+  .hit.removing {
+    pointer-events: none;
+    height: 0 !important;
+    min-height: 0;
+    padding-top: 0; padding-bottom: 0;
+    opacity: 0;
+    transform: translateX(-14px);
+    transition: height .2s var(--ease-dec), padding .2s var(--ease-dec), opacity .15s ease, transform .2s var(--ease-dec);
+  }
 
   /* ---------- empty ---------- */
   .empty { display: none; text-align: center; padding: 34px 20px 40px; }
@@ -437,8 +449,8 @@
     s.style.width = s.style.height = size + 'px';
     s.style.left = (e.clientX - r.left) + 'px';
     s.style.top = (e.clientY - r.top) + 'px';
-        Array.prototype.forEach.call(host.querySelectorAll('.rip'), function (x) { x.remove(); }); // one ripple at a time (no bright pile-up when spamming)
-host.appendChild(s);
+    Array.prototype.forEach.call(host.querySelectorAll('.rip'), function (x) { x.remove(); }); // one ripple at a time (no bright pile-up when spamming)
+    host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
     setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
@@ -608,6 +620,17 @@ host.appendChild(s);
       from = at + q.length;
     }
     if (from < text.length) parent.appendChild(document.createTextNode(text.slice(from)));
+  }
+
+  // Collapse a removed row out of its card (explicit start height -> 0) so
+  // the rows below glide up instead of jumping. Reduced motion: remove at once.
+  function collapseRow(row) {
+    if (!row || !row.isConnected) return;
+    if (reduceMotionMq.matches) { row.remove(); return; }
+    row.style.height = row.offsetHeight + 'px';
+    void row.offsetHeight;
+    row.classList.add('removing');
+    setTimeout(function () { row.remove(); }, 240);
   }
 
   function makeRow(e) {
@@ -793,13 +816,22 @@ host.appendChild(s);
     allItem.classList.toggle('active', state.day === 'all');
     allItem.setAttribute('aria-pressed', state.day === 'all' ? 'true' : 'false');
     // sidebar counts follow the search text (ignoring the picked day); days
-    // with no matching pages dim back
-    var sideCounts = {}, sideTotal = 0;
-    for (var di = 0; di < DATA.length; di++) {
-      var de = DATA[di];
-      if (!q || de._s.indexOf(q) !== -1) {
-        sideCounts[de._k] = (sideCounts[de._k] || 0) + 1;
-        sideTotal++;
+    // with no matching pages dim back. With "All history" picked, byDay above
+    // already is exactly that count (vis only filters by q when day is "all"),
+    // so skip a second full pass over up to 100k rows on every keystroke.
+    var sideCounts, sideTotal;
+    if (state.day === 'all') {
+      sideCounts = byDay;
+      sideTotal = total;
+    } else {
+      sideCounts = {};
+      sideTotal = 0;
+      for (var di = 0; di < DATA.length; di++) {
+        var de = DATA[di];
+        if (!q || de._s.indexOf(q) !== -1) {
+          sideCounts[de._k] = (sideCounts[de._k] || 0) + 1;
+          sideTotal++;
+        }
       }
     }
     cntAll.textContent = sideTotal;
@@ -900,11 +932,12 @@ host.appendChild(s);
     var out = [];
     for (var i = 0; i < DATA.length; i++) if (DATA[i].u !== url) out.push(DATA[i]);
     DATA = out;
+    var gone = [];
     for (var gi = 0; gi < groups.length; gi++) {
       var g = groups[gi];
       for (var k = g.rows.length - 1; k >= 0; k--) {
         if (g.rows[k]._u === url) {
-          g.rows[k].remove();
+          gone.push(g.rows[k]);
           g.rows.splice(k, 1);
         }
       }
@@ -917,6 +950,9 @@ host.appendChild(s);
         groups.splice(gj, 1);
       }
     }
+    // rows inside surviving groups collapse out smoothly (rows of a folded
+    // group already left the DOM with their card)
+    for (var gr = 0; gr < gone.length; gr++) collapseRow(gone[gr]);
     curGroup = groups.length ? groups[groups.length - 1] : null;
     // the surviving rows are exactly the first `live` matches of the new
     // list (removal never reorders), so the window keeps its position

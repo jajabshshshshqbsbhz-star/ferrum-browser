@@ -3572,6 +3572,15 @@ fn run_shortcut(
                 ));
             }
         }
+        "esc" => {
+            // Esc from a focused web page: run the chrome layer's dismiss
+            // hierarchy (find -> panel -> sheet -> fullscreen -> stop loading)
+            // without moving keyboard focus off the page
+            if let Some(c) = chrome {
+                let _ =
+                    c.evaluate_script("window.ferrumShortcut && window.ferrumShortcut(\"esc\")");
+            }
+        }
         _ => {}
     }
 }
@@ -4162,16 +4171,35 @@ fn start_instant_trim_loop() {
     std::thread::spawn(|| {
         let mut seen_gen = 0u64;
         let mut trims_left = 0u32;
+        let mut idle = true;
         loop {
-            std::thread::sleep(Duration::from_millis(100));
+            // Idle (Instant mode off, or the tree is under the limit): poll
+            // slowly - 4 wakeups/s instead of 10 - and only switch to the
+            // 100 ms trim cadence while a meter tick reports an over-limit tree.
             if INSTANT_TRIM_OVER.load(Ordering::Relaxed) == 0 {
                 trims_left = 0;
+                idle = true;
+                std::thread::sleep(Duration::from_millis(250));
                 continue;
+            }
+            if idle {
+                // first trim right away (bounded by the 250 ms idle poll) so
+                // turning Instant on reacts without an extra 100 ms delay
+                idle = false;
+                seen_gen = INSTANT_TRIM_GEN.load(Ordering::Relaxed);
+                trims_left = 10;
+            } else {
+                std::thread::sleep(Duration::from_millis(100));
+                if INSTANT_TRIM_OVER.load(Ordering::Relaxed) == 0 {
+                    trims_left = 0;
+                    idle = true;
+                    continue;
+                }
             }
             let tick = INSTANT_TRIM_GEN.load(Ordering::Relaxed);
             if tick != seen_gen {
                 seen_gen = tick;
-                trims_left = 10; // one trim per 100 ms for this meter tick
+                trims_left = 10; // fresh budget: one trim per 100 ms for this tick
             }
             if trims_left == 0 {
                 continue;

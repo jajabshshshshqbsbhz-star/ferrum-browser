@@ -314,8 +314,8 @@
     s.style.width = s.style.height = size + 'px';
     s.style.left = (e.clientX - r.left) + 'px';
     s.style.top = (e.clientY - r.top) + 'px';
-        Array.prototype.forEach.call(host.querySelectorAll('.rip'), function (x) { x.remove(); }); // one ripple at a time (no bright pile-up when spamming)
-host.appendChild(s);
+    Array.prototype.forEach.call(host.querySelectorAll('.rip'), function (x) { x.remove(); }); // one ripple at a time (no bright pile-up when spamming)
+    host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
     setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });

@@ -244,6 +244,14 @@
   // website hooks below (title watching, dark-page CSS, autofill, YouTube
   // tweaks) are only for real http(s) sites. Bail out early — zero extra work.
   if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
+  // ---- Esc relay: a page with keyboard focus lets the shell dismiss its own
+  // UI first (find bar, fullscreen, a loading page). Bubble phase, and the
+  // post is deferred one tick so a page handler registered after this script
+  // can still preventDefault (video fullscreen, menus, dialogs) and win. ----
+  window.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape' || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
+    setTimeout(function () { if (!e.defaultPrevented) post('shortcut|esc'); }, 0);
+  });
   var lastTitle = null, urlReported = false;
   function reportTitle() {
     // never send a title before the URL it belongs to — the shell resets the
