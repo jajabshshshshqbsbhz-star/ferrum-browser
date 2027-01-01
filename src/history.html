@@ -81,7 +81,7 @@
     display: flex; align-items: center; gap: 18px;
     padding: 18px 36px 16px;
     /* opaque gradient instead of backdrop-filter — no blur pass on every scroll frame */
-    background: linear-gradient(180deg, rgba(16,18,22,.97) 72%, rgba(16,18,22,0));
+    background: linear-gradient(180deg, rgba(16,18,22,.985) 84%, rgba(16,18,22,0));
   }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
   .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
@@ -125,8 +125,6 @@
     display: grid; grid-template-columns: 216px 1fr; gap: 34px;
     align-items: start;
   }
-  @media (max-width: 760px) { .shell { grid-template-columns: 1fr; gap: 18px; } .side { position: static !important; } }
-
   /* ---------- sidebar ---------- */
   .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
   .side .lbl {
@@ -134,6 +132,7 @@
     color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
   }
   .side .lbl.dates { padding-top: 16px; }
+  .dates-list { display: flex; flex-direction: column; gap: 3px; }
   .side .item {
     position: relative; overflow: hidden; display: flex; align-items: center; gap: 9px;
     padding: 9px 12px; border-radius: 9px;
@@ -159,6 +158,22 @@
   .side .item.active .cnt { color: var(--oxide-hi); opacity: 1; }
   .side .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: none; margin: 0 5px; transition: background .16s var(--ease), box-shadow .16s var(--ease); }
   .side .item.active .dot { background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); }
+  /* narrow window: the filters become one scrollable row of chips above the list
+     (declared after the wide rules so it cleanly wins the cascade) */
+  @media (max-width: 760px) {
+    .shell { grid-template-columns: 1fr; gap: 16px; }
+    .side {
+      position: static !important; flex-direction: row; flex-wrap: nowrap; align-items: center;
+      gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 4px;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    .side::-webkit-scrollbar { display: none; }
+    .side .lbl { display: none; }
+    #dates { flex-direction: row !important; gap: 4px !important; }
+    .side .item { flex: none; white-space: nowrap; gap: 8px; padding: 7px 11px; }
+    .side .item .dl { flex: none; }
+    .side .item .dot { margin: 0 2px 0 0; }
+  }
 
   /* ---------- main ---------- */
   .main { min-width: 0; }
@@ -315,7 +330,7 @@
       <span class="dl">All history</span><span class="cnt" id="cntAll">{{COUNT}}</span>
     </a>
     <div class="lbl dates">By date</div>
-    <div id="dates" style="display:flex;flex-direction:column;gap:3px"></div>
+    <div id="dates" class="dates-list"></div>
   </nav>
 
   <main class="main">
@@ -442,6 +457,14 @@ host.appendChild(s);
   var clearBtn = document.getElementById('clearBtn');
   var allItem = document.querySelector('.side .item[data-day="all"]');
   var byDateLbl = document.querySelector('.side .lbl.dates');
+  // narrow layout: a vertical mouse wheel over the horizontal chip bar scrolls it sideways
+  var sideBar = document.getElementById('side');
+  if (sideBar) sideBar.addEventListener('wheel', function (e) {
+    if (sideBar.scrollWidth > sideBar.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      sideBar.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  }, { passive: false });
 
   // The list is built ONCE per data change; typing in the search box or picking
   // a day only toggles row visibility (no DOM rebuild, no favicon reloads), so

@@ -80,7 +80,7 @@
     display: flex; align-items: center; gap: 18px;
     padding: 18px 36px 16px;
     /* opaque gradient instead of backdrop-filter — no blur pass on every scroll frame */
-    background: linear-gradient(180deg, rgba(16,18,22,.97) 72%, rgba(16,18,22,0));
+    background: linear-gradient(180deg, rgba(16,18,22,.985) 84%, rgba(16,18,22,0));
   }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
   .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
@@ -125,13 +125,6 @@
     display: grid; grid-template-columns: 216px 1fr; gap: 34px;
     align-items: start;
   }
-  @media (max-width: 760px) {
-    .shell { grid-template-columns: 1fr; gap: 18px; }
-    .side { position: static !important; display: flex; flex-wrap: wrap; gap: 4px; }
-    .side-ind { display: none; }
-    .side .item.active { background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03)); box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08); }
-  }
-
   .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
   .side .lbl {
     font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
@@ -171,6 +164,21 @@
   .side-foot {
     margin-top: 16px; padding: 10px 12px 0; border-top: 1px solid rgba(255,255,255,.06);
     font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; letter-spacing: .3px;
+  }
+  /* narrow window: the sidebar becomes one scrollable row of chips above the content
+     (declared after the wide rules so it cleanly wins the cascade) */
+  @media (max-width: 760px) {
+    .shell { grid-template-columns: 1fr; gap: 16px; }
+    .side {
+      position: static !important; flex-direction: row; flex-wrap: nowrap; align-items: center;
+      gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 4px;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    .side::-webkit-scrollbar { display: none; }
+    .side .lbl, .side-foot, .side-ind { display: none; }
+    .side .item { flex: none; white-space: nowrap; gap: 7px; padding: 7px 11px; font-size: 13px; }
+    .side .item svg { width: 15px; height: 15px; }
+    .side .item.active { background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03)); box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08); }
   }
 
   /* ---------- sections + cards ---------- */
@@ -800,6 +808,14 @@ host.appendChild(s);
   var secs = links.map(function (a) { return document.getElementById(a.dataset.sec); });
   var sideInd = document.getElementById('sideInd');
   var activeIdx = 0;
+  // narrow layout: a vertical mouse wheel over the horizontal chip bar scrolls it sideways
+  var sideBar = links[0] && links[0].parentNode;
+  if (sideBar) sideBar.addEventListener('wheel', function (e) {
+    if (sideBar.scrollWidth > sideBar.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      sideBar.scrollLeft += e.deltaY;
+      e.preventDefault();
+    }
+  }, { passive: false });
 
   // position the pill over the active item (measured on change / resize)
   function placeIndicator(animate) {
@@ -815,6 +831,16 @@ host.appendChild(s);
     activeIdx = idx;
     links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
     placeIndicator(true);
+    // narrow layout: the sidebar is a horizontally scrollable chip bar, so keep
+    // the newly active chip visible inside it (without scrolling the page)
+    if (window.matchMedia && matchMedia('(max-width: 760px)').matches && links[idx]) {
+      var box = links[idx].parentNode;
+      var cr = links[idx].getBoundingClientRect(), br = box.getBoundingClientRect();
+      if (cr.left < br.left || cr.right > br.right) {
+        var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+        box.scrollBy({ left: (cr.left + cr.right) / 2 - (br.left + br.right) / 2, behavior: reduce ? 'auto' : 'smooth' });
+      }
+    }
   }
   // clicking an item smooth-scrolls to its section. The spy stays quiet while
   // that scroll runs and is released as soon as scrolling stops (no scroll event

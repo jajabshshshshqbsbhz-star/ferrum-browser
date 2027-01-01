@@ -21,9 +21,9 @@ use tao::{
     platform::windows::{WindowBuilderExtWindows, WindowExtWindows},
 };
 use wry::{
+    Rect, WebView, WebViewBuilder, WebViewBuilderExtWindows,
     dpi::{PhysicalPosition, PhysicalSize},
     http::Request,
-    Rect, WebView, WebViewBuilder, WebViewBuilderExtWindows,
 };
 
 const SIDEBAR_W: u32 = 56;
@@ -79,7 +79,10 @@ enum Msg {
     /// periodic memory-saver tick
     MemCheck,
     /// a download started / finished (name = final file name in Downloads)
-    Download { name: String, state: u8 },
+    Download {
+        name: String,
+        state: u8,
+    },
 }
 
 /// The last few closed tabs, so Ctrl+Shift+T can bring them back.
@@ -146,21 +149,25 @@ fn main() -> wry::Result<()> {
     // files, except msedgewebview2.exe's FileDescription is patched to "Ferrum"
     // and its icon swapped to the Fe tile — so Task Manager lists every child
     // process as Ferrum with the Ferrum icon, like Chrome does.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            let wv2 = dir.join("wv2");
-            if wv2.join("msedgewebview2.exe").exists() {
-                unsafe { std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &wv2) };
-            }
-            // Disk saver: clear the big regenerable WebView2 caches at startup
-            // (Cache was 113 MB, Code Cache 63 MB on this PC).
-            clean_webview_caches(dir);
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        let wv2 = dir.join("wv2");
+        if wv2.join("msedgewebview2.exe").exists() {
+            unsafe { std::env::set_var("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER", &wv2) };
         }
+        // Disk saver: clear the big regenerable WebView2 caches at startup
+        // (Cache was 113 MB, Code Cache 63 MB on this PC).
+        clean_webview_caches(dir);
     }
     // Load the password vault (imports Chrome's exported CSV on first run,
     // stored DPAPI-encrypted at %APPDATA%\ferrum\vault.bin).
     let _ = vault();
     load_settings();
+    // keep history.tsv bounded: newest visit per URL, at most 500 rows (the
+    // exact set the History page shows) so the file can never grow forever
+    compact_history();
+    compact_downloads();
 
     let event_loop: EventLoop<Msg> = EventLoopBuilder::<Msg>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -220,8 +227,8 @@ fn main() -> wry::Result<()> {
                     std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
                 )
             } == 1;
-            job_armed = configured
-                && unsafe { AssignProcessToJobObject(j, GetCurrentProcess()) } == 1;
+            job_armed =
+                configured && unsafe { AssignProcessToJobObject(j, GetCurrentProcess()) } == 1;
             Rc::new(j)
         } else {
             Rc::new(std::ptr::null_mut())
@@ -456,9 +463,9 @@ fn main() -> wry::Result<()> {
                                 .find(|t| t.id == active)
                                 .map(|t| t.internal == "home")
                                 .unwrap_or(false);
-                            if is_home {
-                                if let Some((xs, ys)) = arg.split_once(',') {
-                                    if let (Ok(x), Ok(y)) = (xs.parse::<f64>(), ys.parse::<f64>())
+                            if is_home
+                                && let Some((xs, ys)) = arg.split_once(',')
+                                    && let (Ok(x), Ok(y)) = (xs.parse::<f64>(), ys.parse::<f64>())
                                     {
                                         let view = tabs_ch
                                             .borrow()
@@ -473,8 +480,6 @@ fn main() -> wry::Result<()> {
                                             ));
                                         }
                                     }
-                                }
-                            }
                         }
                         // feature switches (Fe Control panel + Settings page)
                         "set" => {
@@ -578,10 +583,12 @@ fn main() -> wry::Result<()> {
 
     // ---------------- memory-saver tick (every 20 s) ----------------------
     {
-        std::thread::spawn(move || loop {
-            std::thread::sleep(Duration::from_secs(20));
-            if proxy_mem.send_event(Msg::MemCheck).is_err() {
-                break;
+        std::thread::spawn(move || {
+            loop {
+                std::thread::sleep(Duration::from_secs(20));
+                if proxy_mem.send_event(Msg::MemCheck).is_err() {
+                    break;
+                }
             }
         });
     }
@@ -691,8 +698,8 @@ fn main() -> wry::Result<()> {
                         "downloads" => downloads_page_html(),
                         _ => String::new(),
                     };
-                    if !html.is_empty() {
-                        if let Some(view) = ensure_sheet_view(
+                    if !html.is_empty()
+                        && let Some(view) = ensure_sheet_view(
                             &window,
                             &tabs_run,
                             &chrome_slot_run,
@@ -709,7 +716,6 @@ fn main() -> wry::Result<()> {
                             }
                             reset_find(&chrome_run, &tabs_run, &sheet_run);
                         }
-                    }
                 }
                 let s = window.inner_size();
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
@@ -800,11 +806,10 @@ fn main() -> wry::Result<()> {
                 // an open Downloads sheet refreshes live when a download finishes
                 if state != 0 {
                     let sh = sheet_run.borrow();
-                    if sh.open && sh.kind == "downloads" {
-                        if let Some(v) = &sh.view {
+                    if sh.open && sh.kind == "downloads"
+                        && let Some(v) = &sh.view {
                             let _ = v.load_html(&downloads_page_html());
                         }
-                    }
                 }
             }
             Event::UserEvent(Msg::TabSwitch(id)) => {
@@ -830,13 +835,12 @@ fn main() -> wry::Result<()> {
                             .find(|t| t.id == id)
                             .map(|t| t.internal == "home")
                             .unwrap_or(false);
-                        if is_home {
-                            if let Some(v) = active_view(&tabs_run) {
+                        if is_home
+                            && let Some(v) = active_view(&tabs_run) {
                                 let _ = v.evaluate_script(
                                     "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
                                 );
                             }
-                        }
                         let s = window.inner_size();
                         layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                     } else if had_sheet {
@@ -923,22 +927,29 @@ fn main() -> wry::Result<()> {
                 }
                 {
                     let mut ts = tabs_run.borrow_mut();
+                    let closed_pos = ts.tabs.iter().position(|t| t.id == id);
                     // remember what was closed so Ctrl+Shift+T can reopen it
                     let closed_info = ts.tabs.iter().find(|t| t.id == id).map(|t| ClosedTab {
                         url: t.url.clone(),
                         internal: t.internal.clone(),
                     });
-                    if let Some(c) = closed_info {
-                        if !c.url.is_empty() || !c.internal.is_empty() {
+                    if let Some(c) = closed_info
+                        && (!c.url.is_empty() || !c.internal.is_empty()) {
                             ts.closed.push(c);
                             if ts.closed.len() > 12 {
                                 ts.closed.remove(0);
                             }
                         }
-                    }
                     ts.tabs.retain(|t| t.id != id);
                     if ts.active == id {
-                        ts.active = ts.tabs.last().map(|t| t.id).unwrap_or(0);
+                        // like Chrome/Firefox: focus the tab that slid into the
+                        // closed one's slot, not the last tab in the strip
+                        ts.active = neighbour_after_close(
+                            ts.tabs.len(),
+                            closed_pos.unwrap_or(usize::MAX),
+                        )
+                        .map(|pos| ts.tabs[pos].id)
+                        .unwrap_or(0);
                     }
                 }
                 if tabs_run.borrow().tabs.is_empty() {
@@ -984,6 +995,17 @@ fn main() -> wry::Result<()> {
     })
 }
 
+/// Which tab index becomes active after closing the tab at `closed_pos`:
+/// the tab that shifts into its slot (the one on the right), or the last tab
+/// (its left neighbour) when the closed tab was the last one.
+fn neighbour_after_close(remaining_len: usize, closed_pos: usize) -> Option<usize> {
+    if remaining_len == 0 {
+        None
+    } else {
+        Some(closed_pos.min(remaining_len - 1))
+    }
+}
+
 /// Close Ferrum gracefully. Both the custom titlebar ✕ (Msg::WinClose) and the
 /// OS close request end up here — the ✕ used to set ControlFlow::Exit, which
 /// makes tao call process::exit() instantly and kills WebView2 before it flushes
@@ -1017,10 +1039,7 @@ fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
     ts.next_id += 1;
     ts.active = id;
     let (url, title) = match url {
-        Some(u) if !u.is_empty() => (
-            u.to_string(),
-            host_of(u).unwrap_or_else(|| u.to_string()),
-        ),
+        Some(u) if !u.is_empty() => (u.to_string(), host_of(u).unwrap_or_else(|| u.to_string())),
         _ => (String::new(), "Home".to_string()),
     };
     let is_home = url.is_empty();
@@ -1208,16 +1227,14 @@ fn ensure_sheet_view(
                         }
                     }
                     "findresult" => {
-                        if let Some((cnt, idx)) = arg.split_once('|') {
-                            if let (Ok(count), Ok(index)) = (cnt.parse::<i32>(), idx.parse::<i32>())
-                            {
-                                if let Some(c) = chrome {
-                                    let _ = c.evaluate_script(&format!(
-                                        "window.ferrumFindResult && window.ferrumFindResult({}, {})",
-                                        count, index
-                                    ));
-                                }
-                            }
+                        if let Some((cnt, idx)) = arg.split_once('|')
+                            && let (Ok(count), Ok(index)) = (cnt.parse::<i32>(), idx.parse::<i32>())
+                            && let Some(c) = chrome
+                        {
+                            let _ = c.evaluate_script(&format!(
+                                "window.ferrumFindResult && window.ferrumFindResult({}, {})",
+                                count, index
+                            ));
                         }
                     }
                     "sheet" => {
@@ -1242,8 +1259,6 @@ fn ensure_sheet_view(
     sheet.borrow_mut().view = Some(view.clone());
     Some(view)
 }
-
-
 
 /// Give a ghost tab its webview — this is where RAM actually gets spent,
 /// and only because you are looking at the tab.
@@ -1319,11 +1334,10 @@ fn materialize_tab(
                         .map(|n| n.to_string_lossy().to_string())
                 })
                 .unwrap_or_else(|| "download".to_string());
-            if ok {
-                if let Some(p) = &path {
+            if ok
+                && let Some(p) = &path {
                     record_download(&name, &p.to_string_lossy(), &url);
                 }
-            }
             let _ = proxy_dl2.send_event(Msg::Download {
                 name,
                 state: if ok { 1 } else { 2 },
@@ -1361,8 +1375,8 @@ fn materialize_tab(
                             drop(ts);
                             push_tabs(&ch_cl, &tabs_cl);
                             save_session(&tabs_cl);
-                            if active == id {
-                                if let Some(c) = &chrome {
+                            if active == id
+                                && let Some(c) = &chrome {
                                     let url = tabs_cl
                                         .borrow()
                                         .tabs
@@ -1382,15 +1396,14 @@ fn materialize_tab(
                                     // normal web page -> shader off (ambient only)
                                     push_page_mode(c, &tabs_cl, &sheet_cl);
                                 }
-                            }
                         }
                     }
                     "title" => {
                         let mut logged: Option<(String, String)> = None;
                         {
                             let mut ts = tabs_cl.borrow_mut();
-                            if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
-                                if !arg.is_empty() {
+                            if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id)
+                                && !arg.is_empty() {
                                     let mut s = arg.chars().take(46).collect::<String>();
                                     if arg.chars().count() > 46 {
                                         s.push('…');
@@ -1402,7 +1415,6 @@ fn materialize_tab(
                                         logged = Some((t.url.clone(), arg.to_string()));
                                     }
                                 }
-                            }
                         }
                         if let Some((url, title)) = logged {
                             record_history(&url, &title);
@@ -1522,8 +1534,8 @@ fn materialize_tab(
                     }
                     // Find-in-page result reported by the page's highlighter
                     "findresult" => {
-                        if let Some((cnt, idx)) = arg.split_once('|') {
-                            if let (Ok(count), Ok(index)) = (cnt.parse::<i32>(), idx.parse::<i32>())
+                        if let Some((cnt, idx)) = arg.split_once('|')
+                            && let (Ok(count), Ok(index)) = (cnt.parse::<i32>(), idx.parse::<i32>())
                             {
                                 let chrome = ch_cl.borrow().clone();
                                 if let Some(c) = chrome {
@@ -1533,7 +1545,6 @@ fn materialize_tab(
                                     ));
                                 }
                             }
-                        }
                     }
                     // Home page: bookmark strip (list / remove)
                     "bookmarks" => {
@@ -1566,8 +1577,8 @@ fn materialize_tab(
                     "ripple" => {
                         // home sends content-relative pixels; shader wants
                         // window-normalized — add the content offset back
-                        if let Some((xs, ys)) = arg.split_once(',') {
-                            if let (Ok(px), Ok(py)) = (xs.parse::<f64>(), ys.parse::<f64>()) {
+                        if let Some((xs, ys)) = arg.split_once(',')
+                            && let (Ok(px), Ok(py)) = (xs.parse::<f64>(), ys.parse::<f64>()) {
                                 let (ww, wh) = tabs_cl.borrow().win;
                                 let wx = ((SIDEBAR_W as f64 + px) / ww.max(1) as f64).clamp(0.0, 1.0);
                                 let wy = (((TOOLBAR_H + TABSTRIP_H) as f64 + py) / wh.max(1) as f64).clamp(0.0, 1.0);
@@ -1579,11 +1590,10 @@ fn materialize_tab(
                                     ));
                                 }
                             }
-                        }
                     }
                     "pointer" => {
-                        if let Some((xs, ys)) = arg.split_once(',') {
-                            if let (Ok(px), Ok(py)) = (xs.parse::<f64>(), ys.parse::<f64>()) {
+                        if let Some((xs, ys)) = arg.split_once(',')
+                            && let (Ok(px), Ok(py)) = (xs.parse::<f64>(), ys.parse::<f64>()) {
                                 let (ww, wh) = tabs_cl.borrow().win;
                                 let wx = ((SIDEBAR_W as f64 + px) / ww.max(1) as f64).clamp(0.0, 1.0);
                                 let wy = (((TOOLBAR_H + TABSTRIP_H) as f64 + py) / wh.max(1) as f64).clamp(0.0, 1.0);
@@ -1595,16 +1605,12 @@ fn materialize_tab(
                                     ));
                                 }
                             }
-                        }
                     }
                     // update popup: "query" = should it show now? "seen" = remember this version
                     "update" => match arg {
                         "seen" => {
                             if let Some(p) = version_seen_file() {
-                                if let Some(parent) = p.parent() {
-                                    let _ = std::fs::create_dir_all(parent);
-                                }
-                                let _ = std::fs::write(p, APP_VERSION);
+                                write_atomic(&p, APP_VERSION.as_bytes());
                             }
                         }
                         "query" => {
@@ -1655,7 +1661,7 @@ fn materialize_tab(
     let built = if let Some(html) = page {
         builder.with_html(&html).build_as_child(window)
     } else if start_url.is_empty() {
-        builder.with_html(&home_page_html()).build_as_child(window)
+        builder.with_html(home_page_html()).build_as_child(window)
     } else {
         builder.with_url(start_url).build_as_child(window)
     };
@@ -1689,11 +1695,8 @@ fn resize_layout(tabs: &Shared<TabsState>, sheet: &SharedSheet, w: u32, h: u32, 
     for t in &ts.tabs {
         if let Some(v) = &t.view {
             let _ = v.set_bounds(Rect {
-                position: PhysicalPosition::new(
-                    SIDEBAR_W as f64,
-                    (TOOLBAR_H + TABSTRIP_H) as f64,
-                )
-                .into(),
+                position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
+                    .into(),
                 size: PhysicalSize::new(cw, chh).into(),
             });
             let _ = v.set_visible(t.id == ts.active && content_visible);
@@ -1713,7 +1716,14 @@ fn resize_layout(tabs: &Shared<TabsState>, sheet: &SharedSheet, w: u32, h: u32, 
 /// While a built-in sheet (Settings / History / Downloads) is open it covers
 /// the content area and the active tab's page is hidden behind it - the tabs
 /// themselves are untouched.
-fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, panel: bool, sheet: &SharedSheet) {
+fn layout_tabs(
+    tabs: &Shared<TabsState>,
+    chrome: &Rc<WebView>,
+    w: u32,
+    h: u32,
+    panel: bool,
+    sheet: &SharedSheet,
+) {
     resize_layout(tabs, sheet, w, h, panel);
     {
         let ts = tabs.borrow();
@@ -1721,7 +1731,8 @@ fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, p
         if sh.open {
             // built-in sheet: blank address bar / no star / no zoom chip
             // (the hint + opener lights come from ferrumSheet below)
-            let _ = chrome.evaluate_script("window.ferrumMeta && window.ferrumMeta(\"\", 1.0, false)");
+            let _ =
+                chrome.evaluate_script("window.ferrumMeta && window.ferrumMeta(\"\", 1.0, false)");
         } else if let Some(active) = ts.tabs.iter().find(|t| t.id == ts.active) {
             // one evaluate keeps the chrome layer in sync: address bar, zoom
             // chip and bookmark star state
@@ -1906,8 +1917,7 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
             }
         }
         if let Some(c) = chrome {
-            let _ =
-                c.evaluate_script("window.ferrumProgress && window.ferrumProgress(true)");
+            let _ = c.evaluate_script("window.ferrumProgress && window.ferrumProgress(true)");
         }
     }
 }
@@ -2014,9 +2024,11 @@ fn normalize_input(s: &str) -> String {
 // ---- session restore (%APPDATA%\ferrum\session.tsv: active \t url \t title) ----
 
 fn session_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA")
-        .ok()
-        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("session.tsv"))
+    std::env::var("APPDATA").ok().map(|d| {
+        std::path::PathBuf::from(d)
+            .join("ferrum")
+            .join("session.tsv")
+    })
 }
 
 static LAST_SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -2051,50 +2063,50 @@ fn save_session(tabs: &Shared<TabsState>) {
         *last = out.clone();
     }
     if let Some(p) = session_file() {
-        if let Some(parent) = p.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(p, out);
+        write_atomic(&p, out.as_bytes());
     }
 }
 
 /// First tab at startup: restore the last session's tabs as ghost tabs (only the
 /// saved active tab gets a webview), or a fresh Home tab when there is none.
 fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
-    if SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) {
-        if let Some(p) = session_file() {
-            if let Ok(t) = std::fs::read_to_string(p) {
-                let mut ids: Vec<(u64, bool)> = Vec::new();
-                for line in t.lines().take(30) {
-                    let mut it = line.splitn(4, '\t');
-                    let act = it.next().unwrap_or("0") == "1";
-                    let url = it.next().unwrap_or("");
-                    let title = it.next().unwrap_or("");
-                    let internal = it.next().unwrap_or("");
-                    if matches!(internal, "settings" | "history" | "downloads") {
-                        continue; // older sessions saved built-in pages as tabs; they are a sheet now
-                    }
-                    let id = new_ghost_tab(
-                        tabs,
-                        if internal == "home" || url.is_empty() { None } else { Some(url) },
-                    );
-                    if !title.is_empty() {
-                        if let Some(tab) = tabs.borrow_mut().tabs.iter_mut().find(|x| x.id == id) {
-                            tab.title = title.to_string();
-                        }
-                    }
-                    ids.push((id, act));
-                }
-                if !ids.is_empty() {
-                    let active = ids
-                        .iter()
-                        .find(|(_, a)| *a)
-                        .map(|(id, _)| *id)
-                        .unwrap_or(ids[0].0);
-                    tabs.borrow_mut().active = active;
-                    return active;
-                }
+    if SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed)
+        && let Some(p) = session_file()
+        && let Ok(t) = std::fs::read_to_string(p)
+    {
+        let mut ids: Vec<(u64, bool)> = Vec::new();
+        for line in t.lines().take(30) {
+            let mut it = line.splitn(4, '\t');
+            let act = it.next().unwrap_or("0") == "1";
+            let url = it.next().unwrap_or("");
+            let title = it.next().unwrap_or("");
+            let internal = it.next().unwrap_or("");
+            if matches!(internal, "settings" | "history" | "downloads") {
+                continue; // older sessions saved built-in pages as tabs; they are a sheet now
             }
+            let id = new_ghost_tab(
+                tabs,
+                if internal == "home" || url.is_empty() {
+                    None
+                } else {
+                    Some(url)
+                },
+            );
+            if !title.is_empty()
+                && let Some(tab) = tabs.borrow_mut().tabs.iter_mut().find(|x| x.id == id)
+            {
+                tab.title = title.to_string();
+            }
+            ids.push((id, act));
+        }
+        if !ids.is_empty() {
+            let active = ids
+                .iter()
+                .find(|(_, a)| *a)
+                .map(|(id, _)| *id)
+                .unwrap_or(ids[0].0);
+            tabs.borrow_mut().active = active;
+            return active;
         }
     }
     new_ghost_tab(tabs, None)
@@ -2211,7 +2223,9 @@ impl PdhPrivateWs {
             if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
                 return None;
             }
-            let ws_path: Vec<u16> = "\\Process(*)\\Working Set - Private\0".encode_utf16().collect();
+            let ws_path: Vec<u16> = "\\Process(*)\\Working Set - Private\0"
+                .encode_utf16()
+                .collect();
             let pid_path: Vec<u16> = "\\Process(*)\\ID Process\0".encode_utf16().collect();
             let mut ws: PDH_HCOUNTER = std::ptr::null_mut();
             let mut pid: PDH_HCOUNTER = std::ptr::null_mut();
@@ -2240,10 +2254,10 @@ impl PdhPrivateWs {
             }
             let mut total: u64 = 0;
             for (name, v) in ws_arr {
-                if let Some(pid) = pid_of.get(&name) {
-                    if pids.contains(pid) {
-                        total += v.max(0.0) as u64;
-                    }
+                if let Some(pid) = pid_of.get(&name)
+                    && pids.contains(pid)
+                {
+                    total += v.max(0.0) as u64;
                 }
             }
             Some(total)
@@ -2278,7 +2292,7 @@ fn read_pdh_array(
             return Some(Vec::new());
         }
         // u64-backed buffer → 8-byte aligned, as PDH_FMT_COUNTERVALUE_ITEM_W requires
-        let mut buf: Vec<u64> = vec![0u64; (size as usize + 7) / 8];
+        let mut buf: Vec<u64> = vec![0u64; (size as usize).div_ceil(8)];
         let st2 = PdhGetFormattedCounterArrayW(
             counter,
             PDH_FMT_DOUBLE,
@@ -2315,13 +2329,7 @@ fn trim_tree() -> u64 {
     let pids = tree_pids();
     let mut freed: u64 = 0;
     for &pid in &pids {
-        let h = unsafe {
-            OpenProcess(
-                PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA,
-                0,
-                pid,
-            )
-        };
+        let h = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, 0, pid) };
         if h.is_null() {
             continue;
         }
@@ -2363,7 +2371,8 @@ fn set_cpu_limit(job: HANDLE, pct: Option<u32>) -> bool {
         // job use 7.98 cores at rate=10%, while ENABLE|HARD_CAP holds it to 1.58
         // (10% of 16 cores = 1.6). Clearing with flags=0 returns ERROR_INVALID_PARAMETER,
         // so "off" = HARD_CAP at 100% (all cores, i.e. unlimited).
-        info.ControlFlags = JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
+        info.ControlFlags =
+            JOB_OBJECT_CPU_RATE_CONTROL_ENABLE | JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP;
         info.Anonymous.CpuRate = match pct {
             Some(p) => p.clamp(1, 100).saturating_mul(100),
             None => 10_000,
@@ -2410,7 +2419,9 @@ fn dir_size_over(p: &std::path::Path, cap: u64) -> bool {
     let mut stack = vec![p.to_path_buf()];
     let mut total = 0u64;
     while let Some(d) = stack.pop() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for entry in rd.flatten() {
             let Ok(md) = entry.metadata() else { continue };
             if md.is_dir() {
@@ -2448,9 +2459,7 @@ fn clean_webview_caches(exe_dir: &std::path::Path) {
 
 /// True when our top-level window is the OS foreground window.
 fn is_foreground(hwnd: isize) -> bool {
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as isize == hwnd
-    }
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetForegroundWindow() as isize == hwnd }
 }
 
 // ---- version + update popup -------------------------------------------
@@ -2468,10 +2477,22 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
         "0.0.1",
         &[
             ("Ghost tabs", "Background tabs cost no RAM until viewed"),
-            ("Fe Control", "Live CPU / RAM, Trim RAM, CPU limit & RAM ceiling (Windows-enforced)"),
-            ("Reactive shader background", "Follows the pointer with click ripples"),
-            ("Frameless glass window", "Animated oxide edge, transparent sidebar"),
-            ("Dark by default", "Dark Google results and dark scrollbars everywhere"),
+            (
+                "Fe Control",
+                "Live CPU / RAM, Trim RAM, CPU limit & RAM ceiling (Windows-enforced)",
+            ),
+            (
+                "Reactive shader background",
+                "Follows the pointer with click ripples",
+            ),
+            (
+                "Frameless glass window",
+                "Animated oxide edge, transparent sidebar",
+            ),
+            (
+                "Dark by default",
+                "Dark Google results and dark scrollbars everywhere",
+            ),
             ("Home page", "Search bar with site tiles"),
         ],
     ),
@@ -2479,9 +2500,15 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
         "0.0.2",
         &[
             ("RAM meter", "Matches Task Manager (private working set)"),
-            ("Lower CPU", "Shader 30 fps, ~8 fps idle, pauses when unfocused"),
+            (
+                "Lower CPU",
+                "Shader 30 fps, ~8 fps idle, pauses when unfocused",
+            ),
             ("Button glow", "Shader reacts to button presses"),
-            ("Update popup", "A real centered dialog, shown once per update with full history"),
+            (
+                "Update popup",
+                "A real centered dialog, shown once per update with full history",
+            ),
             ("App icon", "App icon in the taskbar"),
             ("Search bar", "Back to its clean look"),
             ("Tagline", "a browser built in rust"),
@@ -2491,185 +2518,405 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
         "0.1.0",
         &[
             ("First public release", "Source and downloads on GitHub"),
-            ("Password vault", "Imports Chrome's exported passwords, DPAPI-encrypted, autofill on sign-in pages"),
-            ("History page", "Your Chrome history imported, grouped by day with search"),
-            ("Settings page", "Autofill/history switches, clear browsing data"),
-            ("Shader runs only on the Home page", "Zero GPU on YouTube and other sites, a cheap CSS ambient takes over elsewhere"),
-            ("Disk-saver", "WebView2 caches cleared at startup, disk cache capped at 50 MB"),
+            (
+                "Password vault",
+                "Imports Chrome's exported passwords, DPAPI-encrypted, autofill on sign-in pages",
+            ),
+            (
+                "History page",
+                "Your Chrome history imported, grouped by day with search",
+            ),
+            (
+                "Settings page",
+                "Autofill/history switches, clear browsing data",
+            ),
+            (
+                "Shader runs only on the Home page",
+                "Zero GPU on YouTube and other sites, a cheap CSS ambient takes over elsewhere",
+            ),
+            (
+                "Disk-saver",
+                "WebView2 caches cleared at startup, disk cache capped at 50 MB",
+            ),
         ],
     ),
     (
         "0.2.0",
         &[
-            ("Built-in pages", "Settings, History and Downloads open as a sheet over the page — not a tab. Your tabs stay exactly where they are (✕, Esc or Back closes it)"),
-            ("Find in page (Ctrl+F)", "Highlighted matches, live 3/17 counter, Enter / Shift+Enter stepping"),
-            ("Zoom", "Ctrl + / − / 0; a toolbar chip shows the level and every tab keeps its own zoom"),
-            ("Bookmarks", "Star in the address bar; saved pages show up as a strip on the Home page"),
-            ("Downloads", "Saved to your Downloads folder with unique names, live toolbar chip and a Downloads page (Open / Show in folder)"),
-            ("Shortcuts work inside pages too", "Ctrl+Shift+T reopens closed tabs, Ctrl+T/W/L/R/F, Alt+←/→, F5"),
-            ("History page", "Per-entry remove, clear browsing data, day filters"),
-            ("UI polish", "Oxide bloom, sheen cards, glowing switches, custom scrollbars, smooth entrance animations"),
-            ("Much lower CPU", "The shader idles on a timer instead of 60 Hz wakeups, no-op blurs removed, off-screen list rows skip work (same look, same fps)"),
+            (
+                "Built-in pages",
+                "Settings, History and Downloads open as a sheet over the page — not a tab. Your tabs stay exactly where they are (✕, Esc or Back closes it)",
+            ),
+            (
+                "Find in page (Ctrl+F)",
+                "Highlighted matches, live 3/17 counter, Enter / Shift+Enter stepping",
+            ),
+            (
+                "Zoom",
+                "Ctrl + / − / 0; a toolbar chip shows the level and every tab keeps its own zoom",
+            ),
+            (
+                "Bookmarks",
+                "Star in the address bar; saved pages show up as a strip on the Home page",
+            ),
+            (
+                "Downloads",
+                "Saved to your Downloads folder with unique names, live toolbar chip and a Downloads page (Open / Show in folder)",
+            ),
+            (
+                "Shortcuts work inside pages too",
+                "Ctrl+Shift+T reopens closed tabs, Ctrl+T/W/L/R/F, Alt+←/→, F5",
+            ),
+            (
+                "History page",
+                "Per-entry remove, clear browsing data, day filters",
+            ),
+            (
+                "UI polish",
+                "Oxide bloom, sheen cards, glowing switches, custom scrollbars, smooth entrance animations",
+            ),
+            (
+                "Much lower CPU",
+                "The shader idles on a timer instead of 60 Hz wakeups, no-op blurs removed, off-screen list rows skip work (same look, same fps)",
+            ),
         ],
     ),
     (
         "0.2.1",
         &[
-            ("Toolbar refinement", "Tighter spacing, optical icon sizes, hairline dividers around the bookmark star and the window buttons"),
-            ("Tab site tiles", "Tabs now show a little site tile: a home glyph on Home and a coloured host letter for websites"),
-            ("Bookmark strip refresh", "Refreshes whenever Home comes back — including Back / Forward — so saved pages never look missing"),
+            (
+                "Toolbar refinement",
+                "Tighter spacing, optical icon sizes, hairline dividers around the bookmark star and the window buttons",
+            ),
+            (
+                "Tab site tiles",
+                "Tabs now show a little site tile: a home glyph on Home and a coloured host letter for websites",
+            ),
+            (
+                "Bookmark strip refresh",
+                "Refreshes whenever Home comes back — including Back / Forward — so saved pages never look missing",
+            ),
         ],
     ),
     (
         "0.2.2",
         &[
-            ("Settings redesign", "Page title, icon section headers, On / Off labels beside switches, Open downloads and Open GitHub actions, version in the sidebar"),
-            ("Fe Control redesign", "Glass cards, matching switches, filled sliders with scale labels, a primary Trim RAM button, a close button and a live version label"),
-            ("Toolbar", "Lock / globe icon in the address bar, a visible new-tab button and round tab close buttons"),
+            (
+                "Settings redesign",
+                "Page title, icon section headers, On / Off labels beside switches, Open downloads and Open GitHub actions, version in the sidebar",
+            ),
+            (
+                "Fe Control redesign",
+                "Glass cards, matching switches, filled sliders with scale labels, a primary Trim RAM button, a close button and a live version label",
+            ),
+            (
+                "Toolbar",
+                "Lock / globe icon in the address bar, a visible new-tab button and round tab close buttons",
+            ),
         ],
     ),
     (
         "0.2.3",
         &[
-            ("Settings search fix", "Fixed: clicking a sidebar section in Settings while a search filter was active did nothing"),
-            ("Esc order", "Esc now closes in order: Find bar → Fe Control panel → Settings / History / Downloads sheet"),
-            ("Plural labels", "Fixed plural labels — \"1 file\", \"1 page\" on Downloads and History"),
-            ("Fe Control panel is more compact", "More fits without scrolling"),
+            (
+                "Settings search fix",
+                "Fixed: clicking a sidebar section in Settings while a search filter was active did nothing",
+            ),
+            (
+                "Esc order",
+                "Esc now closes in order: Find bar → Fe Control panel → Settings / History / Downloads sheet",
+            ),
+            (
+                "Plural labels",
+                "Fixed plural labels — \"1 file\", \"1 page\" on Downloads and History",
+            ),
+            (
+                "Fe Control panel is more compact",
+                "More fits without scrolling",
+            ),
         ],
     ),
     (
         "0.3.0",
         &[
-            ("Session restore", "Ferrum reopens your tabs from last time as ghost tabs, so they cost no RAM until clicked (toggle in Settings → Startup & search)"),
-            ("Search engine choice", "Google, DuckDuckGo or Bing for the Home bar and the address bar"),
-            ("F11", "Borderless fullscreen over the taskbar (Esc or F11 leaves)"),
+            (
+                "Session restore",
+                "Ferrum reopens your tabs from last time as ghost tabs, so they cost no RAM until clicked (toggle in Settings → Startup & search)",
+            ),
+            (
+                "Search engine choice",
+                "Google, DuckDuckGo or Bing for the Home bar and the address bar",
+            ),
+            (
+                "F11",
+                "Borderless fullscreen over the taskbar (Esc or F11 leaves)",
+            ),
             ("Ctrl+Shift+D", "Duplicate the current tab"),
             ("Settings", "New Startup & search section"),
         ],
     ),
     (
         "0.3.1",
-        &[
-            ("New Home shader", "Flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)"),
-        ],
+        &[(
+            "New Home shader",
+            "Flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)",
+        )],
     ),
     (
         "0.3.2",
         &[
-            ("Settings UI polish", "Sliding search-engine pill, staggered sidebar entrance, animated no-match state with a Clear search button, floating back-to-top button, 'saved automatically' indicator"),
-            ("Settings shortcuts", "Press / to jump to the search field (Esc clears the filter first)"),
-            ("Settings performance", "Scroll-spy does one layout read per frame, no blur pass on the sticky bar, lighter hover repaints"),
+            (
+                "Settings UI polish",
+                "Sliding search-engine pill, staggered sidebar entrance, animated no-match state with a Clear search button, floating back-to-top button, 'saved automatically' indicator",
+            ),
+            (
+                "Settings shortcuts",
+                "Press / to jump to the search field (Esc clears the filter first)",
+            ),
+            (
+                "Settings performance",
+                "Scroll-spy does one layout read per frame, no blur pass on the sticky bar, lighter hover repaints",
+            ),
         ],
     ),
     (
         "0.3.3",
         &[
-            ("Built-in pages are real tabs", "Settings, History and Downloads now have their own icon in the tab strip — opening one never replaces the page you are on (Home stays put), and clicking the toolbar button again focuses the existing tab instead of piling up duplicates"),
-            ("Built-in tabs behave like any other tab", "They are saved in session restore, work with Ctrl+Shift+T / Ctrl+Shift+D, and links inside Settings (Open history / Open downloads) jump to that page's own tab"),
-            ("Tab strip redesign", "With the exact same layout — layered steel surface with a faint oxide glow, pill tabs with hairline borders, soft active gradient with an oxide underline along the bottom edge, refined site tiles, close buttons and + button"),
+            (
+                "Built-in pages are real tabs",
+                "Settings, History and Downloads now have their own icon in the tab strip — opening one never replaces the page you are on (Home stays put), and clicking the toolbar button again focuses the existing tab instead of piling up duplicates",
+            ),
+            (
+                "Built-in tabs behave like any other tab",
+                "They are saved in session restore, work with Ctrl+Shift+T / Ctrl+Shift+D, and links inside Settings (Open history / Open downloads) jump to that page's own tab",
+            ),
+            (
+                "Tab strip redesign",
+                "With the exact same layout — layered steel surface with a faint oxide glow, pill tabs with hairline borders, soft active gradient with an oxide underline along the bottom edge, refined site tiles, close buttons and + button",
+            ),
         ],
     ),
     (
         "0.3.4",
         &[
-            ("YouTube-style motion", "Quick press-in with a springy release on every button, plus Material touch ripples on toolbar buttons, tabs, Fe Control controls, Home tiles, bookmarks and built-in page buttons"),
-            ("Tabs", "The oxide indicator now slides in and out like a YouTube tab underline, closing tabs shrink away instead of vanishing, tile icons pop on activation, + rotates with a spring"),
-            ("Fe Control & switches", "Decelerating panel slide, Material switch knobs that stretch toward the far side while pressed, springier sliders, gauges and download chips"),
-            ("Home", "Tiles lift with a spring and squish on press, the search bar focus ring eases in and its icon pops, the bookmark star bounces when a page is saved, the what's-new dialog springs open, and the update list has a dark thin scrollbar"),
+            (
+                "YouTube-style motion",
+                "Quick press-in with a springy release on every button, plus Material touch ripples on toolbar buttons, tabs, Fe Control controls, Home tiles, bookmarks and built-in page buttons",
+            ),
+            (
+                "Tabs",
+                "The oxide indicator now slides in and out like a YouTube tab underline, closing tabs shrink away instead of vanishing, tile icons pop on activation, + rotates with a spring",
+            ),
+            (
+                "Fe Control & switches",
+                "Decelerating panel slide, Material switch knobs that stretch toward the far side while pressed, springier sliders, gauges and download chips",
+            ),
+            (
+                "Home",
+                "Tiles lift with a spring and squish on press, the search bar focus ring eases in and its icon pops, the bookmark star bounces when a page is saved, the what's-new dialog springs open, and the update list has a dark thin scrollbar",
+            ),
         ],
     ),
     (
         "0.3.5",
         &[
-            ("Search placeholder matches your engine", "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings"),
-            ("Built-in pages polish", "History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover"),
-            ("Fe Control polish", "Live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel before switching tabs, disabled sliders brighten on hover"),
-            ("Cleaner empty states", "History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere"),
+            (
+                "Search placeholder matches your engine",
+                "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
+            ),
+            (
+                "Built-in pages polish",
+                "History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover",
+            ),
+            (
+                "Fe Control polish",
+                "Live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel before switching tabs, disabled sliders brighten on hover",
+            ),
+            (
+                "Cleaner empty states",
+                "History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere",
+            ),
         ],
     ),
     (
         "0.3.6",
         &[
-            ("What's-new dialog rebuilt for reading", "The newest version is now front and centre, with a numbered headline for every change instead of one wall of text; older versions fold into expandable 'Earlier releases' rows that show how many changes each one brought. Same wording, much easier to scan"),
-            ("Clear dismissal", "A primary 'Got it' button closes the dialog — so do ✕, Esc and clicking the backdrop — and marks the version as seen"),
-            ("Changelog fix", "Restored a garbled line in the v0.2.3 notes (the plural labels fix on Downloads and History)"),
+            (
+                "What's-new dialog rebuilt for reading",
+                "The newest version is now front and centre, with a numbered headline for every change instead of one wall of text; older versions fold into expandable 'Earlier releases' rows that show how many changes each one brought. Same wording, much easier to scan",
+            ),
+            (
+                "Clear dismissal",
+                "A primary 'Got it' button closes the dialog — so do ✕, Esc and clicking the backdrop — and marks the version as seen",
+            ),
+            (
+                "Changelog fix",
+                "Restored a garbled line in the v0.2.3 notes (the plural labels fix on Downloads and History)",
+            ),
         ],
     ),
     (
         "0.3.7",
         &[
-            ("Confirm dialogs join the family", "The CPU-limit warning is now a proper Ferrum dialog: gauge icon, 'CPU limit' label, springy entrance, ripple buttons and a primary 'Continue anyway' — Esc and clicking the backdrop cancel it"),
-            ("Rail knows where you are", "The YouTube / Twitch / Discord / Roblox / Reddit shortcuts on the left rail stay lit while the active tab is on that site (subdomains included)"),
-            ("Smaller fixes", "Fe cell no longer runs a pointless blur pass over the corner, the + button is opaque so scrolling tabs never bleed through it, every search and address field gets an oxide caret, one scrollbar style across all pages, and dead version-popup CSS is gone"),
+            (
+                "Confirm dialogs join the family",
+                "The CPU-limit warning is now a proper Ferrum dialog: gauge icon, 'CPU limit' label, springy entrance, ripple buttons and a primary 'Continue anyway' — Esc and clicking the backdrop cancel it",
+            ),
+            (
+                "Rail knows where you are",
+                "The YouTube / Twitch / Discord / Roblox / Reddit shortcuts on the left rail stay lit while the active tab is on that site (subdomains included)",
+            ),
+            (
+                "Smaller fixes",
+                "Fe cell no longer runs a pointless blur pass over the corner, the + button is opaque so scrolling tabs never bleed through it, every search and address field gets an oxide caret, one scrollbar style across all pages, and dead version-popup CSS is gone",
+            ),
         ],
     ),
     (
         "0.3.8",
         &[
-            ("Hover micro-motions everywhere", "Toolbar icons lean toward what they do on hover (back and forward nudge, reload and window close turn, home and gauge tilt), the Fe cell symbol pops, Trim RAM lifts, the Home search bar floats up on hover and focus, and the update dialog's chevrons nudge"),
-            ("History & Downloads hover polish", "Hovering a row in History or Downloads grows an oxide accent bar from the middle of the row, scales the favicon / file-type tile slightly, and slides in the remove / Folder buttons instead of fading them in; sidebar icons nudge like in Settings and row subtext brightens"),
-            ("Small extras", "Download chip text slides in when a download starts or finishes, bookmark remove buttons and the search magnifier pop on hover, and everything uses the spring / decelerate curves"),
+            (
+                "Hover micro-motions everywhere",
+                "Toolbar icons lean toward what they do on hover (back and forward nudge, reload and window close turn, home and gauge tilt), the Fe cell symbol pops, Trim RAM lifts, the Home search bar floats up on hover and focus, and the update dialog's chevrons nudge",
+            ),
+            (
+                "History & Downloads hover polish",
+                "Hovering a row in History or Downloads grows an oxide accent bar from the middle of the row, scales the favicon / file-type tile slightly, and slides in the remove / Folder buttons instead of fading them in; sidebar icons nudge like in Settings and row subtext brightens",
+            ),
+            (
+                "Small extras",
+                "Download chip text slides in when a download starts or finishes, bookmark remove buttons and the search magnifier pop on hover, and everything uses the spring / decelerate curves",
+            ),
         ],
     ),
     (
         "0.3.9",
         &[
-            ("Bug hunt: navigation & search", "Non-ASCII searches (café, 中文, emoji) now percent-encode as UTF-8 instead of broken %XXXX codes, astral characters survive the URL / password bridge intact (surrogate pairs instead of garbled escapes), and an empty submit opens the search engine you actually picked instead of always Google"),
-            ("Bug hunt: address bar & session", "Esc or clicking away from a half-typed address now puts the current URL back like Chrome does, and toggling 'Reopen tabs when Ferrum starts' off and back on writes the session file again instead of silently waiting for the next navigation"),
-            ("Bug hunt: privacy & robustness", "Password autofill only matches the exact host or a parent domain (never the reverse), Open / Show in folder canonicalizes paths so nothing outside Downloads can be reached, host parsing strips ports and user:info, and the app no longer panics if the engine refuses to create a tab view"),
-            ("Code health", "History is logged once per navigation per tab instead of on every title change (no more duplicate rows caused by other tabs), internal page loading is de-duplicated into one helper, dead code (TabHome, unused focus atomics, dead CSS, unused page hook) is gone, unit tests cover the tricky string helpers, and the build compiles with zero warnings"),
+            (
+                "Bug hunt: navigation & search",
+                "Non-ASCII searches (café, 中文, emoji) now percent-encode as UTF-8 instead of broken %XXXX codes, astral characters survive the URL / password bridge intact (surrogate pairs instead of garbled escapes), and an empty submit opens the search engine you actually picked instead of always Google",
+            ),
+            (
+                "Bug hunt: address bar & session",
+                "Esc or clicking away from a half-typed address now puts the current URL back like Chrome does, and toggling 'Reopen tabs when Ferrum starts' off and back on writes the session file again instead of silently waiting for the next navigation",
+            ),
+            (
+                "Bug hunt: privacy & robustness",
+                "Password autofill only matches the exact host or a parent domain (never the reverse), Open / Show in folder canonicalizes paths so nothing outside Downloads can be reached, host parsing strips ports and user:info, and the app no longer panics if the engine refuses to create a tab view",
+            ),
+            (
+                "Code health",
+                "History is logged once per navigation per tab instead of on every title change (no more duplicate rows caused by other tabs), internal page loading is de-duplicated into one helper, dead code (TabHome, unused focus atomics, dead CSS, unused page hook) is gone, unit tests cover the tricky string helpers, and the build compiles with zero warnings",
+            ),
         ],
     ),
     (
         "0.4.0",
         &[
-            ("Changelog is always one click away", "Settings → About Ferrum has a new 'View changes' button: it jumps to Home and pops the full What's-new dialog (latest release plus every older one) so the version notes can be reread any time after the first-run popup is dismissed"),
-            ("History search catches up with Settings", "Press / anywhere on the History page to jump to the search box (with the matching key hint in the field), and Esc clears the filter first before it falls through to closing the find bar or Fe Control panel"),
-            ("Small polish", "Oxide text selection on Home too, and the new About row matches the rest of the Settings cards"),
+            (
+                "Changelog is always one click away",
+                "Settings → About Ferrum has a new 'View changes' button: it jumps to Home and pops the full What's-new dialog (latest release plus every older one) so the version notes can be reread any time after the first-run popup is dismissed",
+            ),
+            (
+                "History search catches up with Settings",
+                "Press / anywhere on the History page to jump to the search box (with the matching key hint in the field), and Esc clears the filter first before it falls through to closing the find bar or Fe Control panel",
+            ),
+            (
+                "Small polish",
+                "Oxide text selection on Home too, and the new About row matches the rest of the Settings cards",
+            ),
         ],
     ),
     (
         "0.4.1",
-        &[
-            ("Page titles reach the tab right away", "The title watcher used to attach to the existing <title> element before the page had parsed it and only retried after 1.5 seconds — any title change before then (and any swap of the title node) was silently missed, so tabs could stay stuck on the hostname. Tabs now follow the real page title from the first moment, through SPA routes, counters and late title swaps, via a cheap 500 ms title check"),
-        ],
+        &[(
+            "Page titles reach the tab right away",
+            "The title watcher used to attach to the existing <title> element before the page had parsed it and only retried after 1.5 seconds — any title change before then (and any swap of the title node) was silently missed, so tabs could stay stuck on the hostname. Tabs now follow the real page title from the first moment, through SPA routes, counters and late title swaps, via a cheap 500 ms title check",
+        )],
     ),
     (
         "0.4.2",
         &[
-            ("Ctrl+Tab switches tabs", "Ctrl+Tab jumps to the next tab and Ctrl+Shift+Tab to the previous one, wrapping around at both ends — works from the browser chrome and while a page has keyboard focus"),
-            ("Home gets the same keyboard manners as Settings and History", "Press / anywhere on Home to jump back into the search bar (unless the What's-new dialog is open), and Esc clears typed text in the field"),
-            ("Tab titles stop flickering on same-URL updates", "Reloads and in-page replaceState calls no longer reset a tab's title to the hostname for a moment — it only falls back to the host when the URL actually changes"),
+            (
+                "Ctrl+Tab switches tabs",
+                "Ctrl+Tab jumps to the next tab and Ctrl+Shift+Tab to the previous one, wrapping around at both ends — works from the browser chrome and while a page has keyboard focus",
+            ),
+            (
+                "Home gets the same keyboard manners as Settings and History",
+                "Press / anywhere on Home to jump back into the search bar (unless the What's-new dialog is open), and Esc clears typed text in the field",
+            ),
+            (
+                "Tab titles stop flickering on same-URL updates",
+                "Reloads and in-page replaceState calls no longer reset a tab's title to the hostname for a moment — it only falls back to the host when the URL actually changes",
+            ),
         ],
     ),
     (
         "0.5.0",
         &[
-            ("Built-in pages are a sheet, not tabs", "Settings, History and Downloads now open as one overlay sheet over the current page - your tab strip stays untouched (nothing extra to close) and the page underneath is still there. The same button toggles it closed; the new close button, Esc, Back or clicking the active tab return to the page; links between built-in pages swap the sheet and web links open in your current tab"),
-            ("Unified dark scrollbars", "Every scrollbar (Fe Control, the What's-new dialog, Settings / History / Downloads and web pages) now uses one arrow-less floating pill thumb in slate that warms to oxide on hover, on a dark track - classic white tracks and arrow buttons can never show up again, and the dialog keeps a stable gutter so cards don't shift"),
-            ("Animation & UI bug fixes", "Trim RAM no longer vanishes when the mouse leaves it, bookmark chips stop replaying their rise animation on every Home visit, the Settings sidebar highlight no longer flickers during smooth scrolling, the search-engine pill no longer disappears after filtering + resizing, tabs get their press-scale back, clear-confirm buttons disarm after 4 seconds, Enter on a row's remove button no longer also opens the page, ripples honour reduced motion, and the shader idle timer isn't reset every second"),
-            ("What's-new dialog polish", "The version label is bigger and the numbered changes are tighter, and clicking the dimmed backdrop can no longer dismiss the dialog - only the X button, Got it or Esc close it (an outside click just nudges the card)"),
-            ("Top bars match", "The Fe corner, toolbar and tab strip now share one continuous steel gradient - no more lighter band or seam line between the toolbar and the tab strip"),
+            (
+                "Built-in pages are a sheet, not tabs",
+                "Settings, History and Downloads now open as one overlay sheet over the current page - your tab strip stays untouched (nothing extra to close) and the page underneath is still there. The same button toggles it closed; the new close button, Esc, Back or clicking the active tab return to the page; links between built-in pages swap the sheet and web links open in your current tab",
+            ),
+            (
+                "Unified dark scrollbars",
+                "Every scrollbar (Fe Control, the What's-new dialog, Settings / History / Downloads and web pages) now uses one arrow-less floating pill thumb in slate that warms to oxide on hover, on a dark track - classic white tracks and arrow buttons can never show up again, and the dialog keeps a stable gutter so cards don't shift",
+            ),
+            (
+                "Animation & UI bug fixes",
+                "Trim RAM no longer vanishes when the mouse leaves it, bookmark chips stop replaying their rise animation on every Home visit, the Settings sidebar highlight no longer flickers during smooth scrolling, the search-engine pill no longer disappears after filtering + resizing, tabs get their press-scale back, clear-confirm buttons disarm after 4 seconds, Enter on a row's remove button no longer also opens the page, ripples honour reduced motion, and the shader idle timer isn't reset every second",
+            ),
+            (
+                "What's-new dialog polish",
+                "The version label is bigger and the numbered changes are tighter, and clicking the dimmed backdrop can no longer dismiss the dialog - only the X button, Got it or Esc close it (an outside click just nudges the card)",
+            ),
+            (
+                "Top bars match",
+                "The Fe corner, toolbar and tab strip now share one continuous steel gradient - no more lighter band or seam line between the toolbar and the tab strip",
+            ),
         ],
     ),
     (
         "0.30.0",
         &[
-            ("Drag tabs to reorder them", "Drag any tab left or right like Chrome: the tab lifts out of the strip and follows the pointer, the other tabs slide to open a gap at the drop slot, holding near an edge auto-scrolls a crowded strip, and the dropped tab glides into place. The new order is saved (Ctrl+Tab, the strip and the session all follow it); a drag never accidentally switches tabs, the close button never starts a drag, and losing focus cancels cleanly"),
-            ("Fullscreen gets a transition", "F11 entering or leaving fullscreen runs a fast sweep along the molten top edge, the Fe corner / toolbar / tab strip / rail settle in, and entering fullscreen pops a short 'Fullscreen - F11 to exit' toast that hides itself after a couple of seconds"),
-            ("Top-edge sweep refined", "The molten edge highlight got a cleaner shape - a soft warm lead-in, bright core and soft trailing falloff, all inside the 2px line with a gentler ease (no glow spilling onto the toolbar); the shader energy breathing now shares the paused animation clock, so resuming is seamless"),
-            ("Settings click animations fixed", "Search-engine buttons and the Folder button in Downloads clip their click ripple inside the button instead of flashing a bright blob across the row, switches in Settings and Fe Control animate their track colour smoothly instead of snapping, and Settings / History / Downloads settle in as one quick whole-page fade so clicking Open history / Open downloads no longer flashes blank and pops in piece by piece"),
-            ("Selected buttons close their page", "Click the downloads chip or the Fe/Settings button while its page is already open and it closes back to the page underneath; their tooltips switch to 'Close Downloads' / 'Close settings' and the selected downloads chip gets a hover hint"),
-            ("Spam-click smoothing", "Hammering a button keeps one smooth background pulse (the ripple ring only restarts after its first flash, the glow builds up smoothly), button ripples replace themselves instead of stacking into bright blobs, and the fullscreen pulse plays at most once a second when F11 is spammed"),
-            ("Deep performance pass", "History builds its list once and filters by visibility (typing in the search box drops from ~43 ms per keystroke to under 1 ms, row removal is instant), the Home shader follows the display refresh with even pacing (72 fps on 144 Hz instead of uneven 48) and resumes exactly where it paused, the memory saver only trims when memory is actually high (tabs and the Settings page stay warm in light sessions), trimming runs off the UI thread, window resizing no longer re-syncs chrome on every pixel, the Fe Control panel blur pass is gone (it was invisible on its 95% opaque background), and startup cache cleanup only clears caches that grew past a cap so heavy sites load faster"),
+            (
+                "Drag tabs to reorder them",
+                "Drag any tab left or right like Chrome: the tab lifts out of the strip and follows the pointer, the other tabs slide to open a gap at the drop slot, holding near an edge auto-scrolls a crowded strip, and the dropped tab glides into place. The new order is saved (Ctrl+Tab, the strip and the session all follow it); a drag never accidentally switches tabs, the close button never starts a drag, and losing focus cancels cleanly",
+            ),
+            (
+                "Fullscreen gets a transition",
+                "F11 entering or leaving fullscreen runs a fast sweep along the molten top edge, the Fe corner / toolbar / tab strip / rail settle in, and entering fullscreen pops a short 'Fullscreen - F11 to exit' toast that hides itself after a couple of seconds",
+            ),
+            (
+                "Top-edge sweep refined",
+                "The molten edge highlight got a cleaner shape - a soft warm lead-in, bright core and soft trailing falloff, all inside the 2px line with a gentler ease (no glow spilling onto the toolbar); the shader energy breathing now shares the paused animation clock, so resuming is seamless",
+            ),
+            (
+                "Settings click animations fixed",
+                "Search-engine buttons and the Folder button in Downloads clip their click ripple inside the button instead of flashing a bright blob across the row, switches in Settings and Fe Control animate their track colour smoothly instead of snapping, and Settings / History / Downloads settle in as one quick whole-page fade so clicking Open history / Open downloads no longer flashes blank and pops in piece by piece",
+            ),
+            (
+                "Selected buttons close their page",
+                "Click the downloads chip or the Fe/Settings button while its page is already open and it closes back to the page underneath; their tooltips switch to 'Close Downloads' / 'Close settings' and the selected downloads chip gets a hover hint",
+            ),
+            (
+                "Spam-click smoothing",
+                "Hammering a button keeps one smooth background pulse (the ripple ring only restarts after its first flash, the glow builds up smoothly), button ripples replace themselves instead of stacking into bright blobs, and the fullscreen pulse plays at most once a second when F11 is spammed",
+            ),
+            (
+                "Deep performance pass",
+                "History builds its list once and filters by visibility (typing in the search box drops from ~43 ms per keystroke to under 1 ms, row removal is instant), the Home shader follows the display refresh with even pacing (72 fps on 144 Hz instead of uneven 48) and resumes exactly where it paused, the memory saver only trims when memory is actually high (tabs and the Settings page stay warm in light sessions), trimming runs off the UI thread, window resizing no longer re-syncs chrome on every pixel, the Fe Control panel blur pass is gone (it was invisible on its 95% opaque background), and startup cache cleanup only clears caches that grew past a cap so heavy sites load faster",
+            ),
         ],
     ),
 ];
 
 fn version_seen_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA")
-        .ok()
-        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("seen-version.txt"))
+    std::env::var("APPDATA").ok().map(|d| {
+        std::path::PathBuf::from(d)
+            .join("ferrum")
+            .join("seen-version.txt")
+    })
 }
 
 /// Injected at document start: window.__FE_UPDATE__ = { show, ver, entries }.
@@ -2707,29 +2954,33 @@ static SETTING_SESSION: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 static SEARCH_ENGINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 fn settings_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| std::path::PathBuf::from(d).join("ferrum").join("settings.txt"))
+    std::env::var("APPDATA").ok().map(|d| {
+        std::path::PathBuf::from(d)
+            .join("ferrum")
+            .join("settings.txt")
+    })
 }
 
 fn load_settings() {
-    if let Some(p) = settings_file() {
-        if let Ok(t) = std::fs::read_to_string(p) {
-            for line in t.lines() {
-                if let Some((k, v)) = line.split_once('=') {
-                    let on = v.trim() == "1";
-                    match k.trim() {
-                        "autofill" => SETTING_AUTOFILL.store(on, std::sync::atomic::Ordering::Relaxed),
-                        "history" => SETTING_HISTORY.store(on, std::sync::atomic::Ordering::Relaxed),
-                        "session" => SETTING_SESSION.store(on, std::sync::atomic::Ordering::Relaxed),
-                        "engine" => SEARCH_ENGINE.store(
-                            match v.trim() {
-                                "ddg" => 1,
-                                "bing" => 2,
-                                _ => 0,
-                            },
-                            std::sync::atomic::Ordering::Relaxed,
-                        ),
-                        _ => {}
-                    }
+    if let Some(p) = settings_file()
+        && let Ok(t) = std::fs::read_to_string(p)
+    {
+        for line in t.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                let on = v.trim() == "1";
+                match k.trim() {
+                    "autofill" => SETTING_AUTOFILL.store(on, std::sync::atomic::Ordering::Relaxed),
+                    "history" => SETTING_HISTORY.store(on, std::sync::atomic::Ordering::Relaxed),
+                    "session" => SETTING_SESSION.store(on, std::sync::atomic::Ordering::Relaxed),
+                    "engine" => SEARCH_ENGINE.store(
+                        match v.trim() {
+                            "ddg" => 1,
+                            "bing" => 2,
+                            _ => 0,
+                        },
+                        std::sync::atomic::Ordering::Relaxed,
+                    ),
+                    _ => {}
                 }
             }
         }
@@ -2738,34 +2989,52 @@ fn load_settings() {
 
 fn save_settings() {
     if let Some(p) = settings_file() {
-        if let Some(parent) = p.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let _ = std::fs::write(
-            p,
-            format!(
-                "autofill={}\nhistory={}\nsession={}\nengine={}\n",
-                SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed) as u8,
-                SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) as u8,
-                SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) as u8,
-                match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
-                    1 => "ddg",
-                    2 => "bing",
-                    _ => "google",
-                }
-            ),
+        let text = format!(
+            "autofill={}\nhistory={}\nsession={}\nengine={}\n",
+            SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed) as u8,
+            SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) as u8,
+            SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) as u8,
+            match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
+                1 => "ddg",
+                2 => "bing",
+                _ => "google",
+            }
         );
+        write_atomic(&p, text.as_bytes());
     }
 }
 
 // ---- browsing history (%APPDATA%\ferrum\history.tsv: unix \t title \t url) ----
 
 fn history_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| std::path::PathBuf::from(d).join("ferrum").join("history.tsv"))
+    std::env::var("APPDATA").ok().map(|d| {
+        std::path::PathBuf::from(d)
+            .join("ferrum")
+            .join("history.tsv")
+    })
 }
 
 fn clean_tsv(s: &str) -> String {
-    s.replace('\t', " ").replace('\n', " ").replace('\r', " ")
+    s.replace(['\t', '\n', '\r'], " ")
+}
+
+/// Write a file without ever leaving a half-written one behind: write a sibling
+/// temp file, then swap it over the target in one rename. Falls back to a
+/// direct write if the rename can't happen (e.g. the target is briefly locked).
+fn write_atomic(path: &std::path::Path, bytes: &[u8]) {
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = std::path::PathBuf::from(tmp);
+    if std::fs::write(&tmp, bytes).is_ok() {
+        if std::fs::rename(&tmp, path).is_ok() {
+            return;
+        }
+        let _ = std::fs::remove_file(&tmp);
+    }
+    let _ = std::fs::write(path, bytes);
 }
 
 /// Append one visit to history.tsv (the caller dedupes per tab, so title
@@ -2782,7 +3051,11 @@ fn record_history(url: &str, title: &str) {
         if let Some(parent) = p.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+        {
             use std::io::Write;
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -2790,7 +3063,69 @@ fn record_history(url: &str, title: &str) {
                 .unwrap_or(0);
             let _ = writeln!(f, "{}\t{}\t{}", ts, clean_tsv(title), clean_tsv(url));
         }
+        // fold duplicates / old rows away every so often so the file stays small
+        static APPENDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        if APPENDS.fetch_add(1, Ordering::Relaxed) % 200 == 199 {
+            compact_history();
+        }
     }
+}
+
+/// Rows of a history.tsv body, keeping only real web pages.
+fn parse_history(text: &str) -> Vec<(i64, String, String)> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut it = line.splitn(3, '\t');
+        let ts = it.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
+        let title = it.next().unwrap_or("").to_string();
+        let url = it.next().unwrap_or("").to_string();
+        if url.starts_with("http://") || url.starts_with("https://") {
+            out.push((ts, title, url));
+        }
+    }
+    out
+}
+
+/// Newest-first, one row per URL (the newest visit wins), capped at 500 —
+/// exactly what the History page shows.
+fn history_rows(text: &str) -> Vec<(i64, String, String)> {
+    let mut entries = parse_history(text);
+    entries.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut seen = std::collections::HashSet::new();
+    entries.retain(|(_, _, url)| seen.insert(url.clone()));
+    entries.truncate(500);
+    entries
+}
+
+fn history_text(rows: &[(i64, String, String)]) -> String {
+    let mut out = String::new();
+    for (ts, title, url) in rows {
+        out.push_str(&format!(
+            "{}\t{}\t{}\n",
+            ts,
+            clean_tsv(title),
+            clean_tsv(url)
+        ));
+    }
+    out
+}
+
+/// Shrink history.tsv to the rows the page actually shows once the file has
+/// grown past the cap or collected duplicate visits — disk use stays bounded.
+fn compact_history() {
+    let Some(p) = history_file() else { return };
+    let Ok(t) = std::fs::read_to_string(&p) else {
+        return;
+    };
+    let raw_lines = t.lines().count();
+    if raw_lines <= 500 {
+        return;
+    }
+    let rows = history_rows(&t);
+    if rows.len() >= raw_lines {
+        return;
+    }
+    write_atomic(&p, history_text(&rows).as_bytes());
 }
 
 /// JSON string escaping for embedding data in a <script> block.
@@ -2815,25 +3150,25 @@ fn json_str(s: &str) -> String {
 
 /// Remove every history entry pointing at this URL.
 fn remove_history(url: &str) {
-    if let Some(p) = history_file() {
-        if let Ok(t) = std::fs::read_to_string(&p) {
-            let kept: Vec<&str> = t
-                .lines()
-                .filter(|l| l.splitn(3, '\t').nth(2) != Some(url))
-                .collect();
-            let mut out = kept.join("\n");
-            if !out.is_empty() {
-                out.push('\n');
-            }
-            let _ = std::fs::write(&p, out);
+    if let Some(p) = history_file()
+        && let Ok(t) = std::fs::read_to_string(&p)
+    {
+        let kept: Vec<&str> = t
+            .lines()
+            .filter(|l| l.splitn(3, '\t').nth(2) != Some(url))
+            .collect();
+        let mut out = kept.join("\n");
+        if !out.is_empty() {
+            out.push('\n');
         }
+        write_atomic(&p, out.as_bytes());
     }
 }
 
 /// Wipe the whole history file.
 fn clear_history() {
     if let Some(p) = history_file() {
-        let _ = std::fs::write(&p, "");
+        write_atomic(&p, b"");
     }
 }
 
@@ -2856,7 +3191,10 @@ fn handle_set(arg: &str) {
                         let _ = std::fs::remove_file(p);
                     }
                     // forget the last snapshot so re-enabling writes the file again
-                    LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner()).clear();
+                    LAST_SESSION
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .clear();
                 }
             }
             "engine" => SEARCH_ENGINE.store(
@@ -2914,18 +3252,19 @@ fn broadcast_engine(tabs: &Shared<TabsState>) {
 /// Push a setting change into the open Settings sheet so the Fe Control panel
 /// switches and the Settings page can never disagree.
 fn broadcast_setting(sheet: &SharedSheet, arg: &str) {
-    if let Some((k, v)) = arg.split_once(':') {
-        if k == "autofill" || k == "history" || k == "session" {
-            let sh = sheet.borrow();
-            if sh.open && sh.kind == "settings" {
-                if let Some(view) = &sh.view {
-                    let _ = view.evaluate_script(&format!(
-                        "window.ferrumApplySetting && window.ferrumApplySetting(\"{}\", {})",
-                        k,
-                        v == "1"
-                    ));
-                }
-            }
+    if let Some((k, v)) = arg.split_once(':')
+        && (k == "autofill" || k == "history" || k == "session")
+    {
+        let sh = sheet.borrow();
+        if sh.open
+            && sh.kind == "settings"
+            && let Some(view) = &sh.view
+        {
+            let _ = view.evaluate_script(&format!(
+                "window.ferrumApplySetting && window.ferrumApplySetting(\"{}\", {})",
+                k,
+                v == "1"
+            ));
         }
     }
 }
@@ -2934,7 +3273,7 @@ fn broadcast_setting(sheet: &SharedSheet, arg: &str) {
 fn handle_dlfile(arg: &str) {
     if arg == "clear" {
         if let Some(p) = downloads_file() {
-            let _ = std::fs::write(p, "");
+            write_atomic(&p, b"");
         }
     } else if let Some((what, path)) = arg.split_once('\t') {
         // only files that really live inside the user's Downloads folder —
@@ -2977,37 +3316,22 @@ fn settings_page_html() -> String {
 /// The built-in History page: entries are embedded as JSON (newest first,
 /// one row per URL) and grouped, searched and filtered in-page.
 fn history_page_html() -> String {
-    let mut entries: Vec<(i64, String, String)> = Vec::new();
-    if let Some(p) = history_file() {
-        if let Ok(t) = std::fs::read_to_string(p) {
-            for line in t.lines() {
-                let mut it = line.splitn(3, '\t');
-                let ts = it.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
-                let title = it.next().unwrap_or("").to_string();
-                let url = it.next().unwrap_or("").to_string();
-                if !(url.starts_with("http://") || url.starts_with("https://")) {
-                    continue;
-                }
-                entries.push((ts, title, url));
-            }
-        }
-    }
-    // newest first, newest visit wins for duplicate URLs
-    entries.sort_by(|a, b| b.0.cmp(&a.0));
-    let mut seen = std::collections::HashSet::new();
+    // newest first, newest visit wins for duplicate URLs, capped at 500
+    let entries = history_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| history_rows(&t))
+        .unwrap_or_default();
     let mut data = String::from("[");
     let mut n = 0usize;
     for (ts, title, url) in entries {
-        if !seen.insert(url.clone()) {
-            continue;
-        }
-        if n >= 500 {
-            break;
-        }
         if n > 0 {
             data.push(',');
         }
-        let shown = if title.is_empty() { url.as_str() } else { title.as_str() };
+        let shown = if title.is_empty() {
+            url.as_str()
+        } else {
+            title.as_str()
+        };
         data.push_str(&format!(
             "{{\"ts\":{},\"t\":\"{}\",\"u\":\"{}\",\"h\":\"{}\"}}",
             ts,
@@ -3029,23 +3353,25 @@ static BOOKMARKS: std::sync::OnceLock<std::sync::Mutex<Vec<(String, String)>>> =
     std::sync::OnceLock::new();
 
 fn bookmarks_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA")
-        .ok()
-        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("bookmarks.tsv"))
+    std::env::var("APPDATA").ok().map(|d| {
+        std::path::PathBuf::from(d)
+            .join("ferrum")
+            .join("bookmarks.tsv")
+    })
 }
 
 fn bookmarks() -> &'static std::sync::Mutex<Vec<(String, String)>> {
     BOOKMARKS.get_or_init(|| {
         let mut v = Vec::new();
-        if let Some(p) = bookmarks_file() {
-            if let Ok(t) = std::fs::read_to_string(p) {
-                for line in t.lines() {
-                    let mut it = line.splitn(2, '\t');
-                    let url = it.next().unwrap_or("").to_string();
-                    let title = it.next().unwrap_or("").to_string();
-                    if url.starts_with("http://") || url.starts_with("https://") {
-                        v.push((url, title));
-                    }
+        if let Some(p) = bookmarks_file()
+            && let Ok(t) = std::fs::read_to_string(p)
+        {
+            for line in t.lines() {
+                let mut it = line.splitn(2, '\t');
+                let url = it.next().unwrap_or("").to_string();
+                let title = it.next().unwrap_or("").to_string();
+                if url.starts_with("http://") || url.starts_with("https://") {
+                    v.push((url, title));
                 }
             }
         }
@@ -3055,9 +3381,6 @@ fn bookmarks() -> &'static std::sync::Mutex<Vec<(String, String)>> {
 
 fn save_bookmarks(v: &[(String, String)]) {
     if let Some(p) = bookmarks_file() {
-        if let Some(parent) = p.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
         let mut out = String::new();
         for (u, t) in v {
             out.push_str(&clean_tsv(u));
@@ -3065,7 +3388,7 @@ fn save_bookmarks(v: &[(String, String)]) {
             out.push_str(&clean_tsv(t));
             out.push('\n');
         }
-        let _ = std::fs::write(p, out);
+        write_atomic(&p, out.as_bytes());
     }
 }
 
@@ -3133,6 +3456,8 @@ fn downloads_dir() -> std::path::PathBuf {
 /// Downloads\<name>, or "name (1).ext", "name (2).ext", ... if it exists.
 fn unique_download_path(name: &str) -> std::path::PathBuf {
     let dir = downloads_dir();
+    // a fresh/redirected Windows profile may not have the folder yet
+    let _ = std::fs::create_dir_all(&dir);
     let first = dir.join(name);
     if !first.exists() {
         return first;
@@ -3155,18 +3480,42 @@ fn unique_download_path(name: &str) -> std::path::PathBuf {
     dir.join(format!("{}-{}{}", stem, std::process::id(), ext))
 }
 
+/// Newest-200 slice of a downloads.tsv body once it grows past 400 lines
+/// (the Downloads page shows at most 200 rows anyway).
+fn trim_downloads_text(t: &str) -> Option<String> {
+    let lines: Vec<&str> = t.lines().collect();
+    if lines.len() <= 400 {
+        return None;
+    }
+    let mut out = lines[lines.len() - 200..].join("\n");
+    out.push('\n');
+    Some(out)
+}
+
+/// Keep downloads.tsv bounded at startup.
+fn compact_downloads() {
+    let Some(p) = downloads_file() else { return };
+    let Ok(t) = std::fs::read_to_string(&p) else {
+        return;
+    };
+    if let Some(out) = trim_downloads_text(&t) {
+        write_atomic(&p, out.as_bytes());
+    }
+}
+
 /// url -> final file name while a download is in flight.
 fn dl_active() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-    static MAP: std::sync::OnceLock<
-        std::sync::Mutex<std::collections::HashMap<String, String>>,
-    > = std::sync::OnceLock::new();
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        std::sync::OnceLock::new();
     MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 fn downloads_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA")
-        .ok()
-        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("downloads.tsv"))
+    std::env::var("APPDATA").ok().map(|d| {
+        std::path::PathBuf::from(d)
+            .join("ferrum")
+            .join("downloads.tsv")
+    })
 }
 
 fn record_download(name: &str, path: &str, url: &str) {
@@ -3174,7 +3523,11 @@ fn record_download(name: &str, path: &str, url: &str) {
         if let Some(parent) = p.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(p) {
+        if let Ok(mut f) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(p)
+        {
             use std::io::Write;
             let ts = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
@@ -3210,19 +3563,19 @@ fn reveal_path(p: &std::path::Path) {
 /// The built-in Downloads page: files downloaded with Ferrum, newest first.
 fn downloads_page_html() -> String {
     let mut entries: Vec<(i64, String, String, String)> = Vec::new();
-    if let Some(p) = downloads_file() {
-        if let Ok(t) = std::fs::read_to_string(p) {
-            for line in t.lines() {
-                let mut it = line.splitn(4, '\t');
-                let ts = it.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
-                let name = it.next().unwrap_or("").to_string();
-                let path = it.next().unwrap_or("").to_string();
-                let url = it.next().unwrap_or("").to_string();
-                if name.is_empty() {
-                    continue;
-                }
-                entries.push((ts, name, path, url));
+    if let Some(p) = downloads_file()
+        && let Ok(t) = std::fs::read_to_string(p)
+    {
+        for line in t.lines() {
+            let mut it = line.splitn(4, '\t');
+            let ts = it.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
+            let name = it.next().unwrap_or("").to_string();
+            let path = it.next().unwrap_or("").to_string();
+            let url = it.next().unwrap_or("").to_string();
+            if name.is_empty() {
+                continue;
             }
+            entries.push((ts, name, path, url));
         }
     }
     entries.reverse(); // newest last in the file → newest first on the page
@@ -3272,7 +3625,7 @@ fn vault_file() -> Option<std::path::PathBuf> {
 /// Windows DPAPI: encrypts with the current user's credentials (only this
 /// Windows account can ever decrypt it).
 fn dpapi_encrypt(data: &[u8]) -> Option<Vec<u8>> {
-    use windows_sys::Win32::Security::Cryptography::{CryptProtectData, CRYPT_INTEGER_BLOB};
+    use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptProtectData};
     unsafe {
         let in_blob = CRYPT_INTEGER_BLOB {
             cbData: data.len() as u32,
@@ -3298,7 +3651,7 @@ fn dpapi_encrypt(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn dpapi_decrypt(data: &[u8]) -> Option<Vec<u8>> {
-    use windows_sys::Win32::Security::Cryptography::{CryptUnprotectData, CRYPT_INTEGER_BLOB};
+    use windows_sys::Win32::Security::Cryptography::{CRYPT_INTEGER_BLOB, CryptUnprotectData};
     unsafe {
         let in_blob = CRYPT_INTEGER_BLOB {
             cbData: data.len() as u32,
@@ -3324,34 +3677,34 @@ fn dpapi_decrypt(data: &[u8]) -> Option<Vec<u8>> {
 }
 
 fn load_or_import_vault() -> Vec<Cred> {
-    if let Some(path) = vault_file() {
-        if let Ok(enc) = std::fs::read(&path) {
-            if let Some(dec) = dpapi_decrypt(&enc) {
-                if let Ok(text) = String::from_utf8(dec) {
-                    let creds = parse_vault(&text);
-                    if !creds.is_empty() {
-                        return creds;
-                    }
-                }
-            }
+    if let Some(path) = vault_file()
+        && let Ok(enc) = std::fs::read(&path)
+        && let Some(dec) = dpapi_decrypt(&enc)
+        && let Ok(text) = String::from_utf8(dec)
+    {
+        let creds = parse_vault(&text);
+        if !creds.is_empty() {
+            return creds;
         }
     }
     // first run: import Chrome's exported "Chrome Passwords.csv"
     let home = std::env::var("USERPROFILE").unwrap_or_default();
     let h = std::path::PathBuf::from(home);
     let cands = [
-        h.join("OneDrive").join("Documents").join("Chrome Passwords.csv"),
+        h.join("OneDrive")
+            .join("Documents")
+            .join("Chrome Passwords.csv"),
         h.join("Documents").join("Chrome Passwords.csv"),
         h.join("Downloads").join("Chrome Passwords.csv"),
     ];
     for c in &cands {
-        if c.exists() {
-            if let Ok(text) = std::fs::read_to_string(c) {
-                let creds = import_chrome_csv(&text);
-                if !creds.is_empty() {
-                    save_vault(&creds);
-                    return creds;
-                }
+        if c.exists()
+            && let Ok(text) = std::fs::read_to_string(c)
+        {
+            let creds = import_chrome_csv(&text);
+            if !creds.is_empty() {
+                save_vault(&creds);
+                return creds;
             }
         }
     }
@@ -3486,12 +3839,9 @@ fn parse_vault(text: &str) -> Vec<Cred> {
 
 fn save_vault(creds: &[Cred]) {
     if let Some(path) = vault_file() {
-        if let Some(parent) = path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
         let text = serialize_vault(creds);
         if let Some(enc) = dpapi_encrypt(text.as_bytes()) {
-            let _ = std::fs::write(path, enc);
+            write_atomic(&path, &enc);
         }
     }
 }
@@ -3800,23 +4150,21 @@ fn init_script() -> String {
 // windows-sys imports (raw FFI)
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-    TH32CS_SNAPPROCESS,
+    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::JobObjects::{
-    AssignProcessToJobObject, CreateJobObjectW, SetInformationJobObject,
-    JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-    JobObjectCpuRateControlInformation, JobObjectExtendedLimitInformation,
-    JOB_OBJECT_CPU_RATE_CONTROL_ENABLE, JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP,
-    JOB_OBJECT_LIMIT_JOB_MEMORY,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
+    JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_JOB_MEMORY,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectCpuRateControlInformation,
+    JobObjectExtendedLimitInformation, SetInformationJobObject,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess, PROCESS_QUERY_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
+    GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
+    PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SET_QUOTA,
 };
 
 #[cfg(test)]
@@ -3827,22 +4175,46 @@ mod tests {
     fn normalize_input_keeps_urls_and_encodes_queries() {
         // no test here touches SEARCH_ENGINE, so the default (Google) is stable
         assert_eq!(normalize_input("example.com"), "https://example.com");
-        assert_eq!(normalize_input("https://example.com/x"), "https://example.com/x");
-        assert_eq!(normalize_input("  hello world "), "https://www.google.com/search?q=hello%20world");
+        assert_eq!(
+            normalize_input("https://example.com/x"),
+            "https://example.com/x"
+        );
+        assert_eq!(
+            normalize_input("  hello world "),
+            "https://www.google.com/search?q=hello%20world"
+        );
         // UTF-8 percent-encoding: café 中 used to become %E9 %4E2D garbage
-        assert_eq!(normalize_input("café 中"), "https://www.google.com/search?q=caf%C3%A9%20%E4%B8%AD");
-        assert_eq!(normalize_input("a+b&c=d"), "https://www.google.com/search?q=a%2Bb%26c%3Dd");
+        assert_eq!(
+            normalize_input("café 中"),
+            "https://www.google.com/search?q=caf%C3%A9%20%E4%B8%AD"
+        );
+        assert_eq!(
+            normalize_input("a+b&c=d"),
+            "https://www.google.com/search?q=a%2Bb%26c%3Dd"
+        );
         assert_eq!(normalize_input(""), "https://www.google.com");
     }
 
     #[test]
     fn host_parsing_is_clean() {
-        assert_eq!(host_of("https://www.YouTube.com:443/watch?v=1").as_deref(), Some("youtube.com"));
-        assert_eq!(host_of("http://user:pw@example.com:8080/x").as_deref(), Some("example.com"));
-        assert_eq!(host_of("https://sub.example.com/").as_deref(), Some("sub.example.com"));
+        assert_eq!(
+            host_of("https://www.YouTube.com:443/watch?v=1").as_deref(),
+            Some("youtube.com")
+        );
+        assert_eq!(
+            host_of("http://user:pw@example.com:8080/x").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            host_of("https://sub.example.com/").as_deref(),
+            Some("sub.example.com")
+        );
         assert_eq!(host_of(""), None);
         assert_eq!(host_from_url("ftp://example.com"), None);
-        assert_eq!(host_from_url("https://WWW.Example.com:8443/login").as_deref(), Some("example.com"));
+        assert_eq!(
+            host_from_url("https://WWW.Example.com:8443/login").as_deref(),
+            Some("example.com")
+        );
     }
 
     #[test]
@@ -3868,5 +4240,82 @@ mod tests {
         assert_eq!(internal_title("downloads"), "Downloads");
         assert_eq!(internal_title("home"), "Home");
         assert_eq!(internal_title("nonsense"), "Home");
+    }
+
+    #[test]
+    fn history_rows_dedupe_newest_wins_and_cap() {
+        // 620 visits spread over 300 URLs, interleaved with junk + a bad scheme
+        let mut t = String::new();
+        for i in 0..620 {
+            t.push_str(&format!(
+                "{}\tpage {}\thttps://example.com/{}\n",
+                i,
+                i,
+                i % 300
+            ));
+        }
+        t.push_str("999\tbad\tjavascript:alert(1)\n");
+        t.push('\n');
+        let rows = history_rows(&t);
+        assert_eq!(rows.len(), 300);
+        // newest visit first, and the newest row is the one that survives per URL
+        assert_eq!(rows[0].0, 619);
+        assert_eq!(rows[0].1, "page 619");
+        assert_eq!(rows[0].2, "https://example.com/19");
+        assert_eq!(
+            rows.iter()
+                .filter(|r| r.2 == "https://example.com/19")
+                .count(),
+            1
+        );
+        assert!(rows.iter().all(|r| r.2.starts_with("https://")));
+        // 700 distinct URLs are capped at the 500 rows the page can show
+        let mut big = String::new();
+        for i in 0..700 {
+            big.push_str(&format!("{}\tt\thttps://example.com/{}\n", i, i));
+        }
+        let capped = history_rows(&big);
+        assert_eq!(capped.len(), 500);
+        assert_eq!(capped[0].0, 699);
+        assert_eq!(capped[499].0, 200);
+    }
+
+    #[test]
+    fn closing_a_tab_focuses_its_neighbour() {
+        assert_eq!(neighbour_after_close(3, 0), Some(0)); // first -> right neighbour
+        assert_eq!(neighbour_after_close(3, 1), Some(1)); // middle -> one that shifted in
+        assert_eq!(neighbour_after_close(2, 2), Some(1)); // last -> left neighbour
+        assert_eq!(neighbour_after_close(1, 0), Some(0));
+        assert_eq!(neighbour_after_close(0, 0), None);
+    }
+
+    #[test]
+    fn downloads_log_trims_to_newest_200() {
+        let small = "0\ta\tp\tu\n".repeat(400);
+        assert!(trim_downloads_text(&small).is_none());
+        let mut t = String::new();
+        for i in 0..450 {
+            t.push_str(&format!("{}\tn{}\tp{}\tu{}\n", i, i, i, i));
+        }
+        let trimmed = trim_downloads_text(&t).unwrap();
+        assert_eq!(trimmed.lines().count(), 200);
+        assert!(trimmed.lines().next().unwrap().starts_with("250\t"));
+        assert!(trimmed.ends_with('\n'));
+    }
+
+    #[test]
+    fn write_atomic_replaces_existing_and_creates_dirs() {
+        let dir = std::env::temp_dir().join(format!("ferrum-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let p = dir.join("data.txt");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(&p, "old").unwrap();
+        write_atomic(&p, b"new contents");
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "new contents");
+        assert!(!dir.join("data.txt.tmp").exists());
+        let fresh = dir.join("nested").join("fresh.txt");
+        write_atomic(&fresh, b"hello");
+        assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "hello");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
