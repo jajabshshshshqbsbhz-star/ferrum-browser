@@ -420,7 +420,7 @@ host.appendChild(s);
     fb.style.color = 'hsl(' + hue + ', 55%, 78%)';
     if (host) {
       var img = document.createElement('img');
-      img.alt = ''; img.loading = 'lazy';
+      img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
       img.referrerPolicy = 'no-referrer';
       img.onload = function () { if (img.naturalWidth > 1) fb.style.display = 'none'; };
       img.onerror = function () { img.style.display = 'none'; };
@@ -437,108 +437,143 @@ host.appendChild(s);
   var emptyTitle = document.getElementById('emptyTitle');
   var emptyText = document.getElementById('emptyText');
   var shownCount = document.getElementById('shownCount');
+  var shownWord = document.getElementById('shownWord');
   var cntAll = document.getElementById('cntAll');
   var clearBtn = document.getElementById('clearBtn');
+  var allItem = document.querySelector('.side .item[data-day="all"]');
+  var byDateLbl = document.querySelector('.side .lbl.dates');
 
-  function removeEntry(url) {
-    var out = [];
-    for (var i = 0; i < DATA.length; i++) if (DATA[i].u !== url) out.push(DATA[i]);
-    DATA = out;
-    // if the selected day has no entries left, fall back to All history
-    if (state.day !== 'all') {
-      var still = false;
-      for (var j = 0; j < DATA.length; j++) if (dayKey(DATA[j].ts) === state.day) { still = true; break; }
-      if (!still) state.day = 'all';
+  // The list is built ONCE per data change; typing in the search box or picking
+  // a day only toggles row visibility (no DOM rebuild, no favicon reloads), so
+  // filtering the full 500-entry cap stays instant.
+  var groups = []; // [{ key, items, rows, headEl, cardEl, gcEl, shown }]
+
+  function prepData() {
+    for (var i = 0; i < DATA.length; i++) {
+      var e = DATA[i];
+      e._k = dayKey(e.ts);
+      e._s = (e.t + ' ' + e.u + ' ' + e.h).toLowerCase();
     }
-    render();
   }
 
-  function itemNode(e) {
+  function makeRow(e) {
     var row = el('div', 'hit');
     row.tabIndex = 0;
     row.setAttribute('role', 'link');
     row.title = e.u;
+    row._u = e.u;
     row.appendChild(favNode(e.h));
     var meta = el('div', 'meta');
     meta.appendChild(el('div', 't', e.t || e.u));
     var sub = (e.h || '') + (e.ts ? '  ·  ' + timeStr(e.ts) : '');
     meta.appendChild(el('div', 's', sub));
     row.appendChild(meta);
-
     var rm = el('button', 'rm');
     rm.title = 'Remove from history';
     rm.setAttribute('aria-label', 'Remove from history');
     rm.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>';
-    rm.onclick = function (ev) {
-      ev.stopPropagation();
-      send('histdel|' + e.u);
-      removeEntry(e.u);
-    };
     row.appendChild(rm);
-
-    row.onclick = function () { send('nav|' + e.u); };
-    row.onkeydown = function (ev) {
-      // Enter on the remove button inside the row must not also open the page
-      if (ev.key === 'Enter' && ev.target === row) send('nav|' + e.u);
-    };
     return row;
   }
 
-  // first timestamp seen for each day key (sidebar labels) — rebuilt on every
-  // render so removing entries can never leave a stale label behind
-  var DAY_TS = {};
-  function render() {
-    var q = state.q.trim().toLowerCase();
-    var counts = {};
-    var keys = [];
-    DAY_TS = {};
+  function buildAll() {
+    prepData();
+    // ---- sidebar dates (with per-day counts) ----
+    var counts = {}, keys = [], DAY_TS = {};
     for (var i = 0; i < DATA.length; i++) {
-      var k = dayKey(DATA[i].ts);
+      var k = DATA[i]._k;
       if (!counts[k]) { counts[k] = 0; keys.push(k); DAY_TS[k] = DATA[i].ts; }
       counts[k]++;
     }
-
-    // ---- sidebar date list ----
-    // no entries → no "By date" heading either
-    var byDateLbl = document.querySelector('.side .lbl.dates');
     if (byDateLbl) byDateLbl.style.display = keys.length ? '' : 'none';
     dates.innerHTML = '';
-    keys.forEach(function (k) {
-      var item = el('a', 'item' + (state.day === k ? ' active' : ''));
-      var dp = dayParts(DAY_TS[k]);
-      item.dataset.day = k;
-      item.title = dp.label;
-      item.appendChild(el('span', 'dot'));
-      item.appendChild(el('span', 'dl', dp.short));
-      item.appendChild(el('span', 'cnt', counts[k]));
-      item.onclick = function () { state.day = k; render(); };
-      dates.appendChild(item);
-    });
-    var allItem = document.querySelector('.side .item[data-day="all"]');
-    allItem.classList.toggle('active', state.day === 'all');
-    allItem.onclick = function () { state.day = 'all'; render(); };
+    if (keys.length) {
+      var dfrag = document.createDocumentFragment();
+      keys.forEach(function (k) {
+        var item = el('a', 'item');
+        var dp = dayParts(DAY_TS[k]);
+        item.dataset.day = k;
+        item.title = dp.label;
+        item.appendChild(el('span', 'dot'));
+        item.appendChild(el('span', 'dl', dp.short));
+        item.appendChild(el('span', 'cnt', counts[k]));
+        dfrag.appendChild(item);
+      });
+      dates.appendChild(dfrag);
+    }
     cntAll.textContent = DATA.length;
+    if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
 
-    // ---- build visible groups ----
-    var groups = [];
+    // ---- day groups + rows (one fragment append -> one layout) ----
+    groups = [];
     var map = {};
-    var n = 0;
+    var lfrag = document.createDocumentFragment();
     for (var j = 0; j < DATA.length; j++) {
       var e = DATA[j];
-      var kk = dayKey(e.ts);
-      if (state.day !== 'all' && kk !== state.day) continue;
-      if (q && (e.t + ' ' + e.u + ' ' + e.h).toLowerCase().indexOf(q) === -1) continue;
-      if (!map[kk]) { map[kk] = { key: kk, items: [] }; groups.push(map[kk]); }
-      map[kk].items.push(e);
-      n++;
+      var g = map[e._k];
+      if (!g) {
+        var p = dayParts(e.ts);
+        var head = el('div', 'ghead');
+        head.appendChild(el('span', 'gl', p.label));
+        if (p.sub) head.appendChild(el('span', 'gd', p.sub));
+        var gc = el('span', 'gc', '');
+        head.appendChild(gc);
+        var card = el('div', 'card');
+        g = map[e._k] = { key: e._k, items: [], rows: [], headEl: head, cardEl: card, gcEl: gc, shown: null };
+        groups.push(g);
+        lfrag.appendChild(head);
+        lfrag.appendChild(card);
+      }
+      var row = makeRow(e);
+      g.items.push(e);
+      g.rows.push(row);
+      card.appendChild(row);
     }
+    list.textContent = '';
+    list.appendChild(lfrag);
+    applyFilter();
+  }
 
-    list.innerHTML = '';
+  // Toggle row / group visibility for the current search + day filter.
+  // Plain O(rows) flips, no allocations, no favicon reloads.
+  function applyFilter() {
+    var q = state.q.trim().toLowerCase();
+    var n = 0, anyGroup = false;
+    for (var gi = 0; gi < groups.length; gi++) {
+      var g = groups[gi];
+      var dayOk = state.day === 'all' || g.key === state.day;
+      var vis = 0;
+      for (var ri = 0; ri < g.rows.length; ri++) {
+        var hit = dayOk && (!q || g.items[ri]._s.indexOf(q) !== -1);
+        var row = g.rows[ri];
+        if (row._vis !== hit) {
+          row._vis = hit;
+          row.style.display = hit ? '' : 'none';
+        }
+        if (hit) vis++;
+      }
+      n += vis;
+      var show = vis > 0;
+      if (g.shown !== show) {
+        g.shown = show;
+        g.headEl.style.display = show ? '' : 'none';
+        g.cardEl.style.display = show ? '' : 'none';
+      }
+      if (show) {
+        anyGroup = true;
+        var txt = vis + (vis === 1 ? ' page' : ' pages');
+        if (g.gcEl.textContent !== txt) g.gcEl.textContent = txt;
+      }
+    }
+    var items = dates.children;
+    for (var ii = 0; ii < items.length; ii++) {
+      items[ii].classList.toggle('active', items[ii].dataset.day === state.day);
+    }
+    allItem.classList.toggle('active', state.day === 'all');
     shownCount.textContent = n;
-    var word = document.getElementById('shownWord');
-    if (word) word.textContent = n === 1 ? 'page' : 'pages';
+    if (shownWord) shownWord.textContent = n === 1 ? 'page' : 'pages';
 
-    if (!groups.length) {
+    if (!anyGroup) {
       empty.classList.add('show');
       if (!DATA.length) {
         emptyTitle.textContent = 'Nothing here yet';
@@ -550,27 +585,77 @@ host.appendChild(s);
         emptyTitle.textContent = 'No history for this day';
         emptyText.textContent = 'Pick another day on the left, or All history.';
       }
+    } else {
+      empty.classList.remove('show');
+    }
+  }
+
+  // Event delegation: one listener for every row / remove button.
+  list.addEventListener('click', function (ev) {
+    var row = ev.target && ev.target.closest ? ev.target.closest('.hit') : null;
+    if (!row || !row._u) return;
+    if (ev.target.closest('.rm')) {
+      ev.stopPropagation();
+      send('histdel|' + row._u);
+      removeEntry(row._u);
       return;
     }
-    empty.classList.remove('show');
+    send('nav|' + row._u);
+  });
+  list.addEventListener('keydown', function (ev) {
+    if (ev.key !== 'Enter') return;
+    var row = ev.target && ev.target.closest ? ev.target.closest('.hit') : null;
+    if (row && ev.target === row) send('nav|' + row._u);
+  });
+  dates.addEventListener('click', function (ev) {
+    var it = ev.target && ev.target.closest ? ev.target.closest('.item') : null;
+    if (!it || !it.dataset.day) return;
+    if (state.day === it.dataset.day) return;
+    state.day = it.dataset.day;
+    applyFilter();
+  });
+  allItem.onclick = function () {
+    if (state.day === 'all') return;
+    state.day = 'all';
+    applyFilter();
+  };
 
-    groups.forEach(function (g) {
-      var ts = g.items[0].ts;
-      var p = dayParts(ts);
-      var head = el('div', 'ghead');
-      head.appendChild(el('span', 'gl', p.label));
-      if (p.sub) head.appendChild(el('span', 'gd', p.sub));
-      head.appendChild(el('span', 'gc', g.items.length + (g.items.length === 1 ? ' page' : ' pages')));
-      var card = el('div', 'card');
-      g.items.forEach(function (e) { card.appendChild(itemNode(e)); });
-      list.appendChild(head);
-      list.appendChild(card);
-    });
+  function removeEntry(url) {
+    // Incremental: drop just this URL's rows + update the per-day counts, then
+    // re-run the cheap visibility filter. No rebuild of the other 500 rows.
+    var out = [];
+    for (var i = 0; i < DATA.length; i++) if (DATA[i].u !== url) out.push(DATA[i]);
+    DATA = out;
+    for (var gi = 0; gi < groups.length; gi++) {
+      var g = groups[gi];
+      for (var k = g.rows.length - 1; k >= 0; k--) {
+        if (g.rows[k]._u === url) {
+          g.rows[k].remove();
+          g.rows.splice(k, 1);
+          g.items.splice(k, 1);
+        }
+      }
+    }
+    var counts = {};
+    for (var j = 0; j < DATA.length; j++) counts[DATA[j]._k] = (counts[DATA[j]._k] || 0) + 1;
+    var items = dates.children;
+    for (var ii = items.length - 1; ii >= 0; ii--) {
+      var day = items[ii].dataset.day;
+      var c = counts[day] || 0;
+      if (!c) { items[ii].remove(); continue; }
+      var cntEl = items[ii].querySelector('.cnt');
+      if (cntEl) cntEl.textContent = c;
+    }
+    cntAll.textContent = DATA.length;
+    if (byDateLbl) byDateLbl.style.display = dates.children.length ? '' : 'none';
+    // if the selected day has no entries left, fall back to All history
+    if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
+    applyFilter();
   }
 
   // ---- search ----
   var q = document.getElementById('q');
-  q.addEventListener('input', function () { state.q = q.value; render(); });
+  q.addEventListener('input', function () { state.q = q.value; applyFilter(); });
   // "/" jumps to the search field (same shortcut as Settings)
   addEventListener('keydown', function (e) {
     if (e.key !== '/' || document.activeElement === q) return;
@@ -587,7 +672,7 @@ host.appendChild(s);
       e.stopPropagation();
       q.value = '';
       state.q = '';
-      render();
+      applyFilter();
     }
   });
 
@@ -629,13 +714,13 @@ host.appendChild(s);
     state.day = 'all';
     state.q = '';
     q.value = '';
-    render();
+    buildAll();
     clearBtn.disabled = true;
     clearBtn.textContent = 'History cleared';
     setTimeout(restoreClear, 1800);
   };
 
-  render();
+  buildAll();
 })();
 </script>
 </body>

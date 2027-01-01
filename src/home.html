@@ -351,7 +351,7 @@
     var lpx = -1, lpy = -1, lastRelay = 0;
     addEventListener('pointermove', function (e) {
       var now = performance.now();
-      if (now - lastRelay < 40) return; // throttle IPC to ~25 Hz
+      if (now - lastRelay < 60) return; // throttle IPC to ~16 Hz (the chrome glow lerps smoothly between)
       if (Math.abs(e.clientX - lpx) + Math.abs(e.clientY - lpy) < 6) return;
       lastRelay = now;
       lpx = e.clientX; lpy = e.clientY;

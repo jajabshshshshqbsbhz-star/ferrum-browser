@@ -564,15 +564,14 @@
     position: absolute; top: 90px; right: 0; bottom: 0; width: 300px;
     background:
       radial-gradient(240px 170px at 100% 0%, rgba(201,107,74,.13), transparent 70%),
-      linear-gradient(180deg, rgba(22,25,29,.93), rgba(14,17,20,.95));
-    backdrop-filter: blur(10px);
+      linear-gradient(180deg, rgba(22,25,29,.965), rgba(14,17,20,.975));
     border-left: 1px solid var(--line);
     border-top: 1px solid rgba(201,107,74,.25);
     box-shadow: -14px 0 38px rgba(0,0,0,.5), -2px 0 22px rgba(201,107,74,.07);
     padding: 12px 8px 12px 14px;
     display: flex; flex-direction: column; gap: 8px;
     transform: translateX(100%);
-    visibility: hidden; /* keeps backdrop-filter off the compositor while closed */
+    visibility: hidden; /* keeps the blurred shadow off the compositor while closed */
     transition: transform .22s var(--ease-acc), visibility 0s linear .22s;
     overflow-y: auto;
   }
@@ -1155,6 +1154,12 @@ host.appendChild(s);
     var lastDraw = -1000, lastInteract = -10000;
     var onHome = true;      // set by shaderApi.setPage (Rust -> ferrumPage)
     var running = false, blurred = false, rafId = 0, timerId = 0;
+    // rAF pacing: measure the display's real vsync gap while active and draw
+    // every 1..n frames so we land close to ~60+ fps without judder on high-Hz
+    // monitors (144 Hz: every 2nd frame = 72 fps instead of the old uneven 48)
+    var rafGap = 16.7, prevFrameAt = 0, drawGap = 16;
+    // animation clock keeps running across pause/resume without jumping ahead
+    var stoppedAt = 0;
 
     function resize() {
       if (!gl) return;
@@ -1190,8 +1195,17 @@ host.appendChild(s);
     function frame(now) {
       rafId = 0;
       if (!shouldRun()) { running = false; return; }
+      if (prevFrameAt) {
+        var gap = now - prevFrameAt;
+        if (gap > 1 && gap < 80) {
+          rafGap += (gap - rafGap) * 0.08;
+          var stride = Math.max(1, Math.round(16.7 / rafGap));
+          drawGap = Math.max(8, rafGap * stride - 1.5);
+        }
+      }
+      prevFrameAt = now;
       var active = isActive(now);
-      if (now - lastDraw >= (active ? 16 : 125)) {
+      if (now - lastDraw >= (active ? drawGap : 125)) {
         lastDraw = now;
         draw(now);
         if (reduced) { running = false; return; } // one static frame is enough
@@ -1224,11 +1238,19 @@ host.appendChild(s);
       if (!initGL()) return;
       if (timerId) { clearTimeout(timerId); timerId = 0; }
       if (rafId) return;
+      if (stoppedAt) {
+        // resume exactly where the animation paused (no visible time jump)
+        start += performance.now() - stoppedAt;
+        stoppedAt = 0;
+        prevFrameAt = 0;
+        ripStart = -10;
+      }
       running = true;
       rafId = requestAnimationFrame(frame);
     }
     function stop() {
       running = false;
+      if (!stoppedAt) stoppedAt = performance.now();
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       if (timerId) { clearTimeout(timerId); timerId = 0; }
     }

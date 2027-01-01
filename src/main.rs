@@ -125,6 +125,8 @@ struct SheetState {
     view: Option<Rc<WebView>>,
     open: bool,
     kind: String,
+    /// last time the sheet was opened or closed (memory-saver grace period)
+    last_used: std::time::Instant,
 }
 
 type SharedSheet = Rc<RefCell<SheetState>>;
@@ -198,6 +200,7 @@ fn main() -> wry::Result<()> {
         view: None,
         open: false,
         kind: String::new(),
+        last_used: std::time::Instant::now(),
     }));
 
     // ---- Job Object: kill-children-on-exit + real CPU/RAM limiters ----
@@ -484,8 +487,13 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         "stats" if arg == "trim" => {
-                            let freed = trim_tree();
-                            let _ = proxy_ch.send_event(Msg::Trimmed(freed)).map_err(|_| ());
+                            // trim on a worker thread: EmptyWorkingSet over the whole
+                            // tree can take a moment and must never stall the UI loop
+                            let p = proxy_ch.clone();
+                            std::thread::spawn(move || {
+                                let freed = trim_tree();
+                                let _ = p.send_event(Msg::Trimmed(freed));
+                            });
                         }
                         "limit" => {
                             if let Some((what, val)) = arg.split_once(':') {
@@ -579,6 +587,9 @@ fn main() -> wry::Result<()> {
     }
 
     let panel_open = Rc::new(std::cell::Cell::new(false));
+    let last_trim: Rc<std::cell::Cell<Option<std::time::Instant>>> =
+        Rc::new(std::cell::Cell::new(None));
+    let last_max: Rc<std::cell::Cell<Option<bool>>> = Rc::new(std::cell::Cell::new(None));
     let tabs_run = tabs.clone();
     let sheet_run = sheet.clone();
     let chrome_run = chrome.clone();
@@ -623,6 +634,7 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(Msg::WinMax) => {
                 let m = !window.is_maximized();
                 window.set_maximized(m);
+                last_max.set(Some(m));
                 let _ = chrome_run
                     .evaluate_script(&format!("window.ferrumMax && window.ferrumMax({})", m));
             }
@@ -666,7 +678,11 @@ fn main() -> wry::Result<()> {
                     (sh.open, sh.kind.clone())
                 };
                 if kind == "close" || (was_open && was_kind == kind) {
-                    sheet_run.borrow_mut().open = false;
+                    {
+                        let mut sh = sheet_run.borrow_mut();
+                        sh.open = false;
+                        sh.last_used = std::time::Instant::now();
+                    }
                     reset_find(&chrome_run, &tabs_run, &sheet_run);
                 } else {
                     let html = match kind.as_str() {
@@ -689,6 +705,7 @@ fn main() -> wry::Result<()> {
                                 let mut sh = sheet_run.borrow_mut();
                                 sh.open = true;
                                 sh.kind = kind.clone();
+                                sh.last_used = std::time::Instant::now();
                             }
                             reset_find(&chrome_run, &tabs_run, &sheet_run);
                         }
@@ -845,38 +862,58 @@ fn main() -> wry::Result<()> {
                 save_session(&tabs_run);
             }
             Event::UserEvent(Msg::MemCheck) => {
-                // memory saver: only while Ferrum is NOT the foreground window —
-                // never discard/trim things the user is actively looking at
+                // Memory saver: only while Ferrum is NOT the foreground window -
+                // never discard/trim things the user is actively looking at.
+                // Everything is gated on the real footprint: when the tree is
+                // already light, tabs and the cached sheet webview stay warm (no
+                // reloads / re-faults the moment you come back), and working sets
+                // are only trimmed when there is actually something to release,
+                // on a worker thread so the UI never stalls.
                 let fg = is_foreground(window.hwnd());
                 if !fg {
                     let now = std::time::Instant::now();
+                    let pids = tree_pids();
+                    let (ws_bytes, private_bytes, _) = tree_totals(&pids);
+                    let heavy = private_bytes > 380 * 1024 * 1024 || ws_bytes > 300 * 1024 * 1024;
                     let active = tabs_run.borrow().active;
-                    let mut ghosted = false;
                     {
                         let mut ts = tabs_run.borrow_mut();
                         for t in ts.tabs.iter_mut() {
-                            if t.id != active
-                                && t.view.is_some()
-                                && now.duration_since(t.last_active)
-                                    > std::time::Duration::from_secs(60)
-                            {
-                                t.view = None; // renderer dies; tab reloads on click
-                                ghosted = true;
+                            if t.id != active && t.view.is_some() {
+                                let idle = now.duration_since(t.last_active);
+                                // light session: keep tabs alive for 5 minutes;
+                                // heavy session: sleep them after 1 minute like before
+                                let limit = if heavy { 60 } else { 300 };
+                                if idle > std::time::Duration::from_secs(limit) {
+                                    t.view = None; // renderer dies; tab reloads on click
+                                }
                             }
                         }
                     }
                     {
-                        // the hidden sheet webview is disposable too (rebuilt on next open)
+                        // hidden sheet webview: keep it warm so reopening Settings /
+                        // History / Downloads is instant; only drop it when idle for
+                        // a long time or when memory is actually tight
                         let mut sh = sheet_run.borrow_mut();
-                        if !sh.open {
-                            sh.view = None;
+                        if !sh.open && sh.view.is_some() {
+                            let idle = now.duration_since(sh.last_used);
+                            if idle > std::time::Duration::from_secs(300)
+                                || (heavy && idle > std::time::Duration::from_secs(120))
+                            {
+                                sh.view = None;
+                            }
                         }
                     }
-                    if ghosted {
-                        let s = window.inner_size();
-                        layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                    let due = last_trim
+                        .get()
+                        .map(|t| now.duration_since(t) > std::time::Duration::from_secs(60))
+                        .unwrap_or(true);
+                    if due && ws_bytes > 160 * 1024 * 1024 {
+                        last_trim.set(Some(now));
+                        std::thread::spawn(|| {
+                            let _ = trim_tree();
+                        });
                     }
-                    let _ = trim_tree();
                 }
             }
             Event::UserEvent(Msg::TabClose(id)) => {
@@ -924,12 +961,16 @@ fn main() -> wry::Result<()> {
                     position: PhysicalPosition::new(0.0, 0.0).into(),
                     size: PhysicalSize::new(size.width, size.height).into(),
                 });
-                layout_tabs(&tabs_run, &chrome_run, size.width, size.height, panel_open.get(), &sheet_run);
+                // bounds only - no chrome JS / tab-list / session churn per resize event
+                resize_layout(&tabs_run, &sheet_run, size.width, size.height, panel_open.get());
                 let maximized = window.is_maximized();
-                let _ = chrome_run.evaluate_script(&format!(
-                    "window.ferrumMax && window.ferrumMax({})",
-                    maximized
-                ));
+                if last_max.get() != Some(maximized) {
+                    last_max.set(Some(maximized));
+                    let _ = chrome_run.evaluate_script(&format!(
+                        "window.ferrumMax && window.ferrumMax({})",
+                        maximized
+                    ));
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -1637,31 +1678,17 @@ fn materialize_tab(
     }
 }
 
-/// Resize tabs, keep only the visible one showing, sync address bar + strip.
-/// While a built-in sheet (Settings / History / Downloads) is open it covers
-/// the content area and the active tab's page is hidden behind it - the tabs
-/// themselves are untouched.
-fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, panel: bool, sheet: &SharedSheet) {
+/// Bounds + visibility only: used directly by window-resize events so dragging
+/// the window edge never re-evaluates chrome JS (meta / page mode / tab list)
+/// on every single WM_SIZE. `layout_tabs` calls it too, then does the JS sync.
+fn resize_layout(tabs: &Shared<TabsState>, sheet: &SharedSheet, w: u32, h: u32, panel: bool) {
     let (cw, chh) = content_size(w, h, panel);
-    {
-        let ts = tabs.borrow();
-        let sh = sheet.borrow();
-        let content_visible = !ts.modal_open && !sh.open;
-        for t in &ts.tabs {
-            if let Some(v) = &t.view {
-                let _ = v.set_bounds(Rect {
-                    position: PhysicalPosition::new(
-                        SIDEBAR_W as f64,
-                        (TOOLBAR_H + TABSTRIP_H) as f64,
-                    )
-                    .into(),
-                    size: PhysicalSize::new(cw, chh).into(),
-                });
-                let _ = v.set_visible(t.id == ts.active && content_visible);
-            }
-        }
-        if let Some(sv) = &sh.view {
-            let _ = sv.set_bounds(Rect {
+    let ts = tabs.borrow();
+    let sh = sheet.borrow();
+    let content_visible = !ts.modal_open && !sh.open;
+    for t in &ts.tabs {
+        if let Some(v) = &t.view {
+            let _ = v.set_bounds(Rect {
                 position: PhysicalPosition::new(
                     SIDEBAR_W as f64,
                     (TOOLBAR_H + TABSTRIP_H) as f64,
@@ -1669,8 +1696,28 @@ fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, p
                 .into(),
                 size: PhysicalSize::new(cw, chh).into(),
             });
-            let _ = sv.set_visible(sh.open && !ts.modal_open);
+            let _ = v.set_visible(t.id == ts.active && content_visible);
         }
+    }
+    if let Some(sv) = &sh.view {
+        let _ = sv.set_bounds(Rect {
+            position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
+                .into(),
+            size: PhysicalSize::new(cw, chh).into(),
+        });
+        let _ = sv.set_visible(sh.open && !ts.modal_open);
+    }
+}
+
+/// Resize tabs, keep only the visible one showing, sync address bar + strip.
+/// While a built-in sheet (Settings / History / Downloads) is open it covers
+/// the content area and the active tab's page is hidden behind it - the tabs
+/// themselves are untouched.
+fn layout_tabs(tabs: &Shared<TabsState>, chrome: &Rc<WebView>, w: u32, h: u32, panel: bool, sheet: &SharedSheet) {
+    resize_layout(tabs, sheet, w, h, panel);
+    {
+        let ts = tabs.borrow();
+        let sh = sheet.borrow();
         if sh.open {
             // built-in sheet: blank address bar / no star / no zoom chip
             // (the hint + opener lights come from ferrumSheet below)
@@ -2357,6 +2404,31 @@ fn set_ram_limit(job: HANDLE, mb: Option<u64>) -> bool {
 /// CPU-hog UI bloat (autoplaying thumbnail videos, Shorts shelves).
 /// Delete the regenerable WebView2 caches (Cache, Code Cache) at startup —
 /// they grew to 113 MB + 63 MB on this PC.
+/// True once the directory tree's files add up to more than `cap` bytes
+/// (stops walking early, so checking a small cache is cheap).
+fn dir_size_over(p: &std::path::Path, cap: u64) -> bool {
+    let mut stack = vec![p.to_path_buf()];
+    let mut total = 0u64;
+    while let Some(d) = stack.pop() {
+        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        for entry in rd.flatten() {
+            let Ok(md) = entry.metadata() else { continue };
+            if md.is_dir() {
+                stack.push(entry.path());
+            } else {
+                total += md.len();
+                if total > cap {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Disk saver: clear the regenerable WebView2 caches once they grow past a cap.
+/// Wiping them on every launch threw away the V8 code cache and made the first
+/// loads of heavy sites slower for no real disk benefit.
 fn clean_webview_caches(exe_dir: &std::path::Path) {
     let exe_name = std::env::current_exe()
         .ok()
@@ -2368,7 +2440,7 @@ fn clean_webview_caches(exe_dir: &std::path::Path) {
         .join("Default");
     for sub in ["Cache", "Code Cache"] {
         let p = base.join(sub);
-        if p.exists() {
+        if p.exists() && dir_size_over(&p, 96 * 1024 * 1024) {
             let _ = std::fs::remove_dir_all(&p);
         }
     }
