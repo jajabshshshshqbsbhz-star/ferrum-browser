@@ -57,6 +57,15 @@
   @keyframes topIn { from { opacity: .45; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
   .top { animation: topIn .28s var(--ease-dec) backwards; }
   .shell { animation: pageIn .26s var(--ease-dec) backwards; }
+  /* staggered row entrance when the sheet opens / the list refreshes */
+  @keyframes dlIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  #list.enter-in .hit { animation: dlIn .32s var(--ease-dec) backwards; }
+  #list.enter-in .hit:nth-child(1) { animation-delay: .03s; }
+  #list.enter-in .hit:nth-child(2) { animation-delay: .06s; }
+  #list.enter-in .hit:nth-child(3) { animation-delay: .09s; }
+  #list.enter-in .hit:nth-child(4) { animation-delay: .12s; }
+  #list.enter-in .hit:nth-child(5) { animation-delay: .15s; }
+  #list.enter-in .hit:nth-child(n+6) { animation-delay: .18s; }
   /* close button - built-in pages live in a sheet over the page, not a tab */
   .sheetx {
     flex: none; width: 32px; height: 32px; border-radius: 9px;
@@ -493,11 +502,22 @@ host.appendChild(s);
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   // ---- embedded sheet-shell hooks: data refresh, reset, entrance replay ----
+  var enterInTimer = 0;
+  function replayListIn() {
+    var l = document.getElementById('list');
+    if (!l || !l.children.length) return;
+    l.classList.remove('enter-in');
+    void l.offsetWidth;
+    l.classList.add('enter-in');
+    clearTimeout(enterInTimer);
+    enterInTimer = setTimeout(function () { l.classList.remove('enter-in'); }, 800);
+  }
   window.__fePageSetData = function (arr) {
     DATA = arr || [];
     restoreClear();
     clearBtn.disabled = false;
     render();
+    replayListIn();
   };
   window.__fePageReset = function () {
     restoreClear();
@@ -513,6 +533,7 @@ host.appendChild(s);
       void els[i].offsetWidth;
       els[i].style.animation = '';
     }
+    replayListIn();
   };
   render();
 })();

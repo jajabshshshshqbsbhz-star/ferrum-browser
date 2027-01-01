@@ -58,6 +58,16 @@
   @keyframes secIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
   .top { animation: topIn .28s var(--ease-dec) backwards; }
   .shell { animation: pageIn .26s var(--ease-dec) backwards; }
+  /* staggered sections each time the sheet opens (replayed by __fePageEnter) */
+  .shell.enter-in .page-title { animation: secIn .34s var(--ease-dec) backwards; }
+  .shell.enter-in .sec { animation: secIn .42s var(--ease-dec) backwards; }
+  .shell.enter-in .sec:nth-of-type(1) { animation-delay: .03s; }
+  .shell.enter-in .sec:nth-of-type(2) { animation-delay: .07s; }
+  .shell.enter-in .sec:nth-of-type(3) { animation-delay: .11s; }
+  .shell.enter-in .sec:nth-of-type(4) { animation-delay: .15s; }
+  .shell.enter-in .sec:nth-of-type(5) { animation-delay: .19s; }
+  .shell.enter-in .sec:nth-of-type(6) { animation-delay: .23s; }
+  .shell.enter-in .foot { animation: secIn .4s var(--ease-dec) .27s backwards; }
   /* close button - built-in pages live in a sheet over the page, not a tab */
   .sheetx {
     flex: none; width: 32px; height: 32px; border-radius: 9px;
@@ -1508,12 +1518,22 @@ host.appendChild(s);
       q.dispatchEvent(new Event('input'));
     }
   };
+  var enterInTimer = 0;
   window.__fePageEnter = function () {
     var els = document.querySelectorAll('.shell, .top');
     for (var i = 0; i < els.length; i++) {
       els[i].style.animation = 'none';
       void els[i].offsetWidth;
       els[i].style.animation = '';
+    }
+    // staggered section entrance (points, pills and sidebar stay in sync)
+    var sh = document.querySelector('.shell');
+    if (sh) {
+      sh.classList.remove('enter-in');
+      void sh.offsetWidth;
+      sh.classList.add('enter-in');
+      clearTimeout(enterInTimer);
+      enterInTimer = setTimeout(function () { sh.classList.remove('enter-in'); }, 1100);
     }
     // the shell has just displayed this frame (and scrolled it to the top):
     // re-measure every pill now and once more after the first paint

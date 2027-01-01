@@ -58,6 +58,16 @@
   @keyframes topIn { from { opacity: .45; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
   .top { animation: topIn .28s var(--ease-dec) backwards; }
   .shell { animation: pageIn .26s var(--ease-dec) backwards; }
+  /* staggered list entrance when the sheet opens (replayed by replayListIn on
+     show / fresh data - never on search typing, so filtering stays instant) */
+  @keyframes listIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  #list.enter-in > * { animation: listIn .36s var(--ease-dec) backwards; }
+  #list.enter-in > *:nth-child(2) { animation-delay: .045s; }
+  #list.enter-in > *:nth-child(3) { animation-delay: .09s; }
+  #list.enter-in > *:nth-child(4) { animation-delay: .135s; }
+  #list.enter-in > *:nth-child(5) { animation-delay: .18s; }
+  #list.enter-in > *:nth-child(6) { animation-delay: .225s; }
+  #list.enter-in > *:nth-child(n+7) { animation-delay: .27s; }
   /* close button - built-in pages live in a sheet over the page, not a tab */
   .sheetx {
     flex: none; width: 32px; height: 32px; border-radius: 9px;
@@ -991,11 +1001,22 @@ host.appendChild(s);
   };
 
   // ---- embedded sheet-shell hooks: data refresh, reset, entrance replay ----
+  var enterInTimer = 0;
+  function replayListIn() {
+    var l = document.getElementById('list');
+    if (!l || !l.children.length) return;
+    l.classList.remove('enter-in');
+    void l.offsetWidth;
+    l.classList.add('enter-in');
+    clearTimeout(enterInTimer);
+    enterInTimer = setTimeout(function () { l.classList.remove('enter-in'); }, 900);
+  }
   window.__fePageSetData = function (arr) {
     DATA = arr || [];
-    pending = false; // real data landed — the loading state can never show again
+    pending = false; // real data landed - the loading state can never show again
     restoreClear();
     buildAll();
+    replayListIn();
   };
   window.__fePageReset = function () {
     clearTimeout(clearArm);
@@ -1014,6 +1035,7 @@ host.appendChild(s);
       els[i].style.animation = '';
     }
     updateSideFade();
+    replayListIn();
   };
 
   buildAll();
