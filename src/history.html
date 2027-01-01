@@ -134,6 +134,7 @@
   }
   .side .lbl.dates { padding-top: 16px; }
   .dates-list { display: flex; flex-direction: column; gap: 3px; }
+  .dates-more { padding: 7px 10px 2px; font-size: 10.5px; color: var(--muted); }
   .side .item {
     position: relative; overflow: hidden; display: flex; align-items: center; gap: 9px;
     padding: 9px 12px; border-radius: 9px;
@@ -211,6 +212,19 @@
   .ghead .gl { font-size: 14.5px; font-weight: 600; color: var(--bone); }
   .ghead .gd { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
   .ghead .gc { margin-left: auto; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
+
+  /* "show more" row at the end of a chunked render */
+  .morebox {
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    width: 100%; margin: 16px 0 6px; padding: 11px 14px;
+    border-radius: 10px; border: 1px dashed var(--line);
+    background: rgba(255,255,255,.02); color: var(--muted);
+    font: 600 12.5px "Segoe UI", system-ui, sans-serif; cursor: pointer;
+    transition: border-color .16s var(--ease-std), color .16s var(--ease-std), background .16s var(--ease-std);
+  }
+  .morebox:hover { border-color: var(--oxide-dim); color: var(--bone); background: rgba(201,107,74,.07); }
+  .morebox:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
+  .morebox .more-n { font: 600 10.5px Consolas, "Cascadia Mono", monospace; opacity: .7; }
 
   .card {
     /* backdrop is the page's smooth gradient — blurring it is a no-op, so no
@@ -488,10 +502,28 @@ host.appendChild(s);
     }
   }, { passive: false });
 
-  // The list is built ONCE per data change; typing in the search box or picking
-  // a day only toggles row visibility (no DOM rebuild, no favicon reloads), so
-  // filtering the full 500-entry cap stays instant.
-  var groups = []; // [{ key, items, rows, headEl, cardEl, gcEl, shown }]
+  // Rows are rendered in CHUNKS: the full match list is computed over the
+  // in-memory DATA in one fast scan (100,000 pages ≈ a few ms), but only the
+  // first chunk gets DOM nodes — the rest materialise as you scroll near the
+  // "show more" row (or click it), so even a full 100k history opens
+  // instantly and the DOM only ever holds what you can see.
+  var groups = []; // [{ key, headEl, cardEl, gcEl, rows: [] }]
+  var CHUNK = 400;          // rows materialised per batch
+  var DAY_BTNS = 120;       // sidebar day chips; older days fall off the bar
+  var vis = null;           // matched indices into DATA, or null = all match
+  var rendered = 0;         // matched entries currently in the DOM
+  var curGroup = null;      // group receiving rows across chunk boundaries
+  var listSentinel = null;  // the "show more" row (also the scroll observer's target)
+  var pending = {{PENDING}}; // no data yet (the sheet pushes it from a worker)
+  var moreObs = 'IntersectionObserver' in window
+    ? new IntersectionObserver(function (entries) {
+        for (var i = 0; i < entries.length; i++) {
+          if (entries[i].isIntersecting && rendered < matchedCount()) {
+            renderTo(rendered + CHUNK);
+          }
+        }
+      }, { rootMargin: '600px' })
+    : null;
 
   function prepData() {
     for (var i = 0; i < DATA.length; i++) {
@@ -523,7 +555,7 @@ host.appendChild(s);
 
   function buildAll() {
     prepData();
-    // ---- sidebar dates (with per-day counts) ----
+    // ---- sidebar dates (with per-day counts over the whole DATA) ----
     var counts = {}, keys = [], DAY_TS = {};
     for (var i = 0; i < DATA.length; i++) {
       var k = DATA[i]._k;
@@ -534,7 +566,9 @@ host.appendChild(s);
     dates.innerHTML = '';
     if (keys.length) {
       var dfrag = document.createDocumentFragment();
-      keys.forEach(function (k) {
+      // a 100k history can span years of days — cap the chips, the older
+      // days stay reachable through search instead of a mile-long bar
+      keys.slice(0, DAY_BTNS).forEach(function (k) {
         var item = el('button', 'item side-item');
         item.type = 'button';
         item.setAttribute('aria-pressed', 'false');
@@ -546,91 +580,148 @@ host.appendChild(s);
         item.appendChild(el('span', 'cnt', counts[k]));
         dfrag.appendChild(item);
       });
+      if (keys.length > DAY_BTNS) {
+        dfrag.appendChild(el('div', 'dates-more', '+ ' + (keys.length - DAY_BTNS) + ' more days'));
+      }
       dates.appendChild(dfrag);
     }
     cntAll.textContent = DATA.length;
     clearBtn.style.display = DATA.length ? '' : 'none';
     if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
-
-    // ---- day groups + rows (one fragment append -> one layout) ----
-    groups = [];
-    var map = {};
-    var lfrag = document.createDocumentFragment();
-    for (var j = 0; j < DATA.length; j++) {
-      var e = DATA[j];
-      var g = map[e._k];
-      if (!g) {
-        var p = dayParts(e.ts);
-        var head = el('div', 'ghead');
-        head.appendChild(el('span', 'gl', p.label));
-        if (p.sub) head.appendChild(el('span', 'gd', p.sub));
-        var gc = el('span', 'gc', '');
-        head.appendChild(gc);
-        var card = el('div', 'card');
-        g = map[e._k] = { key: e._k, items: [], rows: [], headEl: head, cardEl: card, gcEl: gc, shown: null };
-        groups.push(g);
-        lfrag.appendChild(head);
-        lfrag.appendChild(card);
-      }
-      var row = makeRow(e);
-      g.items.push(e);
-      g.rows.push(row);
-      card.appendChild(row);
-    }
-    list.textContent = '';
-    list.appendChild(lfrag);
-    applyFilter();
+    rebuildRows();
   }
 
-  // Toggle row / group visibility for the current search + day filter.
-  // Plain O(rows) flips, no allocations, no favicon reloads.
-  function applyFilter() {
+  // ---- matching + chunked rendering ----
+
+  // `vis` is null when everything matches (the common case: no query, all
+  // days) so the "list" is implicit and costs nothing to build.
+  function computeMatches() {
     var q = state.q.trim().toLowerCase();
-    var n = 0, anyGroup = false;
+    var dayAll = state.day === 'all';
+    if (!q && dayAll) { vis = null; return; }
+    vis = [];
+    for (var i = 0; i < DATA.length; i++) {
+      var e = DATA[i];
+      if ((dayAll || e._k === state.day) && (!q || e._s.indexOf(q) !== -1)) vis.push(i);
+    }
+  }
+  function matchedCount() { return vis ? vis.length : DATA.length; }
+  function entryAt(pos) { return DATA[vis ? vis[pos] : pos]; }
+
+  // A day group is created when rendering reaches its first visible row, so
+  // groups beyond the render window simply don't exist yet.
+  function ensureGroup(e) {
+    if (curGroup && curGroup.key === e._k) return curGroup;
+    var p = dayParts(e.ts);
+    var head = el('div', 'ghead');
+    head.appendChild(el('span', 'gl', p.label));
+    if (p.sub) head.appendChild(el('span', 'gd', p.sub));
+    var gc = el('span', 'gc', '');
+    head.appendChild(gc);
+    var card = el('div', 'card');
+    var g = { key: e._k, headEl: head, cardEl: card, gcEl: gc, rows: [] };
+    groups.push(g);
+    list.appendChild(head);
+    list.appendChild(card);
+    curGroup = g;
+    return g;
+  }
+
+  // The "show more" row sits at the end of the list; the observer loads the
+  // next chunk before the user can scroll past it, the button covers
+  // keyboard / no-observer cases.
+  function paintShowMore() {
+    if (listSentinel) {
+      if (moreObs) moreObs.unobserve(listSentinel);
+      listSentinel.remove();
+      listSentinel = null;
+    }
+    var left = matchedCount() - rendered;
+    if (left > 0) {
+      var row = el('button', 'morebox');
+      row.type = 'button';
+      row.appendChild(el('span', null, 'Show ' + Math.min(CHUNK, left) + ' more'));
+      row.appendChild(el('span', 'more-n', left + (left === 1 ? ' page' : ' pages') + ' below'));
+      list.appendChild(row);
+      listSentinel = row;
+      if (moreObs) moreObs.observe(listSentinel);
+    }
+  }
+
+  // Materialise matched entries up to (absolute matched) position `target`.
+  // No layout reads inside the loop, so a whole chunk lands in one reflow.
+  function renderTo(target) {
+    var total = matchedCount();
+    target = Math.min(target, total);
+    while (rendered < target) {
+      var e = entryAt(rendered);
+      var g = ensureGroup(e);
+      var row = makeRow(e);
+      g.cardEl.appendChild(row);
+      g.rows.push(row);
+      rendered++;
+    }
+    paintShowMore();
+  }
+
+  // Filter change: recompute matches, reset the render window to one chunk.
+  // Scroll follows to the top so a new query starts at its newest match,
+  // exactly like every other browser's history search.
+  function rebuildRows() {
+    computeMatches();
+    groups = [];
+    curGroup = null;
+    list.textContent = '';
+    rendered = 0;
+    renderTo(Math.min(CHUNK, matchedCount()));
+    var sc = document.scrollingElement || document.documentElement;
+    try { sc.scrollTop = 0; } catch (err) {}
+    refreshMeta();
+  }
+
+  // Header counter, per-day labels, day-chip states and the empty state —
+  // all computed from the full match list, not just the rendered window.
+  function refreshMeta() {
+    var q = state.q.trim().toLowerCase();
+    var total = matchedCount();
+    var byDay = {};
+    if (vis) {
+      for (var i = 0; i < vis.length; i++) {
+        var k = DATA[vis[i]]._k;
+        byDay[k] = (byDay[k] || 0) + 1;
+      }
+    } else {
+      for (var j = 0; j < DATA.length; j++) {
+        byDay[DATA[j]._k] = (byDay[DATA[j]._k] || 0) + 1;
+      }
+    }
     for (var gi = 0; gi < groups.length; gi++) {
       var g = groups[gi];
-      var dayOk = state.day === 'all' || g.key === state.day;
-      var vis = 0;
-      for (var ri = 0; ri < g.rows.length; ri++) {
-        var hit = dayOk && (!q || g.items[ri]._s.indexOf(q) !== -1);
-        var row = g.rows[ri];
-        if (row._vis !== hit) {
-          row._vis = hit;
-          row.style.display = hit ? '' : 'none';
-        }
-        if (hit) vis++;
-      }
-      n += vis;
-      var show = vis > 0;
-      if (g.shown !== show) {
-        g.shown = show;
-        g.headEl.style.display = show ? '' : 'none';
-        g.cardEl.style.display = show ? '' : 'none';
-      }
-      if (show) {
-        anyGroup = true;
-        var txt = vis + (vis === 1 ? ' page' : ' pages');
-        if (g.gcEl.textContent !== txt) g.gcEl.textContent = txt;
-      }
+      var n = byDay[g.key] || 0;
+      var txt = n + (n === 1 ? ' page' : ' pages');
+      if (g.gcEl.textContent !== txt) g.gcEl.textContent = txt;
     }
     var items = dates.children;
     for (var ii = 0; ii < items.length; ii++) {
-      var dayOn = items[ii].dataset.day === state.day;
-      items[ii].classList.toggle('active', dayOn);
-      items[ii].setAttribute('aria-pressed', dayOn ? 'true' : 'false');
+      var dayOn = items[ii].dataset && items[ii].dataset.day === state.day;
+      items[ii].classList.toggle('active', !!dayOn);
+      if (items[ii].dataset.day) items[ii].setAttribute('aria-pressed', dayOn ? 'true' : 'false');
     }
     allItem.classList.toggle('active', state.day === 'all');
     allItem.setAttribute('aria-pressed', state.day === 'all' ? 'true' : 'false');
-    shownCount.textContent = n;
-    if (shownWord) shownWord.textContent = n === 1 ? 'page' : 'pages';
+    shownCount.textContent = total;
+    if (shownWord) shownWord.textContent = total === 1 ? 'page' : 'pages';
     // only say "saved on this PC" when nothing is filtered out
     if (shownRest) shownRest.textContent = (DATA.length && (q || state.day !== 'all'))
       ? ('of ' + DATA.length + ' shown')
       : 'saved on this PC';
 
-    if (!anyGroup) {
+    if (!groups.length) {
       empty.classList.add('show');
-      if (!DATA.length) {
+      if (pending) {
+        emptyTitle.textContent = 'Loading your history…';
+        emptyText.textContent = 'Gathering the pages saved on this PC.';
+      } else if (!DATA.length) {
         emptyTitle.textContent = 'Nothing here yet';
         emptyText.textContent = 'Pages you visit will show up here.';
       } else if (q) {
@@ -645,8 +736,17 @@ host.appendChild(s);
     }
   }
 
-  // Event delegation: one listener for every row / remove button.
+  function applyFilter() {
+    rebuildRows();
+  }
+
+  // Event delegation: one listener for every row / remove button / show-more.
   list.addEventListener('click', function (ev) {
+    var mb = ev.target && ev.target.closest ? ev.target.closest('.morebox') : null;
+    if (mb) {
+      renderTo(rendered + CHUNK);
+      return;
+    }
     var row = ev.target && ev.target.closest ? ev.target.closest('.hit') : null;
     if (!row || !row._u) return;
     if (ev.target.closest('.rm')) {
@@ -676,8 +776,8 @@ host.appendChild(s);
   };
 
   function removeEntry(url) {
-    // Incremental: drop just this URL's rows + update the per-day counts, then
-    // re-run the cheap visibility filter. No rebuild of the other 500 rows.
+    // Incremental: drop just this URL's rows, keep the render depth the user
+    // has scrolled to, then top the window back up to a full chunk.
     var out = [];
     for (var i = 0; i < DATA.length; i++) if (DATA[i].u !== url) out.push(DATA[i]);
     DATA = out;
@@ -687,26 +787,46 @@ host.appendChild(s);
         if (g.rows[k]._u === url) {
           g.rows[k].remove();
           g.rows.splice(k, 1);
-          g.items.splice(k, 1);
         }
       }
+    }
+    // groups whose rendered rows all vanished fold away
+    for (var gj = groups.length - 1; gj >= 0; gj--) {
+      if (!groups[gj].rows.length) {
+        groups[gj].headEl.remove();
+        groups[gj].cardEl.remove();
+        groups.splice(gj, 1);
+      }
+    }
+    curGroup = groups.length ? groups[groups.length - 1] : null;
+    // the surviving rows are exactly the first `live` matches of the new
+    // list (removal never reorders), so the window keeps its position
+    computeMatches();
+    var live = 0;
+    for (var c = 0; c < groups.length; c++) live += groups[c].rows.length;
+    rendered = live;
+    if (rendered < Math.min(CHUNK, matchedCount())) {
+      renderTo(Math.min(CHUNK, matchedCount()));
+    } else {
+      paintShowMore();
     }
     var counts = {};
     for (var j = 0; j < DATA.length; j++) counts[DATA[j]._k] = (counts[DATA[j]._k] || 0) + 1;
     var items = dates.children;
     for (var ii = items.length - 1; ii >= 0; ii--) {
-      var day = items[ii].dataset.day;
-      var c = counts[day] || 0;
-      if (!c) { items[ii].remove(); continue; }
+      var day = items[ii].dataset ? items[ii].dataset.day : null;
+      if (!day) continue;
+      var cN = counts[day] || 0;
+      if (!cN) { items[ii].remove(); continue; }
       var cntEl = items[ii].querySelector('.cnt');
-      if (cntEl) cntEl.textContent = c;
+      if (cntEl) cntEl.textContent = cN;
     }
     cntAll.textContent = DATA.length;
     clearBtn.style.display = DATA.length ? '' : 'none';
     if (byDateLbl) byDateLbl.style.display = dates.children.length ? '' : 'none';
     // if the selected day has no entries left, fall back to All history
     if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
-    applyFilter();
+    refreshMeta();
   }
 
   // ---- search ----
@@ -720,7 +840,13 @@ host.appendChild(s);
     var end = q.value.length;
     try { q.setSelectionRange(end, end); } catch (err) {}
   });
-  q.addEventListener('input', function (e) { state.q = q.value; applyFilter(); });
+  var filterRaf = 0;
+  q.addEventListener('input', function (e) {
+    state.q = q.value;
+    // one rebuild per frame at most: typing never stacks chunk renders
+    if (filterRaf) return;
+    filterRaf = requestAnimationFrame(function () { filterRaf = 0; applyFilter(); });
+  });
   // "/" jumps to the search field (same shortcut as Settings)
   addEventListener('keydown', function (e) {
     if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.activeElement === q) return;
@@ -790,6 +916,7 @@ host.appendChild(s);
   // ---- embedded sheet-shell hooks: data refresh, reset, entrance replay ----
   window.__fePageSetData = function (arr) {
     DATA = arr || [];
+    pending = false; // real data landed — the loading state can never show again
     restoreClear();
     buildAll();
   };

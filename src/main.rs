@@ -11,6 +11,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod changelog;
+mod cookies;
 use changelog::UPDATES;
 
 use std::cell::RefCell;
@@ -126,6 +127,10 @@ enum Msg {
     Trimmed(u64),
     /// periodic memory-saver tick
     MemCheck,
+    /// history.tsv parsed + serialised on a worker: push it into the sheet
+    /// (payload is the JSON the History page expects; at the 100k cap this
+    /// string is ~15 MB, so it must never be built on the UI thread).
+    HistoryData(String),
     /// a download started / finished (name = final file name in Downloads)
     Download {
         name: String,
@@ -193,6 +198,9 @@ struct SheetState {
     ready: bool,
     /// data generations baked into / pushed to the pre-warmed shell iframes
     hist_gen: u64,
+    /// a worker is currently parsing history.tsv for the shell (guards
+    /// against stacking a second parse on top of a running one)
+    hist_fetch: bool,
     dl_gen: u64,
     set_gen: u64,
     /// last visibility / bounds pushed to the sheet webview
@@ -351,9 +359,10 @@ fn main() -> wry::Result<()> {
     let _ = vault();
     load_settings();
     load_version_seen();
-    // keep history.tsv bounded: newest visit per URL, at most 500 rows (the
-    // exact set the History page shows) so the file can never grow forever
-    compact_history();
+    // keep history.tsv bounded: newest visit per URL, at most the retention
+    // limit (10,000 by default) so the file can never grow forever — off the
+    // UI thread, since the file can be ~15 MB at the 100k cap
+    spawn_compact_history();
     compact_downloads();
 
     let event_loop: EventLoop<Msg> = EventLoopBuilder::<Msg>::with_user_event().build();
@@ -398,6 +407,7 @@ fn main() -> wry::Result<()> {
         last_used: std::time::Instant::now(),
         ready: false,
         hist_gen: 0,
+        hist_fetch: false,
         dl_gen: 0,
         set_gen: 0,
         shown: false,
@@ -822,6 +832,7 @@ fn main() -> wry::Result<()> {
     let sheet_run = sheet.clone();
     let chrome_run = chrome.clone();
     let chrome_slot_run = chrome_slot.clone();
+    let job_run = job.clone();
     let last_burst_run = last_burst.clone();
     let settle_pending_run = settle_pending.clone();
     let settle_focus_page_run = settle_focus_page.clone();
@@ -905,7 +916,7 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(Msg::WinClose) => {
                 save_session(&tabs_run);
-                begin_close(&window);
+                begin_close(&window, &tabs_run, &sheet_run, &chrome_slot_run, &job_run);
             }
             Event::UserEvent(Msg::Drag) => {
                 let _ = window.drag_window();
@@ -972,7 +983,7 @@ fn main() -> wry::Result<()> {
                     };
                     reset_find(&chrome_run, &tabs_run, &sheet_run);
                     if ready {
-                        show_sheet_view(&view, &sheet_run, &kind, false);
+                        show_sheet_view(&view, &sheet_run, &kind, false, &proxy_run);
                     }
                 }
                 let s = window.inner_size();
@@ -988,9 +999,24 @@ fn main() -> wry::Result<()> {
                     && let Some(v) = view
                     && matches!(kind.as_str(), "settings" | "history" | "downloads")
                 {
-                    show_sheet_view(&v, &sheet_run, &kind, false);
+                    show_sheet_view(&v, &sheet_run, &kind, false, &proxy_run);
                     focus_visible(&chrome_run, &tabs_run, &sheet_run);
                 }
+            }
+            Event::UserEvent(Msg::HistoryData(data)) => {
+                // history.tsv parsed + serialised on a worker: hand it to the
+                // shell, which applies it to the History iframe whether that
+                // iframe is live or still loading.
+                let view = sheet_run.borrow().view.clone();
+                if let Some(v) = view {
+                    let _ = v.evaluate_script(&format!(
+                        "window.__feSheetHistory && window.__feSheetHistory({});",
+                        data
+                    ));
+                }
+                let mut sh = sheet_run.borrow_mut();
+                sh.hist_gen = HISTORY_GEN.load(Ordering::Relaxed);
+                sh.hist_fetch = false;
             }
             Event::UserEvent(Msg::SheetNav(url)) => {
                 // close the sheet, then go to the URL (or built-in page) in the
@@ -1017,7 +1043,7 @@ fn main() -> wry::Result<()> {
                         ));
                         // fresh data; the shell caches it and applies it when the
                         // reloaded iframe fires load
-                        show_sheet_view(&v, &sheet_run, &kind, true);
+                        show_sheet_view(&v, &sheet_run, &kind, true, &proxy_run);
                         let _ = v.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
                     }
                     let s = window.inner_size();
@@ -1481,7 +1507,7 @@ fn main() -> wry::Result<()> {
                 ..
             } => {
                 flush_session(&tabs_run);
-                begin_close(&window);
+                begin_close(&window, &tabs_run, &sheet_run, &chrome_slot_run, &job_run);
             }
             _ => {}
         }
@@ -1499,19 +1525,250 @@ fn neighbour_after_close(remaining_len: usize, closed_pos: usize) -> Option<usiz
     }
 }
 
-/// Close Ferrum gracefully. Both the custom titlebar ✕ (Msg::WinClose) and the
-/// OS close request end up here — the ✕ used to set ControlFlow::Exit, which
-/// makes tao call process::exit() instantly and kills WebView2 before it flushes
-/// its cookie/session DB (that is what logged you out of Google on restart).
-/// Hide the window, give the engine ~2.5 s to write everything, then exit.
-fn begin_close(window: &tao::window::Window) {
+/// Module-level "closing" flag: once the close begins no new webviews should
+/// be built (spare pre-warms, deferred materializes) — they could not
+/// outlive the next second anyway.
+static CLOSING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Close Ferrum gracefully. Both the custom titlebar ✕ (Msg::WinClose) and
+/// the OS close request end up here — the ✕ used to set ControlFlow::Exit,
+/// which makes tao call process::exit() instantly and kills WebView2 before
+/// it flushes its cookie/session DB (that is what logged you out of Google
+/// on restart).
+///
+/// The durable way to close a WebView2 app is to let the ENGINE run its own
+/// teardown: `controller.Close()` on every webview makes the browser process
+/// exit through its profile-shutdown path — that is what commits pending
+/// cookie writes (Chromium's own lazy commit timer can take a minute, so
+/// "wait 2.5 s and hope" never covered a close right after a sign-in).
+/// The Job's kill-on-close flag is disarmed so anything still alive when we
+/// exit shuts down gracefully on host death instead of being shot; the exit
+/// watcher cleans up wedged children with `TerminateJobObject` as a last
+/// resort. If "Clear cookies on exit" is on, the jar is wiped first.
+fn begin_close(
+    window: &tao::window::Window,
+    tabs: &Shared<TabsState>,
+    sheet: &SharedSheet,
+    chrome_slot: &Shared<Option<Rc<WebView>>>,
+    job: &Rc<HANDLE>,
+) {
     window.set_visible(false);
-    static CLOSING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if !CLOSING.swap(true, Ordering::Relaxed) {
-        std::thread::spawn(|| {
-            std::thread::sleep(Duration::from_millis(2500));
+    if CLOSING_DOWN
+        .swap(true, Ordering::Relaxed)
+    {
+        return;
+    }
+    // "Clear cookies on exit": wipe the jar while the engine still runs.
+    if SETTING_COOKIE_CLEAR.load(Ordering::Relaxed) {
+        let v = sheet.borrow().view.clone().or_else(|| active_view(tabs));
+        if let Some(v) = v
+            && let Some(mgr) = cookies::manager_from(&v)
+        {
+            cookies::delete_all(&mgr);
+        }
+    }
+    // Close every controller NOW (same UI thread they were created on): the
+    // browser process sees zero live webviews and runs its graceful profile
+    // shutdown — renderer teardown, then SQLite close, i.e. the cookie
+    // commit. The models are cleared too, so nothing can touch a closed view
+    // on the way out.
+    {
+        if let Some(c) = chrome_slot.borrow().as_ref() {
+            let _ = unsafe { use_wry_controller_close(c) };
+        }
+    }
+    {
+        let mut sh = sheet.borrow_mut();
+        if let Some(v) = sh.view.take() {
+            let _ = unsafe { use_wry_controller_close(&v) };
+        }
+    }
+    {
+        let mut ts = tabs.borrow_mut();
+        for t in ts.tabs.iter_mut() {
+            if let Some(v) = t.view.take() {
+                let _ = unsafe { use_wry_controller_close(&v) };
+            }
+        }
+    }
+    disarm_job_kill(**job);
+    let sj = SendJob(**job);
+    std::thread::spawn(move || exit_when_engine_settles(sj));
+}
+
+/// Raw Job handle handed to the exit watcher thread.
+struct SendJob(HANDLE);
+// SAFETY: the Job object is never closed before process exit, and the watcher
+// only queries it.
+unsafe impl Send for SendJob {}
+
+/// `ICoreWebView2Controller::Close()` through wry's handle — closes the
+/// controller without waiting for the Rust object to drop (the event loop
+/// holds references until the process ends).
+unsafe fn use_wry_controller_close(v: &WebView) -> bool {
+    use wry::WebViewExtWindows;
+    unsafe { v.controller().Close().is_ok() }
+}
+
+/// Drop the Job's kill-on-close flag so the WebView2 tree can shut down
+/// gracefully when Ferrum exits (children see the host pipe break and run
+/// their own teardown). Keeps every other limit flag intact.
+fn disarm_job_kill(job: HANDLE) -> bool {
+    if job.is_null() {
+        return false;
+    }
+    unsafe {
+        let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+        let mut ret = 0u32;
+        if QueryInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &mut info as *mut _ as *mut std::ffi::c_void,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            &mut ret,
+        ) != 1
+        {
+            return false;
+        }
+        info.BasicLimitInformation.LimitFlags &= !JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const std::ffi::c_void,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        ) == 1
+    }
+}
+
+/// Processes still alive inside Ferrum's Job object (ourselves excluded).
+/// `u32::MAX` when the query fails — callers treat that as "unknown", never
+/// as "empty".
+fn job_child_count(job: HANDLE) -> u32 {
+    if job.is_null() {
+        return 0;
+    }
+    unsafe {
+        let mut buf = [0u8; 4096]; // fits ~500 pids — Ferrum's tree stays far below
+        if QueryInformationJobObject(
+            job,
+            JobObjectBasicProcessIdList,
+            buf.as_mut_ptr() as *mut std::ffi::c_void,
+            buf.len() as u32,
+            std::ptr::null_mut(),
+        ) != 1
+        {
+            return u32::MAX;
+        }
+        let list = &*(buf.as_ptr() as *const JOBOBJECT_BASIC_PROCESS_ID_LIST);
+        let n = (list.NumberOfProcessIdsInList as usize).min(500);
+        let pids = std::slice::from_raw_parts(list.ProcessIdList.as_ptr(), n);
+        pids.iter()
+            .filter(|&&p| p != GetCurrentProcessId() as usize)
+            .count() as u32
+    }
+}
+
+/// The WebView2 profile's cookie databases: `<exe>.WebView2\EBWebView\<
+/// profile>\[Network\]Cookies`, plus their SQLite journal / WAL siblings
+/// (a journal appearing IS a write in progress). Watching the real files
+/// beats a blind timer: quiet files mean the writes finished.
+fn cookie_db_files() -> Vec<std::path::PathBuf> {
+    use std::path::PathBuf;
+    let Ok(exe) = std::env::current_exe() else {
+        return Vec::new();
+    };
+    let Some(name) = exe.file_name().and_then(|n| n.to_str()).map(|n| format!("{n}.WebView2"))
+    else {
+        return Vec::new();
+    };
+    let profiles_root = exe.with_file_name(name).join("EBWebView");
+    let profiles = match std::fs::read_dir(&profiles_root) {
+        Ok(rd) => rd
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+            .map(|e| e.path())
+            .collect::<Vec<PathBuf>>(),
+        Err(_) => Vec::new(),
+    };
+    let mut files = Vec::new();
+    for p in profiles {
+        // current runtimes keep Cookies under Network\; older ones beside it
+        for base in [p.join("Network").join("Cookies"), p.join("Cookies")] {
+            for suffix in ["", "-journal", "-wal"] {
+                let mut f = base.as_os_str().to_owned();
+                f.push(suffix);
+                let f = PathBuf::from(f);
+                if f.is_file() {
+                    files.push(f);
+                }
+            }
+        }
+    }
+    files
+}
+
+/// (exists, bytes, mtime-millis) of every watched file — enough to notice a
+/// write without reading a byte of the databases themselves.
+fn cookie_db_snapshot(files: &[std::path::PathBuf]) -> Vec<(bool, u64, u128)> {
+    use std::time::SystemTime;
+    files
+        .iter()
+        .map(|p| match std::fs::metadata(p) {
+            Ok(m) => (
+                true,
+                m.len(),
+                m.modified()
+                    .ok()
+                    .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0),
+            ),
+            Err(_) => (false, 0, 0),
+        })
+        .collect()
+}
+
+/// Exit once the engine has settled:
+/// * the whole WebView2 tree left the Job → the browser ran its graceful
+///   profile shutdown and every pending cookie write is committed. This is
+///   the normal path and typically lands within a second.
+/// * or the cookie DBs have been quiet for a while (teardown finished
+///   writing) — covers a Job query that cannot work.
+/// * hard ceiling 8 s: `TerminateJobObject` sweeps anything wedged, then
+///   exit anyway — closing can never hang.
+fn exit_when_engine_settles(job: SendJob) {
+    use std::time::Instant;
+    let job = job.0;
+    let files = cookie_db_files();
+    let start = Instant::now();
+    let floor = Duration::from_millis(350);
+    let quiet = Duration::from_millis(700);
+    let ceiling = Duration::from_millis(8_000);
+    let mut prev = cookie_db_snapshot(&files);
+    let mut last_change = Instant::now();
+    loop {
+        std::thread::sleep(Duration::from_millis(100));
+        let el = start.elapsed();
+        if el >= ceiling {
+            if !job.is_null() {
+                unsafe { TerminateJobObject(job, 1) };
+            }
             std::process::exit(0);
-        });
+        }
+        if el >= floor {
+            let children = job_child_count(job);
+            if children == 0 {
+                std::process::exit(0);
+            }
+            if last_change.elapsed() >= quiet {
+                std::process::exit(0);
+            }
+        }
+        let cur = cookie_db_snapshot(&files);
+        if cur != prev {
+            prev = cur;
+            last_change = Instant::now();
+        }
     }
 }
 
@@ -1652,7 +1909,12 @@ fn internal_page_html(kind: &str) -> Option<String> {
     match kind {
         "home" => Some(home_page_html()),
         "settings" => Some(settings_page_html()),
-        "history" => Some(history_page_html()),
+        // the (legacy, sheet-era) standalone-tab path still embeds fresh
+        // data at build time — the sheet path pushes it instead
+        "history" => {
+            let (data, n) = history_data();
+            Some(history_page_html(&data, n, false))
+        }
         "downloads" => Some(downloads_page_html()),
         _ => None,
     }
@@ -1714,7 +1976,10 @@ fn open_internal_tab(
 /// replay — no navigation, parse, favicon refetch or WebView creation on click.
 fn sheet_shell_html() -> String {
     let settings = settings_page_html();
-    let history = history_page_html();
+    // empty until the first worker push — the page shows a loading state
+    // (at the 100k retention cap the real payload is ~15 MB of JSON, and
+    // building it here would stall the UI thread for hundreds of ms)
+    let history = history_page_html("[]", 0, true);
     let downloads = downloads_page_html();
     let mut s = String::from(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ferrum</title><style>\
@@ -1780,11 +2045,15 @@ fn sheet_shell_html() -> String {
            for(var k in frames)frames[k].style.display=(k===kind)?'block':'none';\n\
            enter(kind);\n\
          };\n\
-         window.__feSheetSettings=function(a,h,s,e){\n\
-           settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0};\n\
+         window.__feSheetSettings=function(a,h,s,e,hl,cc){\n\
+           settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0,histlimit:hl|0,cookieclear:!!cc};\n\
            var w=win('settings');\n\
            if(w&&w.__fePageSync){try{w.__fePageSync(settingsSync);}catch(err){}}\n\
            warm('settings');\n\
+         };\n\
+         window.__feSheetCookies=function(json){\n\
+           var w=win('settings');\n\
+           if(w&&w.__feCookieSites){try{w.__feCookieSites(json);}catch(err){}}\n\
          };\n\
          window.__feSheetHistory=function(arr){\n\
            data.history=arr;\n\
@@ -1816,8 +2085,17 @@ fn sheet_shell_html() -> String {
 /// Push any changed data into the sheet's iframes and show the requested page.
 /// `force` pushes fresh history/downloads/settings rows even if the cached
 /// generation looks current (used after an explicit reload).
-fn show_sheet_view(view: &WebView, sheet: &SharedSheet, kind: &str, force: bool) {
+/// `proxy` receives the finished history payload — history.tsv is parsed on a
+/// worker because at the 100k cap that is ~15 MB of JSON.
+fn show_sheet_view(
+    view: &Rc<WebView>,
+    sheet: &SharedSheet,
+    kind: &str,
+    force: bool,
+    proxy: &tao::event_loop::EventLoopProxy<Msg>,
+) {
     let mut js = String::new();
+    let mut cookie_push = false;
     {
         let mut sh = sheet.borrow_mut();
         match kind {
@@ -1825,23 +2103,31 @@ fn show_sheet_view(view: &WebView, sheet: &SharedSheet, kind: &str, force: bool)
                 let g = SETTINGS_GEN.load(Ordering::Relaxed);
                 if force || sh.set_gen != g {
                     js.push_str(&format!(
-                        "window.__feSheetSettings && window.__feSheetSettings({},{},{},{});",
+                        "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{});",
                         SETTING_AUTOFILL.load(Ordering::Relaxed),
                         SETTING_HISTORY.load(Ordering::Relaxed),
                         SETTING_SESSION.load(Ordering::Relaxed),
-                        SEARCH_ENGINE.load(Ordering::Relaxed)
+                        SEARCH_ENGINE.load(Ordering::Relaxed),
+                        history_limit(),
+                        SETTING_COOKIE_CLEAR.load(Ordering::Relaxed)
                     ));
                     sh.set_gen = g;
                 }
+                // cookie sites change while you browse: enumerate fresh on
+                // every open (like downloads), not just on generation bumps
+                cookie_push = true;
             }
             "history" => {
                 let g = HISTORY_GEN.load(Ordering::Relaxed);
-                if force || sh.hist_gen != g {
-                    let (data, _) = history_data();
-                    js.push_str("window.__feSheetHistory && window.__feSheetHistory(");
-                    js.push_str(&data);
-                    js.push_str(");");
-                    sh.hist_gen = g;
+                if (force || sh.hist_gen != g) && !sh.hist_fetch {
+                    // parse + serialise off the UI thread; Msg::HistoryData
+                    // delivers it (and only then caches the generation)
+                    sh.hist_fetch = true;
+                    let p = proxy.clone();
+                    std::thread::spawn(move || {
+                        let (data, _) = history_data();
+                        let _ = p.send_event(Msg::HistoryData(data));
+                    });
                 }
             }
             "downloads" => {
@@ -1860,6 +2146,25 @@ fn show_sheet_view(view: &WebView, sheet: &SharedSheet, kind: &str, force: bool)
         kind
     ));
     let _ = view.evaluate_script(&js);
+    if cookie_push {
+        push_cookie_sites(view);
+    }
+}
+
+/// Enumerate the cookie jar (async; runs on the UI thread inside WebView2's
+/// completion dispatch) and hand the Settings page the per-site rows.
+fn push_cookie_sites(view: &Rc<WebView>) {
+    let Some(mgr) = cookies::manager_from(view) else {
+        return;
+    };
+    let v = view.clone();
+    cookies::list_domains(&mgr, move |domains| {
+        let sites = cookies::group_sites(&domains);
+        let _ = v.evaluate_script(&format!(
+            "window.__feSheetCookies && window.__feSheetCookies({});",
+            cookies::sites_json(&sites)
+        ));
+    });
 }
 
 /// The reusable built-in-page sheet webview: lazily created, overlays the
@@ -1881,7 +2186,6 @@ fn ensure_sheet_view(
     let ch_cl = chrome_slot.clone();
     let sheet_cl = sheet.clone();
     let proxy_sh = proxy.clone();
-    let hist_gen = HISTORY_GEN.load(Ordering::Relaxed);
     let dl_gen = DOWNLOADS_GEN.load(Ordering::Relaxed);
     let set_gen = SETTINGS_GEN.load(Ordering::Relaxed);
     let shell_html = sheet_shell_html();
@@ -1924,6 +2228,33 @@ fn ensure_sheet_view(
                         }
                     }
                     "histdel" => remove_history(arg),
+                    // Settings → Privacy → Cookies and site data
+                    "cookies" => {
+                        let view = sheet_cl.borrow().view.clone();
+                        if let Some(v) = view {
+                            match arg {
+                                "list" => push_cookie_sites(&v),
+                                "delall" => {
+                                    if let Some(mgr) = cookies::manager_from(&v) {
+                                        cookies::delete_all(&mgr);
+                                    }
+                                    push_cookie_sites(&v);
+                                }
+                                other => {
+                                    // "delsite:<site>" — drops that site's
+                                    // cookies, then refreshes the list
+                                    if let Some(site) = other.strip_prefix("delsite:")
+                                        && let Some(mgr) = cookies::manager_from(&v)
+                                    {
+                                        let v2 = v.clone();
+                                        cookies::delete_site(&mgr, site, move || {
+                                            push_cookie_sites(&v2)
+                                        });
+                                    }
+                                }
+                            }
+                        }
+                    }
                     "openpanel" => {
                         if let Some(c) = chrome {
                             let _ = c.evaluate_script(
@@ -1976,13 +2307,25 @@ fn ensure_sheet_view(
         let mut sh = sheet.borrow_mut();
         sh.view = Some(view.clone());
         sh.ready = false;
-        sh.hist_gen = hist_gen;
+        // this fresh shell has no history payload yet ("nothing pushed"):
+        // the next History open (or the prefetch below) fills it
+        sh.hist_gen = u64::MAX;
         sh.dl_gen = dl_gen;
         sh.set_gen = set_gen;
         // built with with_visible(false) and at content_size(w,h,false) — the
         // first layout only has to flip visibility when the panel is closed
         sh.shown = false;
         sh.bounds = (cw, chh);
+        // prefetch history on a worker so the first History open already has
+        // data instead of flashing the loading state
+        if !sh.hist_fetch {
+            sh.hist_fetch = true;
+            let p = proxy.clone();
+            std::thread::spawn(move || {
+                let (data, _) = history_data();
+                let _ = p.send_event(Msg::HistoryData(data));
+            });
+        }
     }
     tabs.borrow_mut().last_view_change = std::time::Instant::now();
     Some(view)
@@ -3539,8 +3882,28 @@ fn update_popup_script() -> String {
 static SETTING_AUTOFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static SETTING_HISTORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 static SETTING_SESSION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// "Clear cookies on exit": wipe the jar while closing so every site signs out.
+static SETTING_COOKIE_CLEAR: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 /// 0 = Google, 1 = DuckDuckGo, 2 = Bing
 static SEARCH_ENGINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+
+/// How many pages history.tsv keeps. The page used to silently cap at 500;
+/// 10,000 is the new default and 100,000 is the ceiling Settings offers.
+/// history.tsv holds one row per visit until compaction folds it down to the
+/// rows the History page actually shows, so the file stays bounded too.
+pub(crate) const HISTORY_LIMIT_MIN: usize = 1_000;
+pub(crate) const HISTORY_LIMIT_DEFAULT: usize = 10_000;
+pub(crate) const HISTORY_LIMIT_MAX: usize = 100_000;
+static HISTORY_LIMIT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(HISTORY_LIMIT_DEFAULT);
+
+/// Current history retention (always inside the allowed range).
+fn history_limit() -> usize {
+    HISTORY_LIMIT
+        .load(std::sync::atomic::Ordering::Relaxed)
+        .clamp(HISTORY_LIMIT_MIN, HISTORY_LIMIT_MAX)
+}
 
 fn settings_file() -> Option<std::path::PathBuf> {
     data_file("settings.txt")
@@ -3565,6 +3928,13 @@ fn load_settings() {
                         },
                         std::sync::atomic::Ordering::Relaxed,
                     ),
+                    "cookieclear" => {
+                        SETTING_COOKIE_CLEAR.store(on, std::sync::atomic::Ordering::Relaxed)
+                    }
+                    "historylimit" => {
+                        let n = v.trim().parse::<usize>().unwrap_or(HISTORY_LIMIT_DEFAULT);
+                        HISTORY_LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
+                    }
                     _ => {}
                 }
             }
@@ -3582,7 +3952,7 @@ fn save_settings() {
     SETTINGS_GEN.fetch_add(1, Ordering::Relaxed);
     if let Some(p) = settings_file() {
         let text = format!(
-            "autofill={}\nhistory={}\nsession={}\nengine={}\n",
+            "autofill={}\nhistory={}\nsession={}\nengine={}\nhistorylimit={}\ncookieclear={}\n",
             SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed) as u8,
             SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) as u8,
             SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) as u8,
@@ -3590,7 +3960,9 @@ fn save_settings() {
                 1 => "ddg",
                 2 => "bing",
                 _ => "google",
-            }
+            },
+            history_limit(),
+            SETTING_COOKIE_CLEAR.load(std::sync::atomic::Ordering::Relaxed) as u8
         );
         write_atomic(&p, text.as_bytes());
     }
@@ -3666,7 +4038,7 @@ fn record_history(url: &str, title: &str) {
         // fold duplicates / old rows away every so often so the file stays small
         static APPENDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         if APPENDS.fetch_add(1, Ordering::Relaxed) % 200 == 199 {
-            compact_history();
+            spawn_compact_history();
         }
     }
 }
@@ -3686,15 +4058,21 @@ fn parse_history(text: &str) -> Vec<(i64, String, String)> {
     out
 }
 
-/// Newest-first, one row per URL (the newest visit wins), capped at 500 —
-/// exactly what the History page shows.
-fn history_rows(text: &str) -> Vec<(i64, String, String)> {
+/// Newest-first, one row per URL (the newest visit wins), capped at the
+/// configured retention limit — exactly what the History page shows.
+/// `cap` is a parameter so tests can pin it; every caller passes
+/// [`history_limit`].
+fn history_rows_capped(text: &str, cap: usize) -> Vec<(i64, String, String)> {
     let mut entries = parse_history(text);
     entries.sort_by_key(|e| std::cmp::Reverse(e.0));
     let mut seen = std::collections::HashSet::new();
     entries.retain(|(_, _, url)| seen.insert(url.clone()));
-    entries.truncate(500);
+    entries.truncate(cap);
     entries
+}
+
+fn history_rows(text: &str) -> Vec<(i64, String, String)> {
+    history_rows_capped(text, history_limit())
 }
 
 fn history_text(rows: &[(i64, String, String)]) -> String {
@@ -3711,14 +4089,19 @@ fn history_text(rows: &[(i64, String, String)]) -> String {
 }
 
 /// Shrink history.tsv to the rows the page actually shows once the file has
-/// grown past the cap or collected duplicate visits — disk use stays bounded.
-fn compact_history() {
+/// grown past the retention limit or collected duplicate visits — disk use
+/// stays bounded. Must run on a worker: at the 100k cap the file is ~15 MB
+/// and parsing + rewriting it would jank the chrome.
+static COMPACTING_HISTORY: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+fn compact_history_blocking() {
     let Some(p) = history_file() else { return };
     let Ok(t) = std::fs::read_to_string(&p) else {
         return;
     };
     let raw_lines = t.lines().count();
-    if raw_lines <= 500 {
+    if raw_lines <= history_limit() {
         return;
     }
     let rows = history_rows(&t);
@@ -3726,6 +4109,19 @@ fn compact_history() {
         return;
     }
     write_atomic(&p, history_text(&rows).as_bytes());
+    HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Fold history.tsv down on a worker thread (a no-op while one is already
+/// running — the next visit re-arms it).
+fn spawn_compact_history() {
+    if COMPACTING_HISTORY.swap(true, Ordering::Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| {
+        compact_history_blocking();
+        COMPACTING_HISTORY.store(false, Ordering::Relaxed);
+    });
 }
 
 /// Escape a whole HTML document into a JS string literal (newlines/tabs stay
@@ -3752,8 +4148,9 @@ fn js_html_str(s: &str) -> String {
     out
 }
 
-/// JSON string escaping for embedding data in a <script> block.
-fn push_json_str(out: &mut String, s: &str) {
+/// JSON string escaping for embedding data in a <script> block — also used
+/// by the cookies module for its site list.
+pub(crate) fn push_json_str(out: &mut String, s: &str) {
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -3837,6 +4234,14 @@ fn handle_set(arg: &str) {
                 },
                 std::sync::atomic::Ordering::Relaxed,
             ),
+            "cookieclear" => SETTING_COOKIE_CLEAR.store(on, std::sync::atomic::Ordering::Relaxed),
+            "historylimit" => {
+                let n = v.parse::<usize>().unwrap_or(HISTORY_LIMIT_DEFAULT);
+                HISTORY_LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
+                // a lower cap means rows beyond it are garbage right now —
+                // fold them away off the UI thread (100k rows ≈ 15 MB parse)
+                spawn_compact_history();
+            }
             _ => {}
         }
         save_settings();
@@ -3913,11 +4318,13 @@ fn broadcast_setting(sheet: &SharedSheet, _arg: &str) {
         && let Some(view) = &sh.view
     {
         let _ = view.evaluate_script(&format!(
-            "window.__feSheetSettings && window.__feSheetSettings({},{},{},{});",
+            "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{});",
             SETTING_AUTOFILL.load(Ordering::Relaxed),
             SETTING_HISTORY.load(Ordering::Relaxed),
             SETTING_SESSION.load(Ordering::Relaxed),
-            SEARCH_ENGINE.load(Ordering::Relaxed)
+            SEARCH_ENGINE.load(Ordering::Relaxed),
+            history_limit(),
+            SETTING_COOKIE_CLEAR.load(Ordering::Relaxed)
         ));
         sh.set_gen = SETTINGS_GEN.load(Ordering::Relaxed);
     }
@@ -3955,6 +4362,8 @@ fn settings_page_html() -> String {
     let history = SETTING_HISTORY.load(Relaxed);
     let session = SETTING_SESSION.load(Relaxed);
     let engine = SEARCH_ENGINE.load(Relaxed);
+    let cookie_clear = SETTING_COOKIE_CLEAR.load(Relaxed);
+    let limit = history_limit();
     let vault_count = vault().len().to_string();
     fill_template(
         include_str!("settings.html"),
@@ -3970,13 +4379,20 @@ fn settings_page_html() -> String {
             ("ENG_GOOGLE", if engine == 0 { "on" } else { "" }),
             ("ENG_DDG", if engine == 1 { "on" } else { "" }),
             ("ENG_BING", if engine == 2 { "on" } else { "" }),
+            ("COOKIECLEAR_CLASS", if cookie_clear { "on" } else { "off" }),
+            ("COOKIECLEAR_ARIA", if cookie_clear { "true" } else { "false" }),
+            ("HL_1K", if limit == 1_000 { "on" } else { "" }),
+            ("HL_10K", if limit == 10_000 { "on" } else { "" }),
+            ("HL_50K", if limit == 50_000 { "on" } else { "" }),
+            ("HL_100K", if limit == 100_000 { "on" } else { "" }),
         ],
     )
 }
 
 /// History rows as the JSON array the page embeds / receives via JS.
 fn history_data() -> (String, usize) {
-    // newest first, newest visit wins for duplicate URLs, capped at 500
+    // newest first, newest visit wins for duplicate URLs, capped at the
+    // configured retention limit (10,000 by default, 100,000 at the max)
     let entries = history_file()
         .and_then(|p| std::fs::read_to_string(p).ok())
         .map(|t| history_rows(&t))
@@ -4008,12 +4424,20 @@ fn history_data() -> (String, usize) {
 
 /// The built-in History page: entries are embedded as JSON (newest first,
 /// one row per URL) and grouped, searched and filtered in-page.
-fn history_page_html() -> String {
-    let (data, n) = history_data();
-    let count = n.to_string();
+/// The built-in History page: entries arrive as JSON (newest first, one row
+/// per URL), grouped, searched and rendered in chunks in-page. The sheet
+/// shell embeds an empty list and gets the real data pushed from a worker —
+/// building 100k rows' JSON must never happen on the UI thread — so the
+/// page starts in a "loading" state until the first `__fePageSetData`.
+fn history_page_html(data: &str, count: usize, pending: bool) -> String {
+    let count = count.to_string();
     fill_template(
         include_str!("history.html"),
-        &[("DATA", data.as_str()), ("COUNT", count.as_str())],
+        &[
+            ("DATA", data),
+            ("COUNT", count.as_str()),
+            ("PENDING", if pending { "true" } else { "false" }),
+        ],
     )
 }
 
@@ -4563,9 +4987,11 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
     JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_JOB_MEMORY,
-    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_CPU_RATE_CONTROL_INFORMATION,
-    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectCpuRateControlInformation,
-    JobObjectExtendedLimitInformation, SetInformationJobObject,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_BASIC_PROCESS_ID_LIST,
+    JOBOBJECT_CPU_RATE_CONTROL_INFORMATION, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+    JobObjectBasicProcessIdList, JobObjectCpuRateControlInformation,
+    JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject,
+    TerminateJobObject,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
@@ -4686,15 +5112,38 @@ mod tests {
             1
         );
         assert!(rows.iter().all(|r| r.2.starts_with("https://")));
-        // 700 distinct URLs are capped at the 500 rows the page can show
+        // 700 distinct URLs are capped at whatever the caller allows
         let mut big = String::new();
         for i in 0..700 {
             big.push_str(&format!("{}\tt\thttps://example.com/{}\n", i, i));
         }
-        let capped = history_rows(&big);
+        let capped = history_rows_capped(&big, 500);
         assert_eq!(capped.len(), 500);
         assert_eq!(capped[0].0, 699);
         assert_eq!(capped[499].0, 200);
+        // the default retention limit applies when the caller doesn't pin one
+        let all = history_rows_capped(&big, HISTORY_LIMIT_MAX);
+        assert_eq!(all.len(), 700);
+    }
+
+    #[test]
+    fn history_limit_stays_inside_the_offered_range() {
+        // the setting only makes sense at the four sizes Settings offers;
+        // anything else folds back into the allowed range
+        for (stored, expect) in [
+            (0, HISTORY_LIMIT_MIN),
+            (999, HISTORY_LIMIT_MIN),
+            (1_000, 1_000),
+            (10_000, 10_000),
+            (50_000, 50_000),
+            (100_000, 100_000),
+            (999_999, HISTORY_LIMIT_MAX),
+        ] {
+            HISTORY_LIMIT.store(stored, Ordering::Relaxed);
+            assert_eq!(history_limit(), expect, "stored {stored}");
+        }
+        HISTORY_LIMIT.store(HISTORY_LIMIT_DEFAULT, Ordering::Relaxed);
+        assert_eq!(history_limit(), HISTORY_LIMIT_DEFAULT);
     }
 
     #[test]

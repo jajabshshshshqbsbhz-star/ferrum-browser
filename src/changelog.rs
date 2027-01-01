@@ -581,6 +581,16 @@ pub(crate) const UPDATES: &[Release] = &[
                 "What's-new dialog, rebuilt for actually reading it",
                 "Every change now has an icon instead of a number, the rows cascade in, oxide sparks fly off the 'latest' tag, long paragraphs clamp to two lines until you click to expand, and Earlier releases are sorted newest-first",
             ),
+            (
+                "clock",
+                "History keeps up to 100,000 pages",
+                "History used to silently cap at 500 pages; it now remembers 10,000 by default and Settings → Privacy offers 1k / 10k / 50k / 100k. The History page renders rows in chunks as you scroll, its data is parsed on a worker thread and the file compacts off the UI thread, so even the full 100k opens instantly",
+            ),
+            (
+                "lock",
+                "Cookies, properly",
+                "Settings → Privacy shows every site that keeps cookies and how many, deletes one site's cookies or all of them, and a 'Clear cookies on exit' toggle signs you out everywhere when Ferrum closes. Closing also got smarter about logins: Ferrum now waits for the cookie database to actually finish writing (and exits as soon as it's quiet) instead of a blind 2.5-second wait",
+            ),
         ],
     ),
 ];
