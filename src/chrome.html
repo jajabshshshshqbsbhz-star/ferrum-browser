@@ -92,34 +92,31 @@
     background: linear-gradient(90deg, #6e3220, var(--oxide) 25%, var(--oxide-hi) 50%, var(--oxide) 75%, #6e3220);
     /* a touch of bloom under the molten edge */
     box-shadow: 0 0 8px rgba(201,107,74,.40), 0 0 22px rgba(201,107,74,.22), 0 3px 26px rgba(201,107,74,.10);
-  }
-  /* travelling glint: a comet-shaped highlight inside the 2px line (long soft tail,
-     bright leading core) plus a warm glow spilling softly under it. Both layers are
-     the same width and share one transform-only animation, so they stay locked
-     together on the compositor; the off-screen ends are clipped by the viewport. */
-  .edge::before, .edge::after {
-    content: ''; position: absolute; top: 0; left: 0; width: 30%;
-    will-change: transform;
-    animation: edgesweep 6.4s cubic-bezier(.4,.05,.25,1) infinite;
-  }
-  .edge::before {
-    height: 16px;
-    background: linear-gradient(90deg, transparent 0%, rgba(255,170,120,.08) 30%, rgba(255,184,140,.26) 72%, rgba(255,214,184,.40) 88%, transparent 100%);
+    overflow: hidden;
   }
   .edge::after {
-    bottom: 0;
-    background: linear-gradient(90deg, transparent 0%, rgba(255,196,150,.10) 26%, rgba(255,216,188,.55) 62%, rgba(255,245,232,.96) 84%, transparent 100%);
+    content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 24%;
+    /* soft warm lead-in -> bright core -> soft trailing falloff, all inside the 2px line */
+    background: linear-gradient(90deg,
+      transparent 0%,
+      rgba(255,186,148,.16) 20%,
+      rgba(255,214,186,.58) 48%,
+      rgba(255,246,235,.95) 72%,
+      rgba(255,204,166,.22) 90%,
+      transparent 100%);
+    animation: edgesweep 5.8s cubic-bezier(.42,.05,.58,.95) infinite;
+    will-change: transform;
   }
+  /* 433% of a 24% width ends fully past the right edge -> seamless loop */
   @keyframes edgesweep { from { transform: translateX(-100%); } to { transform: translateX(433%); } }
   /* when Ferrum is not the foreground window, freeze all always-on compositor
      animations too (the shader pauses via ferrumFocus; these were still
      burning GPU at 60fps: measured gpu-process 13.8% of a core while idle) */
-  body.paused .edge::before, body.paused .edge::after { animation-play-state: paused; }
+  body.paused .edge::after { animation-play-state: paused; }
 
   /* ---------- fullscreen toggle transition ---------- */
   /* one fast bright sweep over the molten edge + a short bloom, then back to the normal sweep */
-  body.fs-enter .edge::before, body.fs-enter .edge::after,
-  body.fs-exit .edge::before, body.fs-exit .edge::after { animation: fsSweep .8s var(--ease-dec); }
+  body.fs-enter .edge::after, body.fs-exit .edge::after { animation: fsSweep .8s var(--ease-dec); }
   @keyframes fsSweep {
     0% { transform: translateX(-110%); opacity: 0; }
     14% { opacity: 1; }
@@ -853,7 +850,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.5.0</b></div>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.30.0</b></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1158,6 +1155,7 @@ host.appendChild(s);
     // every 1..n frames so we land close to ~60+ fps without judder on high-Hz
     // monitors (144 Hz: every 2nd frame = 72 fps instead of the old uneven 48)
     var rafGap = 16.7, prevFrameAt = 0, drawGap = 16;
+    var gapRing = [], GAP_RING = 9;
     // animation clock keeps running across pause/resume without jumping ahead
     var stoppedAt = 0;
 
@@ -1183,7 +1181,7 @@ host.appendChild(s);
       gl.uniform2f(uRes, canvas.width, canvas.height);
       gl.uniform1f(uTime, reduced ? 0 : t);
       gl.uniform2f(uMouse, mx, my);
-      gl.uniform1f(uEnergy, 0.5 + 0.5 * Math.sin(now / 900) + flash * 2.2);
+      gl.uniform1f(uEnergy, 0.5 + 0.5 * Math.sin(t / 0.9) + flash * 2.2);
       flash *= 0.88;
       gl.uniform3f(uRipple, ripX, ripY, ripStart);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1197,10 +1195,20 @@ host.appendChild(s);
       if (!shouldRun()) { running = false; return; }
       if (prevFrameAt) {
         var gap = now - prevFrameAt;
-        if (gap > 1 && gap < 80) {
-          rafGap += (gap - rafGap) * 0.08;
-          var stride = Math.max(1, Math.round(16.7 / rafGap));
-          drawGap = Math.max(8, rafGap * stride - 1.5);
+        // learn the real vsync gap from a median of recent frames: one-off hitches
+        // (resize, GC, page swap) must not drag the draw pacing down for a second
+        if (gap > 1 && gap < 50) {
+          gapRing.push(gap);
+          if (gapRing.length > GAP_RING) gapRing.shift();
+          if (gapRing.length >= 5) {
+            var sorted = gapRing.slice().sort(function (a, b) { return a - b; });
+            var med = sorted[sorted.length >> 1];
+            if (Math.abs(med - rafGap) > 0.25) {
+              rafGap += (med - rafGap) * 0.5;
+              var stride = Math.max(1, Math.round(16.7 / rafGap));
+              drawGap = Math.max(8, rafGap * stride - 1.5);
+            }
+          }
         }
       }
       prevFrameAt = now;
@@ -1242,9 +1250,9 @@ host.appendChild(s);
         // resume exactly where the animation paused (no visible time jump)
         start += performance.now() - stoppedAt;
         stoppedAt = 0;
-        prevFrameAt = 0;
         ripStart = -10;
       }
+      prevFrameAt = 0; // first frame after idle/resume never samples a stale gap
       running = true;
       rafId = requestAnimationFrame(frame);
     }

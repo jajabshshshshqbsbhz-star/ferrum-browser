@@ -10,7 +10,7 @@ Lean, dark, and in charge of its own resources —
 tabs that cost no RAM until you look at them, live CPU/RAM meters,
 and CPU/RAM limiters enforced by Windows itself.
 
-[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.5.0-c96b4a?style=for-the-badge)](../../releases/latest)
+[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.30.0-c96b4a?style=for-the-badge)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2a3038?style=for-the-badge)](LICENSE)
 
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows_10%2F11-0078D6)
@@ -61,6 +61,7 @@ autofill on sign-in pages. Optional, and you can turn it off in Settings.
 - **Find in page** (Ctrl+F), **per-tab zoom** (Ctrl +/−/0) and a bookmark star right in the address bar
 - Settings, History and Downloads open as a **sheet over the page — not extra tabs**: your tab strip stays exactly as it was (the tab you were on stays active underneath) and there is nothing extra to close — the ✕ button, Esc, Back or clicking the active tab returns to the page
 - **What's-new changelog** — a proper dialog with the newest release up front, older releases folded into "Earlier releases", and a full history of every version
+- **Drag tabs to reorder them** — like Chrome: the dragged tab lifts out of the strip, the other tabs slide to open a gap at the drop slot, the strip auto-scrolls near the edges, and the new order is saved with your session
 
 ### 🌑 Dark by design
 Pages load on steel `#171a1f` — never a white flash. The whole UI is a
@@ -71,8 +72,9 @@ white tracks or arrow buttons anywhere.
 
 ### 🪶 Light on your disk
 A ~1.2 MB download. The browser cache is capped at 50 MB and regenerable
-WebView2 caches are cleared at startup — Ferrum doesn't quietly fill your
-drive.
+WebView2 caches are cleared automatically once they grow past a cap —
+Ferrum doesn't quietly fill your drive (and keeps the V8 code cache between
+normal launches, so heavy sites start fast).
 
 ### 📊 Honest numbers
 The RAM meter shows exactly what Task Manager shows — the process tree's
@@ -80,7 +82,7 @@ The RAM meter shows exactly what Task Manager shows — the process tree's
 
 ## ⬇️ Download
 
-1. Grab **`Ferrum-v0.5.0-win64.zip`** from the [Releases](../../releases/latest) page
+1. Grab **`Ferrum-v0.30.0-win64.zip`** from the [Releases](../../releases/latest) page
 2. Unzip it and run `ferrum.exe` — no installer, no admin rights
 3. Requires **Windows 10 or 11** (uses the built-in WebView2 runtime;
    on an out-of-date Windows 10 you may need the one-time
