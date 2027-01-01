@@ -172,7 +172,8 @@
   }
   .side .item > svg, .side .item > span { position: relative; z-index: 2; }
   .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease), filter .24s var(--ease-std); }
-  .side .item:not(.active):hover { background: var(--steel-hi); color: var(--bone); }
+  /* faint hover so an unselected row can never look like the active pill */
+  .side .item:not(.active):hover { background: rgba(255,255,255,.05); color: var(--bone); }
   /* while searching: sections with no matching rows fade back in the sidebar */
   .side .item.dim { opacity: .35; }
   .side .item.dim:hover { opacity: .7; }
@@ -1130,18 +1131,14 @@ host.appendChild(s);
   var secs = links.map(function (a) { return document.getElementById(a.dataset.sec); });
   var sideNav = document.getElementById('nav');
   // narrow layout: the sidebar turns into a horizontal chip bar - fade clipped edges
-  (function () {
-    function upd() {
-      if (!sideNav) return;
-      var max = sideNav.scrollWidth - sideNav.clientWidth;
-      if (max <= 1) { sideNav.classList.remove('ovf-l', 'ovf-r'); return; }
-      sideNav.classList.toggle('ovf-l', sideNav.scrollLeft > 2);
-      sideNav.classList.toggle('ovf-r', max - sideNav.scrollLeft > 2);
-    }
-    if (sideNav) sideNav.addEventListener('scroll', upd, { passive: true });
-    addEventListener('resize', upd);
-    upd();
-  })();
+  function updateSideFade() {
+    if (!sideNav) return;
+    var max = sideNav.scrollWidth - sideNav.clientWidth;
+    if (max <= 1) { sideNav.classList.remove('ovf-l', 'ovf-r'); return; }
+    sideNav.classList.toggle('ovf-l', sideNav.scrollLeft > 2);
+    sideNav.classList.toggle('ovf-r', max - sideNav.scrollLeft > 2);
+  }
+  if (sideNav) sideNav.addEventListener('scroll', updateSideFade, { passive: true });
   var sideInd = document.getElementById('sideInd');
   var sideSheen = sideInd ? sideInd.querySelector('.side-sheen') : null;
   var q = document.getElementById('q');
@@ -1167,6 +1164,7 @@ host.appendChild(s);
   var sheenAnim = null;
 
   function indDraw() {
+    if (!sideInd) return;
     // stretch only the leading edge, so the trailing edge stays on the old item
     var stretch = Math.min(IND_STRETCH_MAX, Math.abs(ind.vy) * IND_STRETCH);
     var top = ind.vy < 0 ? ind.y - stretch : ind.y;
@@ -1176,11 +1174,14 @@ host.appendChild(s);
   function indHalt() {
     if (ind.raf) { cancelAnimationFrame(ind.raf); ind.raf = 0; }
     ind.at = 0;
-    sideInd.classList.remove('moving');
+    if (sideInd) sideInd.classList.remove('moving');
   }
   function indSnap() {
     var a = links[activeIdx];
     if (!sideInd || !a) return;
+    // hidden / not laid out yet: keep the old geometry; layoutSync() re-snaps
+    // as soon as the page actually has layout
+    if (a.offsetHeight <= 0) return;
     indHalt();
     ind.y = ind.ty = a.offsetTop;
     ind.h = ind.th = a.offsetHeight;
@@ -1210,6 +1211,7 @@ host.appendChild(s);
   function indMoveTo(a, animate) {
     if (!sideInd || !a) return;
     var ty = a.offsetTop, th = a.offsetHeight;
+    if (th <= 0) return; // hidden: layoutSync() snaps when the page is shown
     if (!animate || mqReduce.matches) {
       indHalt();
       ind.y = ind.ty = ty; ind.h = ind.th = th; ind.vy = ind.vh = 0;
@@ -1282,18 +1284,21 @@ host.appendChild(s);
     if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
   }
   if (hasScrollEnd) addEventListener('scrollend', endClickScroll, { passive: true });
-  function spy() {
-    spyTick = false;
-    if (clickScrolling) return;
+  function spyBest() {
     var best = 0, lastVisible = 0;
     for (var i = 0; i < secs.length; i++) {
       if (!secs[i] || secs[i].offsetParent === null) continue; // skip sections hidden by search
       lastVisible = i;
       if (secs[i].getBoundingClientRect().top <= 130) best = i;
     }
-    // at the very bottom the last section may never reach the top — light it up
+    // at the very bottom the last section may never reach the top - light it up
     if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) best = lastVisible;
-    setActive(best, { animate: true });
+    return best;
+  }
+  function spy() {
+    spyTick = false;
+    if (clickScrolling) return;
+    setActive(spyBest(), { animate: true });
   }
   function goToSection(idx) {
     // a search filter may be hiding the section - clear it first
@@ -1335,11 +1340,58 @@ host.appendChild(s);
   }, { passive: true });
   if (toTop) toTop.onclick = function () { scrollTo({ top: 0, behavior: mqReduce.matches ? 'auto' : 'smooth' }); };
 
+  // ---- central layout sync ------------------------------------------------
+  // Settings is preloaded as a HIDDEN iframe inside the sheet shell, so every
+  // geometry read at script load was 0x0: the sliding sidebar pill and the
+  // segmented-control pills stayed invisible/misplaced until a random resize.
+  // layoutSync() re-measures everything from scratch whenever the page becomes
+  // visible or changes size, and skips while it is still hidden.
+  var layoutRaf = 0;
+  function layoutSync() {
+    layoutRaf = 0;
+    if (!document.documentElement) return;
+    var first = links[0];
+    if (!first || first.offsetHeight <= 0) return; // hidden - retry when shown
+    // the active section follows the current scroll position (sheet enter
+    // scrolls back to the top, so a reopen always starts on section 01)
+    var best = clickScrolling ? activeIdx : spyBest();
+    if (best !== activeIdx) {
+      activeIdx = best;
+      for (var i = 0; i < links.length; i++) {
+        links[i].classList.toggle('active', i === best);
+        if (i === best) links[i].setAttribute('aria-current', 'true');
+        else links[i].removeAttribute('aria-current');
+      }
+    }
+    indSnap();
+    moveSeg();
+    moveHl();
+    updateSideFade();
+    if (toTop) {
+      var show = scrollY > 320;
+      if (show !== toTopShown) { toTopShown = show; toTop.classList.toggle('show', show); }
+    }
+  }
+  function queueLayout() {
+    if (layoutRaf) return;
+    layoutRaf = requestAnimationFrame(layoutSync);
+  }
   // start on whichever item the markup marks active (Autofill)
   for (var ai = 0; ai < links.length; ai++) if (links[ai].classList.contains('active')) { activeIdx = ai; break; }
-  indSnap();
-  addEventListener('resize', indSnap);
-  addEventListener('load', indSnap);
+  layoutSync();
+  addEventListener('resize', queueLayout);
+  addEventListener('load', queueLayout);
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) queueLayout(); });
+  if (window.ResizeObserver) {
+    // fires when the hidden iframe gets real layout (display:none -> block)
+    var layoutRO = new ResizeObserver(queueLayout);
+    var shellEl = document.querySelector('.shell');
+    if (shellEl) layoutRO.observe(shellEl);
+    if (document.documentElement) layoutRO.observe(document.documentElement);
+  }
+  if (document.fonts && document.fonts.ready) {
+    try { document.fonts.ready.then(queueLayout); } catch (e) {}
+  }
 
   // ---- search settings: filter rows ----
   // whole search pill is clickable (padding, icon, "/" hint all focus the field)
@@ -1437,10 +1489,16 @@ host.appendChild(s);
     var hl = o.histlimit | 0;
     hlBtns.forEach(function (b) { b.classList.toggle('on', Number(b.dataset.hl) === hl); });
     moveHl();
+    queueLayout();
   };
   window.__fePageReset = function () {
     resetClearBtn();
-    // cookie panel left open? pull fresh counts — Rust no longer pushes the
+    // a section-click smooth scroll may have been interrupted by closing the
+    // sheet: drop the spy lock so the scroll spy can never stay stuck
+    clickScrolling = false;
+    clearTimeout(clickScrollTimer);
+    clearTimeout(clickScrollMax);
+    // cookie panel left open? pull fresh counts - Rust no longer pushes the
     // jar unprompted, enumerating it is free until someone looks at it
     if (cookieBox && !cookieBox.hidden) send('cookies|list');
     if (q.value) {
@@ -1455,6 +1513,10 @@ host.appendChild(s);
       void els[i].offsetWidth;
       els[i].style.animation = '';
     }
+    // the shell has just displayed this frame (and scrolled it to the top):
+    // re-measure every pill now and once more after the first paint
+    layoutSync();
+    queueLayout();
   };
 })();
 </script>
