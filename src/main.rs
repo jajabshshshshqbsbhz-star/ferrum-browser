@@ -987,7 +987,9 @@ fn main() -> wry::Result<()> {
                 last_max.set(Some((window.is_maximized(), window.fullscreen().is_some())));
             }
             Event::UserEvent(Msg::WinClose) => {
-                save_session(&tabs_run);
+                // flush now: the debounced writer could still be sleeping when
+                // the engine settles and the process exits (losing the last tabs)
+                flush_session(&tabs_run);
                 begin_close(&window, &tabs_run, &sheet_run, &chrome_slot_run, &job_run);
             }
             Event::UserEvent(Msg::Drag) => {
@@ -2724,8 +2726,8 @@ fn materialize_tab(
                         let mut logged: Option<(String, String)> = None;
                         {
                             let mut ts = tabs_cl.borrow_mut();
-                            if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id)
-                                && !arg.is_empty() {
+                            if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
+                                if !arg.is_empty() {
                                     // one pass over the title: truncate + ellipsis
                                     let mut it = arg.chars();
                                     let mut s: String = it.by_ref().take(46).collect();
@@ -2733,12 +2735,20 @@ fn materialize_tab(
                                         s.push('…');
                                     }
                                     t.title = s;
-                                    // one history row per navigation, not per title change
-                                    if !t.url.is_empty() && t.hist_url != t.url {
-                                        t.hist_url = t.url.clone();
-                                        logged = Some((t.url.clone(), arg.to_string()));
-                                    }
                                 }
+                                // one history row per navigation, not per title change.
+                                // Pages without a <title> still log their visit - the tab
+                                // keeps its hostname fallback as the history title.
+                                if !t.url.is_empty() && t.hist_url != t.url {
+                                    t.hist_url = t.url.clone();
+                                    let title = if arg.is_empty() {
+                                        t.title.clone()
+                                    } else {
+                                        arg.to_string()
+                                    };
+                                    logged = Some((t.url.clone(), title));
+                                }
+                            }
                         }
                         if let Some((url, title)) = logged {
                             record_history(&url, &title);
