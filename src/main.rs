@@ -82,6 +82,9 @@ static AUTO_TRIM_MB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64
 /// 8 s). A delay under the 1 Hz meter tick (0.1 s) fires on the first
 /// over-limit reading, i.e. as soon as RAM is over the limit.
 static AUTO_TRIM_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(100);
+/// False when the last Job Object limit call failed (the panel badge then
+/// reports "limiter off" instead of claiming the limit is armed).
+static JOB_LIMIT_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 
 #[derive(Debug)]
 enum Msg {
@@ -704,18 +707,24 @@ fn main() -> wry::Result<()> {
                             if let Some((what, val)) = arg.split_once(':') {
                                 match what {
                                     "cpu" => {
-                                        if val == "off" {
-                                            set_cpu_limit(*job_ch, None);
+                                        let ok = if val == "off" {
+                                            set_cpu_limit(*job_ch, None)
                                         } else if let Ok(p) = val.parse::<u32>() {
-                                            set_cpu_limit(*job_ch, Some(p));
-                                        }
+                                            set_cpu_limit(*job_ch, Some(p))
+                                        } else {
+                                            true
+                                        };
+                                        JOB_LIMIT_OK.store(ok, Ordering::Relaxed);
                                     }
                                     "ram" => {
-                                        if val == "off" {
-                                            set_ram_limit(*job_ch, None);
+                                        let ok = if val == "off" {
+                                            set_ram_limit(*job_ch, None)
                                         } else if let Ok(mb) = val.parse::<u64>() {
-                                            set_ram_limit(*job_ch, Some(mb));
-                                        }
+                                            set_ram_limit(*job_ch, Some(mb))
+                                        } else {
+                                            true
+                                        };
+                                        JOB_LIMIT_OK.store(ok, Ordering::Relaxed);
                                     }
                                     "autotrim" => {
                                         // "off" = 0, otherwise the limit in MB
@@ -818,7 +827,7 @@ fn main() -> wry::Result<()> {
                     priv_total,
                     shell,
                     procs,
-                    job: job_ok_th.load(Ordering::Relaxed),
+                    job: job_ok_th.load(Ordering::Relaxed) && JOB_LIMIT_OK.load(Ordering::Relaxed),
                 })
                 .is_err()
             {
@@ -3728,6 +3737,30 @@ fn flush_session(tabs: &Shared<TabsState>) {
     }
 }
 
+/// One parsed session.tsv row: `(active, url, title, internal)`.
+/// Older sessions saved built-in pages as tabs - they are a sheet now, so
+/// those rows are skipped.
+fn parse_session(text: &str) -> Vec<(bool, String, String, String)> {
+    let mut out = Vec::new();
+    for line in text.lines().take(30) {
+        let mut it = line.splitn(4, '\t');
+        let act = it.next().unwrap_or("0") == "1";
+        let url = it.next().unwrap_or("");
+        let title = it.next().unwrap_or("");
+        let internal = it.next().unwrap_or("");
+        if matches!(internal, "settings" | "history" | "downloads") {
+            continue;
+        }
+        out.push((
+            act,
+            url.to_string(),
+            title.to_string(),
+            internal.to_string(),
+        ));
+    }
+    out
+}
+
 /// First tab at startup: restore the last session's tabs as ghost tabs (only the
 /// saved active tab gets a webview), or a fresh Home tab when there is none.
 fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
@@ -3736,27 +3769,19 @@ fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
         && let Ok(t) = std::fs::read_to_string(p)
     {
         let mut ids: Vec<(u64, bool)> = Vec::new();
-        for line in t.lines().take(30) {
-            let mut it = line.splitn(4, '\t');
-            let act = it.next().unwrap_or("0") == "1";
-            let url = it.next().unwrap_or("");
-            let title = it.next().unwrap_or("");
-            let internal = it.next().unwrap_or("");
-            if matches!(internal, "settings" | "history" | "downloads") {
-                continue; // older sessions saved built-in pages as tabs; they are a sheet now
-            }
+        for (act, url, title, internal) in parse_session(&t) {
             let id = new_ghost_tab(
                 tabs,
                 if internal == "home" || url.is_empty() {
                     None
                 } else {
-                    Some(url)
+                    Some(url.as_str())
                 },
             );
             if !title.is_empty()
                 && let Some(tab) = tabs.borrow_mut().tabs.iter_mut().find(|x| x.id == id)
             {
-                tab.title = title.to_string();
+                tab.title = title;
             }
             ids.push((id, act));
         }
@@ -3774,6 +3799,31 @@ fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
 }
 
 // --- process-tree accounting (the browser's true cost) ------------------
+
+/// The process `me` plus all of its descendants. Pure helper (unit-tested):
+/// builds a parent -> children index once instead of scanning the whole
+/// process list for every node of the tree on each 1 Hz stats tick.
+fn collect_descendants(me: u32, pairs: &[(u32, u32)]) -> Vec<u32> {
+    let mut children: std::collections::HashMap<u32, Vec<u32>> =
+        std::collections::HashMap::with_capacity(pairs.len());
+    for &(pid, ppid) in pairs {
+        children.entry(ppid).or_default().push(pid);
+    }
+    let mut tree: Vec<u32> = vec![me];
+    let mut i = 0;
+    while i < tree.len() {
+        let cur = tree[i];
+        if let Some(kids) = children.get(&cur) {
+            for &pid in kids {
+                if !tree.contains(&pid) {
+                    tree.push(pid);
+                }
+            }
+        }
+        i += 1;
+    }
+    tree
+}
 
 fn tree_pids() -> Vec<u32> {
     unsafe {
@@ -3793,20 +3843,7 @@ fn tree_pids() -> Vec<u32> {
             }
         }
         CloseHandle(snap);
-
-        let me = GetCurrentProcessId();
-        let mut tree: Vec<u32> = vec![me];
-        let mut i = 0;
-        while i < tree.len() {
-            let cur = tree[i];
-            for &(pid, ppid) in &pairs {
-                if ppid == cur && !tree.contains(&pid) {
-                    tree.push(pid);
-                }
-            }
-            i += 1;
-        }
-        tree
+        collect_descendants(GetCurrentProcessId(), &pairs)
     }
 }
 
@@ -4305,8 +4342,15 @@ fn write_atomic(path: &std::path::Path, bytes: &[u8]) {
     tmp.push(".tmp");
     let tmp = std::path::PathBuf::from(tmp);
     if std::fs::write(&tmp, bytes).is_ok() {
-        if std::fs::rename(&tmp, path).is_ok() {
-            return;
+        // a scanner / indexer can briefly lock the destination: retry the
+        // rename a few times before falling back to a plain rewrite
+        for attempt in 0..4 {
+            if std::fs::rename(&tmp, path).is_ok() {
+                return;
+            }
+            if attempt < 3 {
+                std::thread::sleep(Duration::from_millis(8));
+            }
         }
         let _ = std::fs::remove_file(&tmp);
     }
@@ -5875,5 +5919,46 @@ mod tests {
             }
         });
         println!("history_text (100k rows): {textout:?}");
+    }
+
+    #[test]
+    fn process_tree_collects_descendants_without_cycles() {
+        // 1 -> 10 -> 11 -> 14, 10 -> 12; 2 unrelated; 13 self-parent; back-edges form cycles
+        let pairs = [
+            (1, 0),
+            (10, 1),
+            (11, 10),
+            (12, 10),
+            (2, 0),
+            (13, 13),
+            (14, 11),
+            (1, 10),
+            (10, 1),
+        ];
+        let tree = collect_descendants(1, &pairs);
+        for pid in [1, 10, 11, 12, 14] {
+            assert!(tree.contains(&pid), "missing {pid}: {tree:?}");
+        }
+        assert!(!tree.contains(&2));
+        assert!(!tree.contains(&13));
+        assert_eq!(tree.iter().filter(|&&p| p == 10).count(), 1);
+    }
+
+    #[test]
+    fn session_parser_reads_rows_and_skips_old_builtin_tabs() {
+        let text = "0\thttps://example.com/\tExample\t\n1\t\tHome\thome\n0\t\tSettings\tsettings\n1\thttps://a.test/x\tA\t\n0\t\tDownloads\tdownloads\n";
+        let rows = parse_session(text);
+        assert_eq!(rows.len(), 3);
+        assert!(!rows[0].0);
+        assert_eq!(rows[0].1, "https://example.com/");
+        assert_eq!(rows[0].2, "Example");
+        assert!(rows[1].0);
+        assert!(rows[1].1.is_empty());
+        assert_eq!(rows[1].3, "home");
+        assert_eq!(rows[2].1, "https://a.test/x");
+        assert_eq!(rows[2].2, "A");
+        // capped at 30 lines like the restore path
+        let many = "0\thttps://x/\tX\t\n".repeat(40);
+        assert_eq!(parse_session(&many).len(), 30);
     }
 }
