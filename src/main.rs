@@ -3644,6 +3644,10 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
                 "The active pill now glides on a soft spring that keeps its momentum when you hop between sections, stretches a few pixels toward where it is going and settles with a tiny overshoot; clicking a section adds a faint light sweep across the pill and a spring pop on its icon, with a warmer oxide glass tint and a glowing active icon. The scroll spy no longer flickers through sections during a clicked smooth scroll (it unlocks when the scroll actually ends)",
             ),
             (
+                "Tab dragging fixed",
+                "Dragging a tab no longer pulls the + button a tab-width to the left so it sits on top of other tab titles: the dragged tab's slot is held in place while it floats, the neighbouring tabs slide one slot toward the drop point and the + button, strip scroll position and edge auto-scroll all stay put; a title update arriving mid-drag no longer reshuffles the strip either",
+            ),
+            (
                 "Search placeholder matches your engine",
                 "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
             ),

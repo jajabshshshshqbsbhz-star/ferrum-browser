@@ -459,6 +459,11 @@
   .tab.dragging.active { background: linear-gradient(180deg, #353e4b 0%, #2a323d 55%, #232932 100%); }
   .tab.dragging .t-title { color: var(--bone); }
   .tab.dragging .t-x { opacity: .85; }
+  /* invisible slot that holds the dragged tab's place in the flex row while it
+     is lifted out of flow: the strip keeps its layout width, scroll position,
+     auto-scroll room and the + button stays at the end instead of sliding into
+     the tabs (it used to overlap tab titles while a tab was being dragged) */
+  .tab-gap { flex: none; height: 28px; visibility: hidden; pointer-events: none; }
   body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
   .tab .t-title {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1450,7 +1455,6 @@ host.appendChild(s);
   var activeTabId = 0;
   var tabEls = {};
   window.ferrumTabs = function (tabs) {
-    var nt = document.getElementById('newtab');
     var keep = {};
     activeTabId = 0;
     tabs.forEach(function (t) {
@@ -1506,19 +1510,24 @@ host.appendChild(s);
       }
     });
     // keep DOM order identical to the model, without moving nodes needlessly
-    var prev = null;
-    tabs.forEach(function (t) {
-      var el = tabEls[t.id].el;
-      var ref = prev ? prev.nextSibling : strip.firstChild;
-      if (el !== ref) strip.insertBefore(el, ref);
-      prev = el;
-    });
-    // make sure the active tab is scrolled into view inside the strip
-    if (activeTabId && tabEls[activeTabId]) {
-      var ae = tabEls[activeTabId].el;
-      var ar = ae.getBoundingClientRect(), sr = strip.getBoundingClientRect();
-      if (ar.left < sr.left || ar.right > sr.right) {
-        ae.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // (never while a drag is in flight: the dragged tab is out of flow and a
+    // placeholder holds its slot, so a passing title update must not reshuffle
+    // or scroll the strip mid-drag)
+    if (!(tabDrag && tabDrag.started)) {
+      var prev = null;
+      tabs.forEach(function (t) {
+        var el = tabEls[t.id].el;
+        var ref = prev ? prev.nextSibling : strip.firstChild;
+        if (el !== ref) strip.insertBefore(el, ref);
+        prev = el;
+      });
+      // make sure the active tab is scrolled into view inside the strip
+      if (activeTabId && tabEls[activeTabId]) {
+        var ae = tabEls[activeTabId].el;
+        var ar = ae.getBoundingClientRect(), sr = strip.getBoundingClientRect();
+        if (ar.left < sr.left || ar.right > sr.right) {
+          ae.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
       }
     }
   };
@@ -1537,6 +1546,15 @@ host.appendChild(s);
   var tabDrag = null;
   var tabSuppressClick = false;
 
+  // The dragged tab leaves the flex flow (position: fixed), so an invisible
+  // .tab-gap placeholder of the same width holds its slot in the row. That keeps
+  // the strip's layout width, scroll position, auto-scroll room and the sticky
+  // + button exactly where they were (the old collapsed layout pulled the +
+  // button a whole tab-width left, on top of other tabs' titles).
+  // The other tabs then slide by exactly one slot: dragging right pulls the tabs
+  // in between left into the old slot, dragging left pushes the tabs in between
+  // right into the gap - the visual result matches the final DOM order exactly,
+  // so nothing jumps when the tab is dropped.
   function updateTabGap(d) {
     var sr = strip.getBoundingClientRect();
     var contentX = d.pointerX - sr.left + strip.scrollLeft;
@@ -1548,7 +1566,10 @@ host.appendChild(s);
     d.k = k;
     var shift = d.rect.width + d.gap;
     for (var j = 0; j < d.others.length; j++) {
-      d.others[j].el.style.transform = j >= k ? 'translateX(' + shift + 'px)' : '';
+      var tx = '';
+      if (k > d.from && j >= d.from && j < k) tx = 'translateX(' + (-shift) + 'px)';
+      else if (k < d.from && j >= k && j < d.from) tx = 'translateX(' + shift + 'px)';
+      d.others[j].el.style.transform = tx;
     }
   }
 
@@ -1581,6 +1602,14 @@ host.appendChild(s);
     d.grabDX = d.startX - d.rect.left;
     var all = Array.prototype.slice.call(strip.querySelectorAll('.tab:not(.closing)'));
     d.from = Math.max(0, all.indexOf(el));
+    var rest = all.filter(function (t) { return t !== el; });
+    // hold the dragged tab's slot in the flex row so the strip layout stays
+    // identical to before the drag started (same width, same scrollLeft)
+    var ph = document.createElement('span');
+    ph.className = 'tab-gap';
+    ph.style.width = d.rect.width + 'px';
+    strip.insertBefore(ph, el);
+    d.ph = ph;
     el.classList.add('dragging');
     el.style.left = d.rect.left + 'px';
     el.style.top = d.rect.top + 'px';
@@ -1589,20 +1618,16 @@ host.appendChild(s);
     strip.classList.add('reorder');
     document.body.classList.add('tab-dragging');
     try { el.setPointerCapture(d.pointerId); } catch (err) {}
-    // remaining tabs measure themselves in the collapsed layout (dragged tab
-    // is out of flow now) - these are the slots the gap opens between
-    var rest = all.filter(function (t) { return t !== el; });
+    // slot geometry of the remaining tabs (placeholder keeps their original
+    // positions intact) - these are the slots the dragged tab moves between
     var sr = strip.getBoundingClientRect();
     var sl = strip.scrollLeft;
     d.others = rest.map(function (t) {
       var r = t.getBoundingClientRect();
       return { el: t, left: r.left - sr.left + sl, width: r.width, center: r.left - sr.left + sl + r.width / 2 };
     });
-    var g = 5;
-    if (d.others.length >= 2) {
-      g = Math.max(0, Math.round(d.others[1].left - (d.others[0].left + d.others[0].width)));
-    }
-    d.gap = g;
+    var gap = parseFloat(getComputedStyle(strip).columnGap || getComputedStyle(strip).gap);
+    d.gap = isNaN(gap) ? 5 : gap;
     d.k = -1;
     updateTabGap(d);
   }
@@ -1616,6 +1641,10 @@ host.appendChild(s);
     // freeze layout: no transitions while transforms are cleared + DOM order changes,
     // so every tab's visual position is identical before and after (no jump)
     d.others.forEach(function (o) { o.el.style.transition = 'none'; o.el.style.transform = ''; });
+    // drop the placeholder before the tab re-enters the flow, all in the same
+    // frame (nothing paints between these steps, so there is no jump)
+    if (d.ph && d.ph.parentNode) d.ph.remove();
+    d.ph = null;
     if (connected) {
       el.style.transition = 'none';
       el.classList.remove('dragging');
