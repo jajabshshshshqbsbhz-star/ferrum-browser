@@ -3507,8 +3507,10 @@ fn update_popup_script() -> String {
     ));
     for (ver, items) in UPDATES {
         s.push_str(&format!("[\"{}\",[", ver));
-        for (title, body) in *items {
+        for (icon, title, body) in *items {
             s.push_str("[\"");
+            s.push_str(icon);
+            s.push_str("\",\"");
             s.push_str(&js_str(title));
             s.push_str("\",\"");
             s.push_str(&js_str(body));

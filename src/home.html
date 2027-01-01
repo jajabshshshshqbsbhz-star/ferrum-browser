@@ -216,7 +216,7 @@
   .rel-top { display: flex; align-items: center; gap: 9px; padding: 9px 14px 8px; border-bottom: 1px solid rgba(255,255,255,.06); }
   .rel-ver { font: 700 14px Consolas, "Cascadia Mono", monospace; color: var(--bone); letter-spacing: .2px; }
   .rel-now .rel-ver { font-size: 19px; color: var(--oxide-hi); text-shadow: 0 0 14px rgba(201,107,74,.35); }
-  .rel-tag { font: 700 9.5px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.1px; text-transform: uppercase; color: #1a0f0b;
+  .rel-tag { position: relative; font: 700 9.5px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.1px; text-transform: uppercase; color: #1a0f0b;
     background: linear-gradient(180deg, var(--oxide-hi), var(--oxide)); padding: 2px 9px; border-radius: 99px;
     box-shadow: 0 0 12px rgba(201,107,74,.45); }
   .rel-cnt { margin-left: auto; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
@@ -229,6 +229,46 @@
   .chg-b { flex: 1; min-width: 0; }
   .chg-t { font-size: 13.5px; font-weight: 600; color: var(--bone); line-height: 1.32; letter-spacing: .1px; }
   .chg-s { font-size: 12.5px; line-height: 1.5; color: #b6bdc5; margin-top: 2px; }
+  /* icon chip: one glyph per change, same slot the numbers used to take */
+  .chg-i { flex: none; width: 26px; height: 26px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+    margin-top: 1px; color: var(--oxide-hi);
+    background: rgba(201,107,74,.12); border: 1px solid rgba(201,107,74,.26);
+    box-shadow: 0 0 10px rgba(201,107,74,.08); }
+  .chg-i svg { width: 13.5px; height: 13.5px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .rel-now .chg-t { font-size: 14px; }
+  .chg { border-radius: 9px; transition: background .15s var(--ease-std); }
+  .rel-now .chg:hover { background: rgba(255,255,255,.03); }
+  /* the latest card's rows cascade in when the dialog opens (capped so a long
+     release still settles within ~600 ms; reduced-motion kills it globally) */
+  .upd.show .rel-now .chg { animation: chgIn .5s var(--ease-dec) backwards; animation-delay: calc(90ms + min(var(--i), 8) * 55ms); }
+  @keyframes chgIn { from { opacity: 0; transform: translateY(9px); } }
+  /* rows whose paragraph clamps to two lines expand in place */
+  .chg.clamp { cursor: pointer; }
+  .chg.clamp:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
+  .chg.clamp .chg-s { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .chg.clamp.open .chg-s { -webkit-line-clamp: unset; }
+  .chg .chg-x { flex: none; width: 12px; height: 12px; margin: 2px 1px 0 2px; align-self: flex-start;
+    stroke: var(--muted); fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+    transition: transform .26s var(--ease-spring), stroke .15s var(--ease-std); }
+  .chg.clamp:hover .chg-x, .chg.clamp:focus-visible .chg-x { stroke: var(--oxide-hi); }
+  .chg.clamp.open .chg-x { transform: rotate(180deg); }
+  /* oxide sparks fly off the "latest" tag once, when the dialog opens */
+  .rel-tag i { position: absolute; left: 50%; top: 50%; width: 3.5px; height: 3.5px; border-radius: 99px;
+    background: var(--oxide-hi); opacity: 0; pointer-events: none; }
+  .rel-tag i:nth-child(odd) { background: #f2d8c9; }
+  .upd.show .rel-tag i { animation: tagSpark .65s var(--ease-acc) .18s; }
+  @keyframes tagSpark {
+    0% { opacity: 0; transform: translate(0, 0) scale(.4); }
+    18% { opacity: 1; }
+    100% { opacity: 0; transform: translate(var(--dx), var(--dy)) scale(1); }
+  }
+  /* the Fe mark heats up once as the card lands */
+  .upd.show .upd-mark { animation: markHeat .9s var(--ease-dec) .1s; }
+  @keyframes markHeat {
+    0% { box-shadow: 0 4px 14px rgba(0,0,0,.35), 0 0 0 rgba(201,107,74,0); }
+    35% { box-shadow: 0 4px 14px rgba(0,0,0,.35), 0 0 30px rgba(201,107,74,.55); }
+    100% { box-shadow: 0 4px 14px rgba(0,0,0,.35), 0 0 18px rgba(201,107,74,.16); }
+  }
 
   /* earlier releases — folded rows, click to expand */
   .upd-sec { display: flex; align-items: center; gap: 10px; margin: 18px 2px 9px; }
@@ -514,9 +554,14 @@ host.appendChild(s);
     var box = document.getElementById('upd');
     var card = box.querySelector('.upd-card');
     var entries = (data.entries || []).map(function (e) {
-      // entries are [version, [[headline, details], ...]] (plain strings tolerated)
+      // entries are [version, [[icon, headline, details], ...]] (older
+      // two-field rows fall back to a spark icon)
       var items = (e[1] || []).map(function (c) {
-        return Array.isArray(c) ? { t: c[0] || '', s: c[1] || '' } : { t: '', s: String(c) };
+        if (Array.isArray(c)) {
+          if (c.length > 2) return { i: c[0] || 'spark', t: c[1] || '', s: c[2] || '' };
+          return { i: 'spark', t: c[0] || '', s: c[1] || '' };
+        }
+        return { i: 'spark', t: '', s: String(c) };
       });
       return { v: e[0], items: items };
     });
@@ -526,11 +571,35 @@ host.appendChild(s);
       if (text !== undefined && text !== null) n.textContent = text;
       return n;
     }
-    function pad(n) { return n < 10 ? '0' + n : '' + n; }
     function plural(n) { return n + (n === 1 ? ' change' : ' changes'); }
-    function chgNode(c, i, numbered) {
+    // one glyph per change type - a row of icons reads instantly, a wall of
+    // numbers doesn't. Same stroke-icon language as the rest of the UI.
+    var ICONS = {
+      bolt: '<path d="M13 2 4 14h6l-1 8 9-12h-6l1-8"/>',
+      ghost: '<path d="M5 11a7 7 0 0 1 14 0v9l-2.3-2-2.4 2-2.3-2-2.3 2-2.4-2L5 20v-9"/><path d="M9.5 11h.01M14.5 11h.01"/>',
+      flame: '<path d="M12 3c2 3.5 5 5 5 9a5 5 0 0 1-10 0c0-2 1-3.5 2.5-5 .5 1.5 1.5 2 2.5 2-1-2-.5-4 0-6z"/>',
+      window: '<rect x="4" y="6" width="16" height="12" rx="2"/><path d="M4 10h16"/>',
+      palette: '<path d="M4 12a8 8 0 0 1 8-8c4.4 0 8 2.7 8 6 0 2.2-1.8 3-4 3h-2a2 2 0 0 0-1.3 3.5A3 3 0 0 1 12 20a8 8 0 0 1-8-8z"/><path d="M8 10h.01M12 7h.01M16 10h.01"/>',
+      home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>',
+      spark: '<path d="M12 2l1.8 5.2L19 9l-5.2 1.8L12 16l-1.8-5.2L5 9l5.2-1.8z"/><path d="M19 16h.01"/>',
+      search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>',
+      zoom: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4M11 8v6M8 11h6"/>',
+      star: '<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"/>',
+      download: '<path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 19h14"/>',
+      keyboard: '<rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 11h.01M11 11h.01M15 11h.01M8 14h8"/>',
+      clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/>',
+      gear: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M18 6l-1.6 1.6M7.6 16.4 6 18"/>',
+      tabs: '<rect x="3" y="8" width="11" height="12" rx="1.5"/><path d="M8 8V5h13v12h-6"/>',
+      bug: '<path d="M8 7a4 4 0 0 1 8 0v6a4 4 0 0 1-8 0z"/><path d="M8 9H5M8 12H4.5M8 15H5M16 9h3M16 12h3.5M16 15h3M10 4 8.5 2.5M14 4l1.5-1.5"/>',
+      gift: '<rect x="4" y="10" width="16" height="9" rx="1.5"/><path d="M3 7h18v3H3zM12 7v12"/><path d="M12 7c-2.5 0-4.5-1-4.5-2.5S9.5 3 12 7c2.5-4 4.5-4 4.5-2.5S14.5 7 12 7z"/>',
+      lock: '<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/>',
+      code: '<path d="M8.5 7 4 12l4.5 5M15.5 7 20 12l-4.5 5"/>'
+    };
+    function chgNode(c) {
       var row = el('div', 'chg');
-      if (numbered) row.appendChild(el('span', 'chg-n', i < 99 ? pad(i + 1) : String(i + 1)));
+      var ic = el('span', 'chg-i');
+      ic.innerHTML = '<svg viewBox="0 0 24 24">' + (ICONS[c.i] || ICONS.spark) + '</svg>';
+      row.appendChild(ic);
       var b = el('div', 'chg-b');
       if (c.t) b.appendChild(el('div', 'chg-t', c.t));
       if (c.s) b.appendChild(el('div', 'chg-s', c.s));
@@ -550,18 +619,55 @@ host.appendChild(s);
         var sub = document.getElementById('updSub');
         sub.textContent = 'Ferrum v' + now.v + '  ·  ';
         sub.appendChild(el('b', null, plural(now.items.length) + ' in this update'));
-        // newest release: highlighted card, numbered changes
+        // newest release: highlighted card, icon'd changes cascading in
         var relCard = el('div', 'rel-now');
         var top = el('div', 'rel-top');
         top.appendChild(el('span', 'rel-ver', 'v' + now.v));
-        top.appendChild(el('span', 'rel-tag', 'latest'));
+        var tag = el('span', 'rel-tag', 'latest');
+        // oxide sparks fly off the tag when the dialog opens
+        [[-22, -14], [22, -14], [-28, 2], [28, 2], [-18, 12], [18, 12], [0, -22], [0, 20]].forEach(function (d) {
+          var sp = el('i');
+          sp.style.setProperty('--dx', d[0] + 'px');
+          sp.style.setProperty('--dy', d[1] + 'px');
+          tag.appendChild(sp);
+        });
+        top.appendChild(tag);
         top.appendChild(el('span', 'rel-cnt', plural(now.items.length)));
         relCard.appendChild(top);
-        now.items.forEach(function (c, i) { relCard.appendChild(chgNode(c, i, true)); });
+        now.items.forEach(function (c, i) {
+          var row = chgNode(c);
+          row.style.setProperty('--i', i);
+          relCard.appendChild(row);
+        });
         body.appendChild(relCard);
+        // long paragraphs clamp to two lines so the card stays scannable;
+        // a chevron marks them, click / Enter / Space expands in place
+        Array.prototype.forEach.call(relCard.querySelectorAll('.chg'), function (row) {
+          var s = row.querySelector('.chg-s');
+          if (!s) return;
+          row.classList.add('clamp');
+          if (s.scrollHeight <= s.clientHeight + 2) { row.classList.remove('clamp'); return; }
+          row.tabIndex = 0;
+          row.setAttribute('role', 'button');
+          row.setAttribute('aria-expanded', 'false');
+          row.insertAdjacentHTML('beforeend', '<svg class="chg-x" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>');
+          function toggle() {
+            row.classList.toggle('open');
+            row.setAttribute('aria-expanded', row.classList.contains('open') ? 'true' : 'false');
+          }
+          row.addEventListener('click', toggle);
+          row.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); }
+          });
+        });
       }
-      // older releases: compact rows, closed by default
-      var older = entries.slice(0, -1).reverse();
+      // older releases: compact rows, closed by default, newest first
+      function verNum(v) { return String(v).split('.').map(function (p) { return parseInt(p, 10) || 0; }); }
+      var older = entries.slice(0, -1).sort(function (a, b) {
+        var x = verNum(a.v), y = verNum(b.v);
+        for (var i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
+        return 0;
+      });
       if (older.length) {
         var sec = el('div', 'upd-sec');
         sec.appendChild(el('span', 'lbl', 'Earlier releases'));
@@ -582,7 +688,7 @@ host.appendChild(s);
           sm.insertAdjacentHTML('beforeend', '<svg class="rel-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>');
           d.appendChild(sm);
           var list = el('div', 'rel-list');
-          r.items.forEach(function (c, i) { list.appendChild(chgNode(c, i, false)); });
+          r.items.forEach(function (c) { list.appendChild(chgNode(c)); });
           d.appendChild(list);
           d.addEventListener('toggle', function () {
             allBtn.textContent = dets.every(function (x) { return x.open; }) ? 'Collapse all' : 'Expand all';
