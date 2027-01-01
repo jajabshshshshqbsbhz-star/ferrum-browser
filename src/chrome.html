@@ -436,6 +436,7 @@
     display: flex; align-items: center; gap: 5px;
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */
+    position: relative; /* offsetParent for the sliding active-tab indicator */
   }
   .tscroll::-webkit-scrollbar { display: none; }
   .tabs::-webkit-scrollbar { display: none; }
@@ -529,16 +530,20 @@
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.085), inset 0 1px 0 rgba(255,255,255,.1), 0 2px 7px rgba(0,0,0,.38);
   }
   .tab.active .t-title { color: var(--bone); }
-  /* oxide underline on the bottom edge — slides in/out like a YouTube tab indicator */
-  .tab::before {
-    content: ''; position: absolute; left: 12px; right: 12px; bottom: 0; height: 2px;
+  /* one oxide underline for the whole strip: it glides and stretches between
+     tabs when the active one changes (positioned by updateTabInd in JS) */
+  .tab-ind {
+    position: absolute; left: 0; bottom: 0; height: 2px; width: 0;
     border-radius: 2px 2px 0 0;
     background: linear-gradient(90deg, var(--oxide), var(--oxide-hi) 50%, var(--oxide));
     box-shadow: 0 0 7px rgba(201,107,74,.65), 0 -1px 10px rgba(201,107,74,.28);
-    transform: scaleX(.3); opacity: 0;
-    transition: transform .32s var(--ease-dec), opacity .2s var(--ease-std);
+    opacity: 0; pointer-events: none;
+    transition: transform .3s var(--ease-dec), width .3s var(--ease-dec), opacity .2s var(--ease-std);
+    will-change: transform;
   }
-  .tab.active::before { transform: scaleX(1); opacity: 1; }
+  .tab-ind.on { opacity: 1; }
+  /* hidden while a tab is being dragged; re-appears at the dropped position */
+  body.tab-dragging .tab-ind { opacity: 0; }
   .tab .t-x {
     flex: none; width: 18px; height: 18px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
@@ -943,7 +948,7 @@
   </div>
 
   <div class="tabs" id="tabstrip" role="tablist" aria-label="Tabs">
-    <div class="tscroll" id="tscroll"><button class="newtab" id="newtab" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
+    <div class="tscroll" id="tscroll"><button class="newtab" id="newtab" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button><div class="tab-ind" id="tabInd" aria-hidden="true"></div></div>
   </div>
 
   <div class="findbar" id="findbar" role="search" aria-label="Find in page" aria-hidden="true">
@@ -1822,7 +1827,7 @@ host.appendChild(s);
         delete tabEls[id];
         delete loadingTabs[id];
         gone.classList.add('closing');
-        setTimeout(function () { gone.remove(); }, 190);
+        setTimeout(function () { gone.remove(); updateTabInd(); }, 190);
       }
     });
     // keep DOM order identical to the model, without moving nodes needlessly
@@ -1845,7 +1850,32 @@ host.appendChild(s);
       keepActiveTabVisible();
     }
     updateStripFade();
+    updateTabInd();
   };
+  // the single active-tab underline slides between tabs (compositor-only):
+  // x/width come from the active tab's layout slot in the scrolled row
+  var tabIndShown = false;
+  function updateTabInd() {
+    var ind = document.getElementById('tabInd');
+    if (!ind) return;
+    var rec = tabEls[activeTabId];
+    if (!rec || !rec.el.isConnected) { ind.classList.remove('on'); return; }
+    var el = rec.el;
+    var x = el.offsetLeft + 12;
+    var w = Math.max(10, el.offsetWidth - 24);
+    if (!tabIndShown) {
+      ind.style.transition = 'none';
+      ind.style.transform = 'translateX(' + x + 'px)';
+      ind.style.width = w + 'px';
+      void ind.offsetWidth;
+      ind.style.transition = '';
+      tabIndShown = true;
+    } else {
+      ind.style.transform = 'translateX(' + x + 'px)';
+      ind.style.width = w + 'px';
+    }
+    ind.classList.add('on');
+  }
   // fade the clipped edges of the tab row only when there is more to scroll
   function updateStripFade() {
     var max = strip.scrollWidth - strip.clientWidth;
@@ -1871,7 +1901,7 @@ host.appendChild(s);
   addEventListener('resize', function () {
     if (keepOnResize) return;
     keepOnResize = true;
-    requestAnimationFrame(function () { keepOnResize = false; keepActiveTabVisible(); updateStripFade(); });
+    requestAnimationFrame(function () { keepOnResize = false; keepActiveTabVisible(); updateStripFade(); updateTabInd(); });
   });
   // keyboard: arrows / Home / End walk the tabs, Enter or Space opens, Delete closes
   strip.addEventListener('keydown', function (e) {
