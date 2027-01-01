@@ -403,10 +403,12 @@
     border-bottom: 1px solid var(--line);
     overflow: hidden;
   }
-  /* the scrollable tab row itself; the + button lives outside it so a crowded
-     strip scrolls its last tab out of view instead of under the button */
+  /* the tab row: tabs + the + button scroll together as one row, with the +
+     sitting right after the last tab (never pinned to the right corner and
+     never floating over a tab). flex: 0 1 auto - only as wide as its content
+     until it overflows, then it shrinks to the available width and scrolls. */
   .tscroll {
-    flex: 1; min-width: 0;
+    flex: 0 1 auto; min-width: 0;
     display: flex; align-items: center; gap: 5px;
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */
@@ -518,14 +520,13 @@
   .tab .t-x:hover { background: #b3392a; color: #fff; opacity: 1; transform: scale(1.08); }
   .tab .t-x svg { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
-  /* keep the + reachable at the right edge while tabs scroll under it; the
-     opaque fill stops tabs scrolling underneath from bleeding through */
+  /* the + sits right after the last tab inside the scrolled row (same look
+     as always; it scrolls with the tabs) */
   .newtab {
-    flex: none; width: 26px; height: 26px; border-radius: 8px; z-index: 1;
+    flex: none; width: 26px; height: 26px; border-radius: 8px;
     color: var(--muted);
     background: #21262e;
     border: 1px solid rgba(255,255,255,.09);
-    box-shadow: -6px 0 10px -4px rgba(13,16,20,.9);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .3s var(--ease-spring);
   }
   .newtab svg { width: 13px; height: 13px; transition: transform .36s var(--ease-spring); }
@@ -534,7 +535,7 @@
     color: var(--oxide-hi);
     background: #2a2529;
     border-color: var(--oxide-dim);
-    box-shadow: -6px 0 10px -4px rgba(13,16,20,.9), 0 0 12px rgba(201,107,74,.22);
+    box-shadow: 0 0 12px rgba(201,107,74,.22);
   }
 
   /* ---------- left rail ---------- */
@@ -844,10 +845,7 @@
   </div>
 
   <div class="tabs" id="tabstrip" role="tablist" aria-label="Tabs">
-    <div class="tscroll" id="tscroll"></div>
-    <button class="newtab" id="newtab" title="New tab (Ctrl+T)" aria-label="New tab">
-      <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
+    <div class="tscroll" id="tscroll"><button class="newtab" id="newtab" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>
   </div>
 
   <div class="findbar" id="findbar" role="search" aria-label="Find in page" aria-hidden="true">
@@ -1639,12 +1637,15 @@ host.appendChild(s);
         if (el !== ref) strip.insertBefore(el, ref);
         prev = el;
       });
+      // the + always sits right after the last tab (it lives in the same
+      // scrolled row), never before a tab
+      var nb = document.getElementById('newtab');
+      if (nb && strip.lastElementChild !== nb) strip.appendChild(nb);
       // make sure the active tab is fully visible inside the strip
       keepActiveTabVisible();
     }
   };
-  // scroll the active tab fully into view (the + button sits outside the
-  // scrollable row, so only the row's own edges matter)
+  // scroll the active tab fully into view inside the scrollable row
   var keepActiveTabVisible = function () {
     if (tabDrag && tabDrag.started) return;
     if (!activeTabId || !tabEls[activeTabId]) return;
@@ -1816,7 +1817,7 @@ host.appendChild(s);
       el.style.transform = '';
       el.style.zIndex = '';
       if (commit) {
-        var ref = d.others[d.k] && d.others[d.k].el.isConnected ? d.others[d.k].el : null;
+        var ref = d.others[d.k] && d.others[d.k].el.isConnected ? d.others[d.k].el : document.getElementById('newtab');
         strip.insertBefore(el, ref);
         // commit the index the DOM actually ended up with (always synced with the shell)
         var idx = Array.prototype.indexOf.call(strip.querySelectorAll('.tab:not(.closing)'), el);
