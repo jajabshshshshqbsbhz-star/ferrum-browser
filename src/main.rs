@@ -656,6 +656,25 @@ fn main() -> wry::Result<()> {
                     "window.ferrumFullscreen && window.ferrumFullscreen({})",
                     fs
                 ));
+                // The "Fullscreen · F11 to exit" toast lives inside the visible page
+                // (the sheet when one is open, else the active tab) so it renders just
+                // under the chrome bar, above any website content — the chrome layer
+                // itself sits behind the content webview.
+                let target = {
+                    let sh = sheet_run.borrow();
+                    if sh.open {
+                        sh.view.clone()
+                    } else {
+                        drop(sh);
+                        active_view(&tabs_run)
+                    }
+                };
+                if let Some(v) = target {
+                    let _ = v.evaluate_script(&format!(
+                        "window.__feFsToast && window.__feFsToast({})",
+                        fs
+                    ));
+                }
             }
             Event::UserEvent(Msg::WinClose) => {
                 save_session(&tabs_run);
@@ -3980,6 +3999,69 @@ fn init_script() -> String {
         } catch (e) {}
       }
       report();
+    };
+  })();
+
+  // ---- fullscreen toast (F11): lives inside the visible page so it renders
+  // just under the chrome bar, over any site's content. Bigger than a status
+  // chip, right-aligned, pointer-events none, auto-hides after 2.8 s. ----
+  (function () {
+    var host = null, toast = null, hideTimer = 0;
+    var CSS = ''
+      + '.fs { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 13px 0 11px;'
+      + ' background: rgba(27,31,37,.97); border: 1px solid rgba(201,107,74,.55); border-radius: 11px;'
+      + ' box-shadow: 0 8px 24px rgba(0,0,0,.45), 0 0 26px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.06);'
+      + ' color: #e8e6e3; font: 600 13px "Segoe UI", system-ui, sans-serif; letter-spacing: .1px; white-space: nowrap;'
+      + ' opacity: 0; visibility: hidden; transform: translateY(-10px) scale(.92); transform-origin: right top;'
+      + ' transition: opacity .18s cubic-bezier(.3,0,.8,.15), transform .22s cubic-bezier(.3,0,.8,.15), visibility 0s linear .22s; }'
+      + '.fs.show { opacity: 1; visibility: visible; transform: none; transition: opacity .16s cubic-bezier(.2,0,0,1), transform .42s cubic-bezier(.34,1.56,.64,1), visibility 0s; }'
+      + '.fs svg { width: 16px; height: 16px; flex: none; stroke: #e8977a; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }'
+      + '.fs kbd { font: 11px Consolas, "Cascadia Mono", monospace; color: #98a0a8; border: 1px solid #2a3038; border-radius: 6px; padding: 2px 7px; background: rgba(0,0,0,.22); }'
+      + '@media (prefers-reduced-motion: reduce) { .fs { transition: none; } }';
+    var HTML = '<div class="fs" role="status" aria-live="polite">'
+      + '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'
+      + '<span>Fullscreen</span><kbd>F11 to exit</kbd></div>';
+    function place() {
+      if (!host) return;
+      // keep the toast 14px off the true window edge: fixed `right` is measured
+      // from the layout viewport, which a visible scrollbar narrows by its lane
+      var sbw = Math.max(0, (window.innerWidth || 0) - ((document.documentElement && document.documentElement.clientWidth) || 0));
+      host.style.right = Math.max(0, 14 - sbw) + 'px';
+    }
+    function ensure() {
+      if (host && host.isConnected) return;
+      host = document.createElement('div');
+      host.id = '__feFsToastHost';
+      host.style.cssText = 'all: initial; position: fixed; top: 10px; right: 14px; z-index: 2147483647; pointer-events: none;';
+      var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
+      root.innerHTML = HTML;
+      try {
+        // constructable stylesheet -> not blocked by strict page CSP
+        var sheet = new CSSStyleSheet();
+        sheet.replaceSync(CSS);
+        root.adoptedStyleSheets = root.adoptedStyleSheets.concat(sheet);
+      } catch (e) {
+        try { var st = document.createElement('style'); st.textContent = CSS; root.appendChild(st); } catch (e2) {}
+      }
+      (document.documentElement || document).appendChild(host);
+      toast = root.querySelector('.fs');
+      window.addEventListener('resize', place);
+      place();
+    }
+    window.__feFsToast = function (show) {
+      clearTimeout(hideTimer);
+      if (!show) {
+        if (toast) toast.classList.remove('show');
+        return;
+      }
+      ensure();
+      if (!toast) return;
+      place();
+      requestAnimationFrame(place);
+      toast.classList.remove('show');
+      void toast.offsetWidth;
+      toast.classList.add('show');
+      hideTimer = setTimeout(function () { if (toast) toast.classList.remove('show'); }, 2800);
     };
   })();
 
