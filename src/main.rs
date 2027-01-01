@@ -38,7 +38,8 @@ const TABSTRIP_H: u32 = 34;
 const PANEL_W: u32 = 300;
 // --disk-cache-size caps the browser cache at 50 MB (default grew to 113 MB);
 // the Code Cache is also cleared at startup (see clean_webview_caches).
-const GPU_ARGS: &str = "--force-dark-mode --disk-cache-size=52428800";
+const GPU_ARGS: &str =
+    "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache";
 /// 32x32 RGBA taskbar/window icon (Fe tile), generated at build time file.
 const ICON_RGBA: &[u8] = include_bytes!("icon32.rgba");
 // steel #171a1f - pages load on this, so reloads never flash white
@@ -53,9 +54,9 @@ const ZOOM_BASE: f64 = 1.10;
 /// turn back into ghosts (renderer exits, page reloads when clicked). Kept
 /// short: quick back-and-forth within the grace stays warm, anything longer
 /// frees the renderer promptly.
-const GHOST_FG_IDLE: u64 = 5;
-const GHOST_BG_IDLE: u64 = 2;
-const GHOST_HEAVY_FG_IDLE: u64 = 3;
+const GHOST_FG_IDLE: u64 = 2;
+const GHOST_BG_IDLE: u64 = 1;
+const GHOST_HEAVY_FG_IDLE: u64 = 1;
 const GHOST_HEAVY_BG_IDLE: u64 = 1;
 /// Unused pre-warmed Home tab (instant new tab) sleeps after this many seconds.
 const SPARE_IDLE: u64 = 10;
@@ -103,6 +104,11 @@ enum Msg {
     /// "downloads" | "close"). Sheets are NOT tabs - they overlay the content
     /// area; the active tab, its strip entry and its webview stay untouched.
     Sheet(String),
+    /// Navigate the active tab to a built-in page ("home" / "history" /
+    /// "settings" / "downloads"). When the tab was a website its webview is
+    /// dropped and rebuilt so the site's renderer exits right away (no
+    /// lingering GitHub process after pressing Home).
+    NavInternal(String),
     /// Navigate the active tab to a URL (or Home) and close the sheet.
     SheetNav(String),
     /// Reload whichever built-in page the sheet is showing.
@@ -496,10 +502,15 @@ fn main() -> wry::Result<()> {
                                 if let Some(c) = &chrome {
                                     reset_find(c, &tabs_ch, &sheet_ch);
                                 }
-                                nav_active(&tabs_ch, arg, chrome.as_deref(), &sheet_ch);
-                                // hand the keyboard back to the page (address bar Enter / Home button)
-                                if let Some(c) = &chrome {
-                                    focus_visible(c, &tabs_ch, &sheet_ch);
+                                if matches!(arg, "home" | "history" | "settings" | "downloads") {
+                                    // built-in page: rebuilt webview (see Msg::NavInternal)
+                                    let _ = proxy_ch.send_event(Msg::NavInternal(arg.to_string()));
+                                } else {
+                                    nav_active(&tabs_ch, arg, chrome.as_deref(), &sheet_ch);
+                                    // hand the keyboard back to the page (address bar Enter / Home button)
+                                    if let Some(c) = &chrome {
+                                        focus_visible(c, &tabs_ch, &sheet_ch);
+                                    }
                                 }
                             }
                         }
@@ -1076,6 +1087,39 @@ fn main() -> wry::Result<()> {
                 let mut sh = sheet_run.borrow_mut();
                 sh.dl_gen = DOWNLOADS_GEN.load(Ordering::Relaxed);
                 sh.dl_fetch = false;
+            }
+            Event::UserEvent(Msg::NavInternal(kind)) => {
+                // Built-in page navigation from the chrome (Home button,
+                // address bar "home"/"history"/...). If the active tab was a
+                // website, drop its webview and build a fresh one for the
+                // built-in page: load_html on the site's own webview left the
+                // site's renderer alive for several seconds (Chromium keeps
+                // the previous page's process around), which looked like the
+                // page kept running in the background after pressing Home.
+                // Built-in pages themselves live in tiny about:blank
+                // documents - switching between them can reuse the view.
+                let active = tabs_run.borrow().active;
+                let (web_view, has_view) = {
+                    let ts = tabs_run.borrow();
+                    match ts.tabs.iter().find(|t| t.id == active) {
+                        Some(t) => (t.internal.is_empty() && t.view.is_some(), t.view.is_some()),
+                        None => (false, false),
+                    }
+                };
+                apply_internal_state(&tabs_run, active, &kind);
+                if web_view || !has_view {
+                    if let Some(t) = tabs_run.borrow_mut().tabs.iter_mut().find(|t| t.id == active) {
+                        t.view = None; // the site's renderer exits now
+                    }
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, active, &proxy_run, &sheet_run);
+                } else if let Some(v) = active_view(&tabs_run)
+                    && let Some(html) = internal_page_html(&kind)
+                {
+                    let _ = v.load_html(&html);
+                }
+                let s = window.inner_size();
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                focus_visible(&chrome_run, &tabs_run, &sheet_run);
             }
             Event::UserEvent(Msg::SheetNav(url)) => {
                 // close the sheet, then go to the URL (or built-in page) in the
