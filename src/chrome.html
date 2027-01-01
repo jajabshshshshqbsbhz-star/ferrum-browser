@@ -762,7 +762,7 @@
   .modal {
     position: absolute; inset: 0; z-index: 50;
     display: flex; align-items: center; justify-content: center; padding: 24px;
-    background: rgba(8,10,12,.62); backdrop-filter: blur(3px);
+    background: rgba(8,10,12,.74); /* no backdrop-filter: a full-screen blur over the animated shader is a real GPU pass, and the page behind is hidden while the dialog is shown */
     opacity: 0; visibility: hidden; pointer-events: none;
     transition: opacity .18s var(--ease-acc), visibility 0s linear .18s;
   }
@@ -1796,6 +1796,7 @@ host.appendChild(s);
     // force a layout read each time.
     var sr = strip.getBoundingClientRect();
     d.stripLeft = sr.left;
+    d.stripRight = sr.right;
     var sl = strip.scrollLeft;
     d.others = rest.map(function (t) {
       var r = t.getBoundingClientRect();
@@ -1902,9 +1903,9 @@ host.appendChild(s);
     }
     e.preventDefault();
     d.pointerX = e.clientX;
-    var sr = strip.getBoundingClientRect();
+    // no layout read here: stripLeft/stripRight were cached at drag start
     var left = d.pointerX - d.grabDX;
-    left = Math.max(sr.left + 2, Math.min(sr.right - d.rect.width - 2, left));
+    left = Math.max(d.stripLeft + 2, Math.min(d.stripRight - d.rect.width - 2, left));
     d.el.style.transform = 'translate3d(' + (left - d.rect.left) + 'px,0,0) scale(1.03)';
     updateTabGap(d);
     autoScrollTabs(d);
