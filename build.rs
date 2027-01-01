@@ -12,7 +12,8 @@ fn main() {
         res.set("ProductVersion", "0.3.2");
         res.set("OriginalFilename", "ferrum.exe");
         res.set("LegalCopyright", "Ferrum");
-        if let Err(e) = res.compile() {
+        // Only brand ferrum.exe — helper binaries in src/bin (wv2patch) stay plain.
+        if let Err(e) = res.compile_for("ferrum") {
             println!("cargo:warning=winresource failed: {e}");
         }
     }

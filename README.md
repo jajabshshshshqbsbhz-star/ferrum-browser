@@ -117,9 +117,15 @@ Ferrum is a thin, sharp Rust shell around the WebView2 engine:
 | **RAM accounting** | PDH *private working set* counters, matched to the browser's process tree by PID |
 | **Vault** | Windows **DPAPI** (`CryptProtectData`) — encrypted at rest, decrypted only for your user |
 
-There's also `wv2patch.cs`, a small helper that patches a copy of the
+There's also `wv2patch` (`src/bin/wv2patch.rs`, built alongside `ferrum.exe`
+as `wv2patch.exe`), a small Rust helper that patches a copy of the
 WebView2 runtime so its processes are branded "Ferrum" in Task Manager —
-optional, and Ferrum runs fine with the system runtime.
+optional, and Ferrum runs fine with the system runtime:
+
+```bash
+wv2patch replace wv2\msedgewebview2.exe "Microsoft Edge WebView2" "Ferrum"
+wv2patch icon wv2\msedgewebview2.exe icon.ico
+```
 
 ## 🗺️ Roadmap
 
