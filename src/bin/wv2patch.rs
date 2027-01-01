@@ -77,9 +77,7 @@ mod win {
     }
 
     /// First image + dimensions from an .ico file: `(image, width, height, planes, bpp)`.
-    pub fn first_ico_image(
-        ico: &[u8],
-    ) -> Result<(Vec<u8>, u8, u8, u16, u16), String> {
+    pub fn first_ico_image(ico: &[u8]) -> Result<(Vec<u8>, u8, u8, u16, u16), String> {
         if ico.len() < 6 {
             return Err("ico too small".into());
         }
@@ -107,17 +105,18 @@ mod win {
         if bpp == 0 {
             bpp = 32;
         }
-        Ok((
-            ico[start..end].to_vec(),
-            ico[6],
-            ico[7],
-            planes,
-            bpp,
-        ))
+        Ok((ico[start..end].to_vec(), ico[6], ico[7], planes, bpp))
     }
 
     /// A GRPICONDIR (20 bytes) describing the single icon `id`.
-    pub fn group_icon_dir(w: u8, h: u8, planes: u16, bpp: u16, image_len: u32, id: u16) -> [u8; 20] {
+    pub fn group_icon_dir(
+        w: u8,
+        h: u8,
+        planes: u16,
+        bpp: u16,
+        image_len: u32,
+        id: u16,
+    ) -> [u8; 20] {
         let mut grp = [0u8; 20];
         grp[2..4].copy_from_slice(&1u16.to_le_bytes()); // type = icon
         grp[4..6].copy_from_slice(&1u16.to_le_bytes()); // count = 1
@@ -166,9 +165,17 @@ mod win {
 
         // Find the existing RT_GROUP_ICON name/id without loading the PE as a module.
         let exe_w = wide(&exe.to_string_lossy());
-        let h_mod = unsafe { LoadLibraryExW(exe_w.as_ptr(), std::ptr::null_mut(), LOAD_LIBRARY_AS_DATAFILE) };
+        let h_mod = unsafe {
+            LoadLibraryExW(
+                exe_w.as_ptr(),
+                std::ptr::null_mut(),
+                LOAD_LIBRARY_AS_DATAFILE,
+            )
+        };
         if h_mod.is_null() {
-            return Err(format!("LoadLibraryEx failed (error {})", unsafe { GetLastError() }));
+            return Err(format!("LoadLibraryEx failed (error {})", unsafe {
+                GetLastError()
+            }));
         }
         let mut found: Option<GroupName> = None;
         // The callback returns FALSE to stop after the first group icon, so
@@ -195,10 +202,9 @@ mod win {
 
         let h_upd = unsafe { BeginUpdateResourceW(exe_w.as_ptr(), 0) };
         if h_upd.is_null() {
-            return Err(format!(
-                "BeginUpdateResource failed: {}",
-                unsafe { GetLastError() }
-            ));
+            return Err(format!("BeginUpdateResource failed: {}", unsafe {
+                GetLastError()
+            }));
         }
         let ok_icon = unsafe {
             UpdateResourceW(
@@ -289,9 +295,19 @@ mod tests {
     fn utf16_replacement_handles_shorter_equal_and_longer_strings() {
         let mut data = Vec::new();
         data.extend_from_slice(b"PRE");
-        data.extend_from_slice(&"Microsoft Edge".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        data.extend_from_slice(
+            &"Microsoft Edge"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
         data.extend_from_slice(b"MID");
-        data.extend_from_slice(&"Ferrum".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        data.extend_from_slice(
+            &"Ferrum"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
         data.extend_from_slice(b"POST");
 
         // longer -> shorter
@@ -299,9 +315,19 @@ mod tests {
         assert_eq!(n, 1);
         let mut expect = Vec::new();
         expect.extend_from_slice(b"PRE");
-        expect.extend_from_slice(&"Ferrum".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        expect.extend_from_slice(
+            &"Ferrum"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
         expect.extend_from_slice(b"MID");
-        expect.extend_from_slice(&"Ferrum".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        expect.extend_from_slice(
+            &"Ferrum"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
         expect.extend_from_slice(b"POST");
         assert_eq!(out, expect);
 
@@ -315,9 +341,19 @@ mod tests {
         assert_eq!(n3, 2);
         let mut expect3 = Vec::new();
         expect3.extend_from_slice(b"PRE");
-        expect3.extend_from_slice(&"Ferrum Browser".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        expect3.extend_from_slice(
+            &"Ferrum Browser"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
         expect3.extend_from_slice(b"MID");
-        expect3.extend_from_slice(&"Ferrum Browser".encode_utf16().flat_map(u16::to_le_bytes).collect::<Vec<_>>());
+        expect3.extend_from_slice(
+            &"Ferrum Browser"
+                .encode_utf16()
+                .flat_map(u16::to_le_bytes)
+                .collect::<Vec<_>>(),
+        );
         expect3.extend_from_slice(b"POST");
         assert_eq!(out3, expect3);
     }

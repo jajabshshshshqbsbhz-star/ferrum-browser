@@ -1,4 +1,4 @@
-﻿// Ferrum — an iron browser. Rust shell, WebView2 engine, speed-dial home.
+// Ferrum — an iron browser. Rust shell, WebView2 engine, speed-dial home.
 //
 // Tabs think deeper: a tab you haven't LOOKED at doesn't exist as an engine
 // process at all — it's a "ghost" (just state). The webview is materialized
@@ -17,7 +17,8 @@ use changelog::UPDATES;
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::rc::Rc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use tao::{
@@ -40,10 +41,8 @@ const PANEL_W: u32 = 300;
 // the Code Cache is also cleared at startup (see clean_webview_caches).
 // GPU acceleration is a Settings toggle: it is read once here when the engine
 // environment is created (changing it applies after Relaunch Ferrum).
-const GPU_ARGS_ON: &str =
-    "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-2d-canvas";
-const GPU_ARGS_OFF: &str =
-    "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache --disable-gpu --disable-gpu-compositing";
+const GPU_ARGS_ON: &str = "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-2d-canvas";
+const GPU_ARGS_OFF: &str = "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache --disable-gpu --disable-gpu-compositing";
 fn browser_args() -> &'static str {
     if SETTING_GPU.load(Ordering::Relaxed) {
         GPU_ARGS_ON
@@ -84,18 +83,20 @@ const HEAVY_PRIVATE_BYTES: u64 = 384 * 1024 * 1024;
 const BURST_QUIET: Duration = Duration::from_millis(400);
 /// Totals published by the 1 Hz stats thread so the memory saver never has to
 /// enumerate processes on the UI thread.
-static TREE_WS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static TREE_PRIVATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TREE_WS: AtomicU64 = AtomicU64::new(0);
+static TREE_PRIVATE: AtomicU64 = AtomicU64::new(0);
 /// Auto trim (Fe Control): when the browser's RAM stays above this many MB
 /// for AUTO_TRIM_DELAY_MS milliseconds, a trim runs automatically. 0 = off.
-static AUTO_TRIM_MB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-/// Auto trim delay in milliseconds (Fe Control dropdown: 0.1 s / 2 s / 4 s /
-/// 8 s). A delay under the 1 Hz meter tick (0.1 s) fires on the first
-/// over-limit reading, i.e. as soon as RAM is over the limit.
-static AUTO_TRIM_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(100);
+static AUTO_TRIM_MB: AtomicU64 = AtomicU64::new(0);
+/// Auto trim delay in milliseconds (Fe Control dropdown: 0 = Instant, then
+/// 0.1 s / 2 s / 4 s / 8 s). Instant runs the dedicated 100 ms trim loop
+/// (`start_instant_trim_loop`); any other delay is checked by the 1 Hz stats
+/// tick, where a delay at or under one tick fires on the first over-limit
+/// reading.
+static AUTO_TRIM_DELAY_MS: AtomicU64 = AtomicU64::new(100);
 /// False when the last Job Object limit call failed (the panel badge then
 /// reports "limiter off" instead of claiming the limit is armed).
-static JOB_LIMIT_OK: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static JOB_LIMIT_OK: AtomicBool = AtomicBool::new(true);
 
 #[derive(Debug)]
 enum Msg {
@@ -500,7 +501,7 @@ fn main() -> wry::Result<()> {
             Rc::new(std::ptr::null_mut())
         }
     };
-    let job_ok = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(job_armed));
+    let job_ok = std::sync::Arc::new(AtomicBool::new(job_armed));
 
     // ---------------- chrome webview (toolbar + tab strip + rail) -------
     let ch_slot = chrome_slot.clone();
@@ -727,7 +728,7 @@ fn main() -> wry::Result<()> {
                         "set" => {
                             handle_set(arg);
                             // keep an open Settings sheet in sync with the panel
-                            broadcast_setting(&sheet_ch, arg);
+                            broadcast_setting(&sheet_ch);
                             // search engine changed: live-update open Home tabs + address bar
                             if arg.starts_with("engine:") {
                                 broadcast_engine(&tabs_ch);
@@ -793,10 +794,7 @@ fn main() -> wry::Result<()> {
     // browser-side setup on every tab / sheet / spare creation). One shared
     // environment makes new views attach to the already-warm engine.
     let wv_env: ICoreWebView2Environment = chrome.environment();
-    let view_ctx = ViewCtx {
-        init,
-        env: wv_env,
-    };
+    let view_ctx = ViewCtx { init, env: wv_env };
 
     // ---------------- first tab ------------------------------------------
     // Reopens last session's tabs as ghost tabs (only the active one gets a
@@ -996,6 +994,7 @@ fn main() -> wry::Result<()> {
                 }
                 // one WebView2 evaluate per tick instead of three: the chrome
                 // layer's ferrumTick() fans out to stats + RAM pill + focus.
+                let set = settings_snapshot();
                 let stats = format!(
                     "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{},\"engine\":{},\"ver\":\"{}\",\"shader\":{}}}",
                     cpu,
@@ -1005,11 +1004,11 @@ fn main() -> wry::Result<()> {
                     procs,
                     job,
                     vault().len(),
-                    SETTING_AUTOFILL.load(Ordering::Relaxed),
-                    SETTING_HISTORY.load(Ordering::Relaxed),
-                    SEARCH_ENGINE.load(Ordering::Relaxed),
+                    set.autofill,
+                    set.history,
+                    set.engine,
                     APP_VERSION,
-                    SETTING_SHADER.load(Ordering::Relaxed)
+                    set.shader
                 );
                 let _ = chrome_run.evaluate_script(&format!(
                     "window.ferrumTick && window.ferrumTick({}, {})",
@@ -1805,7 +1804,7 @@ fn neighbour_after_close(remaining_len: usize, closed_pos: usize) -> Option<usiz
 /// Module-level "closing" flag: once the close begins no new webviews should
 /// be built (spare pre-warms, deferred materializes) — they could not
 /// outlive the next second anyway.
-static CLOSING_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static CLOSING_DOWN: AtomicBool = AtomicBool::new(false);
 
 /// Close Ferrum gracefully. Both the custom titlebar ✕ (Msg::WinClose) and
 /// the OS close request end up here — the ✕ used to set ControlFlow::Exit,
@@ -1830,9 +1829,7 @@ fn begin_close(
     job: &Rc<HANDLE>,
 ) {
     window.set_visible(false);
-    if CLOSING_DOWN
-        .swap(true, Ordering::Relaxed)
-    {
+    if CLOSING_DOWN.swap(true, Ordering::Relaxed) {
         return;
     }
     // "Clear cookies on exit": wipe the jar while the engine still runs.
@@ -1954,7 +1951,10 @@ fn cookie_db_files() -> Vec<std::path::PathBuf> {
     let Ok(exe) = std::env::current_exe() else {
         return Vec::new();
     };
-    let Some(name) = exe.file_name().and_then(|n| n.to_str()).map(|n| format!("{n}.WebView2"))
+    let Some(name) = exe
+        .file_name()
+        .and_then(|n| n.to_str())
+        .map(|n| format!("{n}.WebView2"))
     else {
         return Vec::new();
     };
@@ -2386,18 +2386,7 @@ fn show_sheet_view(
             "settings" => {
                 let g = SETTINGS_GEN.load(Ordering::Relaxed);
                 if force || sh.set_gen != g {
-                    js.push_str(&format!(
-                        "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{},{},{},{});",
-                        SETTING_AUTOFILL.load(Ordering::Relaxed),
-                        SETTING_HISTORY.load(Ordering::Relaxed),
-                        SETTING_SESSION.load(Ordering::Relaxed),
-                        SEARCH_ENGINE.load(Ordering::Relaxed),
-                        history_limit(),
-                        SETTING_COOKIE_CLEAR.load(Ordering::Relaxed),
-                        SETTING_GPU.load(Ordering::Relaxed),
-                        SETTING_SHADER.load(Ordering::Relaxed),
-                        SETTING_MEMORY.load(Ordering::Relaxed)
-                    ));
+                    js.push_str(&settings_sync_js());
                     sh.set_gen = g;
                 }
                 // no cookie push here: enumerating the jar is free until
@@ -2522,7 +2511,7 @@ fn ensure_sheet_view(
                     "internal" => {}
                     "set" => {
                         handle_set(arg);
-                        broadcast_setting(&sheet_cl, arg);
+                        broadcast_setting(&sheet_cl);
                         if arg.starts_with("engine:") {
                             broadcast_engine(&tabs_cl);
                         }
@@ -2946,7 +2935,7 @@ fn materialize_tab(
                     // Settings page: toggles + clear browsing data
                     "set" => {
                         handle_set(arg);
-                        broadcast_setting(&sheet_cl, arg);
+                        broadcast_setting(&sheet_cl);
                         if arg.starts_with("engine:") {
                             broadcast_engine(&tabs_cl);
                         }
@@ -3071,7 +3060,7 @@ fn materialize_tab(
                     },
                     // password autofill: the page asks by hostname, the vault answers
                     "auth" => {
-                        if SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed)
+                        if SETTING_AUTOFILL.load(Ordering::Relaxed)
                             && let Some((user, pass)) = vault_lookup(arg)
                         {
                             let view = tabs_cl
@@ -3211,22 +3200,14 @@ fn layout_tabs(
         } else if let Some(active) = active {
             js.push_str("window.ferrumMeta&&window.ferrumMeta(\"");
             push_js_str(&mut js, &active.url);
-            let _ = write!(
-                js,
-                "\",{:.2},{});",
-                active.zoom,
-                is_bookmarked(&active.url)
-            );
+            let _ = write!(js, "\",{:.2},{});", active.zoom, is_bookmarked(&active.url));
         }
         js.push_str("window.ferrumSheet&&window.ferrumSheet(\"");
         if sh.open {
             push_json_str(&mut js, &sh.kind);
         }
         js.push_str("\");");
-        let is_home = !sh.open
-            && active
-                .map(|t| t.internal == "home")
-                .unwrap_or(true);
+        let is_home = !sh.open && active.map(|t| t.internal == "home").unwrap_or(true);
         js.push_str("window.ferrumPage&&window.ferrumPage(\"");
         js.push_str(if is_home { "home" } else { "web" });
         js.push_str("\");");
@@ -3457,12 +3438,7 @@ fn zoom_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>, arg: &str) {
     if let Some(v) = view {
         let _ = v.zoom(nz * ZOOM_BASE);
     }
-    if let Some(t) = tabs
-        .borrow_mut()
-        .tabs
-        .iter_mut()
-        .find(|t| t.id == active)
-    {
+    if let Some(t) = tabs.borrow_mut().tabs.iter_mut().find(|t| t.id == active) {
         t.zoom = nz;
     }
     if let Some(c) = chrome {
@@ -3483,7 +3459,14 @@ fn duplicate_active(tabs: &Shared<TabsState>, proxy: &tao::event_loop::EventLoop
         .find(|t| t.id == active)
         .map(|t| t.url.clone())
         .unwrap_or_default();
-    let id = new_ghost_tab(tabs, if url.is_empty() { None } else { Some(url.as_str()) });
+    let id = new_ghost_tab(
+        tabs,
+        if url.is_empty() {
+            None
+        } else {
+            Some(url.as_str())
+        },
+    );
     let _ = proxy.send_event(Msg::TabSwitch(id));
 }
 
@@ -3675,11 +3658,7 @@ fn js_str(s: &str) -> String {
 
 /// Home page of the search engine picked in Settings (empty address bar).
 fn search_home() -> &'static str {
-    match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
-        1 => "https://duckduckgo.com",
-        2 => "https://www.bing.com",
-        _ => "https://www.google.com",
-    }
+    engine_home(SEARCH_ENGINE.load(Ordering::Relaxed))
 }
 
 fn normalize_input(s: &str) -> String {
@@ -3706,11 +3685,7 @@ fn normalize_input(s: &str) -> String {
                 let _ = write!(q, "%{b:02X}");
             }
         }
-        match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => format!("https://duckduckgo.com/?q={q}"),
-            2 => format!("https://www.bing.com/search?q={q}"),
-            _ => format!("https://www.google.com/search?q={q}"),
-        }
+        engine_search_url(SEARCH_ENGINE.load(Ordering::Relaxed), &q)
     }
 }
 
@@ -3719,7 +3694,7 @@ fn normalize_input(s: &str) -> String {
 /// `%APPDATA%\ferrum` — resolved once so repeated state-file access never hits
 /// the environment block again.
 fn data_dir() -> Option<&'static std::path::Path> {
-    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    static DIR: OnceLock<Option<std::path::PathBuf>> = OnceLock::new();
     DIR.get_or_init(|| {
         std::env::var("APPDATA")
             .ok()
@@ -3767,10 +3742,17 @@ fn install_panic_log() {
             if let Some(dir) = p.parent() {
                 let _ = std::fs::create_dir_all(dir);
             }
-            if std::fs::metadata(&p).map(|m| m.len() > 262_144).unwrap_or(false) {
+            if std::fs::metadata(&p)
+                .map(|m| m.len() > 262_144)
+                .unwrap_or(false)
+            {
                 let _ = std::fs::write(&p, b"");
             }
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&p)
+            {
                 let line = format!("--- panic at {secs} [{thread}] {loc}\n{msg}\n{bt}\n");
                 let _ = std::io::Write::write_all(&mut f, line.as_bytes());
             }
@@ -3779,13 +3761,13 @@ fn install_panic_log() {
     }));
 }
 
-static LAST_SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+static LAST_SESSION: Mutex<String> = Mutex::new(String::new());
 
 /// Session writes are debounced by generation: a burst of opens/closes spawns
 /// one writer per change, but each stands down unless it holds the newest
 /// generation when its timer fires - so the file is written once, ~600 ms
 /// after the last change, off the UI thread.
-static SESSION_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SESSION_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// The session as TSV: one line per visible tab, the active one marked.
 fn session_tsv(tabs: &Shared<TabsState>) -> String {
@@ -3872,7 +3854,7 @@ fn parse_session(text: &str) -> Vec<(bool, String, String, String)> {
 /// First tab at startup: restore the last session's tabs as ghost tabs (only the
 /// saved active tab gets a webview), or a fresh Home tab when there is none.
 fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
-    if SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed)
+    if SETTING_SESSION.load(Ordering::Relaxed)
         && let Some(p) = session_file()
         && let Ok(t) = std::fs::read_to_string(p)
     {
@@ -4167,10 +4149,10 @@ fn trim_tree() -> u64 {
 
 /// Instant Auto trim (delay 0) state, fed by the 1 Hz stats tick: non-zero
 /// while the RAM meter reads above the limit in Instant mode.
-static INSTANT_TRIM_OVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static INSTANT_TRIM_OVER: AtomicU64 = AtomicU64::new(0);
 /// Incremented on every stats tick in Instant mode so the 100 ms loop knows a
 /// fresh meter reading arrived.
-static INSTANT_TRIM_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static INSTANT_TRIM_GEN: AtomicU64 = AtomicU64::new(0);
 
 /// Instant Auto trim (delay 0): every 100 ms, while the latest RAM-meter
 /// reading is above the limit, `trim_tree()`. At most 10 trims per meter tick,
@@ -4314,12 +4296,12 @@ const APP_VERSION: &str = "0.3.6";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.
-static PENDING_WHATS_NEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static PENDING_WHATS_NEW: AtomicBool = AtomicBool::new(false);
 
 /// In-memory "has this version's What's-new been dismissed?" flag, loaded once
 /// at startup and set when the dialog is closed, so opening a new tab never
 /// has to read seen-version.txt from disk.
-static VERSION_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static VERSION_SEEN: AtomicBool = AtomicBool::new(false);
 
 fn load_version_seen() {
     let seen = version_seen_file()
@@ -4364,21 +4346,20 @@ fn update_popup_script() -> String {
 
 // ---- feature settings (autofill / history), persisted at %APPDATA%\ferrum\settings.txt ----
 
-static SETTING_AUTOFILL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static SETTING_HISTORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
-static SETTING_SESSION: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SETTING_AUTOFILL: AtomicBool = AtomicBool::new(true);
+static SETTING_HISTORY: AtomicBool = AtomicBool::new(true);
+static SETTING_SESSION: AtomicBool = AtomicBool::new(true);
 /// "Clear cookies on exit": wipe the jar while closing so every site signs out.
-static SETTING_COOKIE_CLEAR: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
+static SETTING_COOKIE_CLEAR: AtomicBool = AtomicBool::new(false);
 /// "GPU acceleration": hardware rendering args (off = software). Takes effect
 /// after Relaunch Ferrum.
-static SETTING_GPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SETTING_GPU: AtomicBool = AtomicBool::new(true);
 /// "Home glow": the reactive Home shader (off = lightweight CSS ambient).
-static SETTING_SHADER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SETTING_SHADER: AtomicBool = AtomicBool::new(true);
 /// "Memory saver": inactive tabs turn back into ghosts (off = keep them warm).
-static SETTING_MEMORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+static SETTING_MEMORY: AtomicBool = AtomicBool::new(true);
 /// 0 = Google, 1 = DuckDuckGo, 2 = Bing
-static SEARCH_ENGINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+static SEARCH_ENGINE: AtomicU8 = AtomicU8::new(0);
 
 /// How many pages history.tsv keeps. The page used to silently cap at 500;
 /// 10,000 is the new default and 100,000 is the ceiling Settings offers.
@@ -4387,14 +4368,209 @@ static SEARCH_ENGINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8:
 pub(crate) const HISTORY_LIMIT_MIN: usize = 1_000;
 pub(crate) const HISTORY_LIMIT_DEFAULT: usize = 10_000;
 pub(crate) const HISTORY_LIMIT_MAX: usize = 100_000;
-static HISTORY_LIMIT: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(HISTORY_LIMIT_DEFAULT);
+static HISTORY_LIMIT: AtomicUsize = AtomicUsize::new(HISTORY_LIMIT_DEFAULT);
 
 /// Current history retention (always inside the allowed range).
 fn history_limit() -> usize {
     HISTORY_LIMIT
-        .load(std::sync::atomic::Ordering::Relaxed)
+        .load(Ordering::Relaxed)
         .clamp(HISTORY_LIMIT_MIN, HISTORY_LIMIT_MAX)
+}
+
+/// Parse a search engine id from its settings.txt slug ("ddg" / "bing" /
+/// anything else = Google).
+fn engine_from_slug(slug: &str) -> u8 {
+    match slug {
+        "ddg" => 1,
+        "bing" => 2,
+        _ => 0,
+    }
+}
+
+/// settings.txt spelling of a search engine id.
+fn engine_slug(engine: u8) -> &'static str {
+    match engine {
+        1 => "ddg",
+        2 => "bing",
+        _ => "google",
+    }
+}
+
+/// Display name of a search engine id ("Google" | "DuckDuckGo" | "Bing").
+fn engine_name_for(engine: u8) -> &'static str {
+    match engine {
+        1 => "DuckDuckGo",
+        2 => "Bing",
+        _ => "Google",
+    }
+}
+
+/// Home page URL of a search engine id (empty address bar / new tab).
+fn engine_home(engine: u8) -> &'static str {
+    match engine {
+        1 => "https://duckduckgo.com",
+        2 => "https://www.bing.com",
+        _ => "https://www.google.com",
+    }
+}
+
+/// Search URL for an already percent-encoded query.
+fn engine_search_url(engine: u8, query: &str) -> String {
+    match engine {
+        1 => format!("https://duckduckgo.com/?q={query}"),
+        2 => format!("https://www.bing.com/search?q={query}"),
+        _ => format!("https://www.google.com/search?q={query}"),
+    }
+}
+
+/// History retention from user input, clamped to the range Settings offers.
+fn parse_history_limit(value: &str) -> usize {
+    value
+        .trim()
+        .parse::<usize>()
+        .unwrap_or(HISTORY_LIMIT_DEFAULT)
+        .clamp(HISTORY_LIMIT_MIN, HISTORY_LIMIT_MAX)
+}
+
+/// Every browser setting as one plain value type - the single source of truth
+/// for the places settings are mirrored: settings.txt (`parse` / `to_file`),
+/// the Settings page template (`settings_template_vars`) and the
+/// `__feSheetSettings(...)` JS push (`js_args`). A new toggle is one field
+/// here instead of edits to five hand-maintained lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Settings {
+    autofill: bool,
+    history: bool,
+    session: bool,
+    cookie_clear: bool,
+    gpu: bool,
+    shader: bool,
+    memory: bool,
+    /// 0 = Google, 1 = DuckDuckGo, 2 = Bing
+    engine: u8,
+    history_limit: usize,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            autofill: true,
+            history: true,
+            session: true,
+            cookie_clear: false,
+            gpu: true,
+            shader: true,
+            memory: true,
+            engine: 0,
+            history_limit: HISTORY_LIMIT_DEFAULT,
+        }
+    }
+}
+
+impl Settings {
+    /// Parse settings.txt: unknown keys and malformed lines are ignored, so a
+    /// file written by an older or newer Ferrum always loads.
+    fn parse(text: &str) -> Self {
+        let mut s = Self::default();
+        for line in text.lines() {
+            if let Some((k, v)) = line.split_once('=') {
+                s.set_kv(k.trim(), v.trim());
+            }
+        }
+        s
+    }
+
+    /// Apply one key/value pair - shared by settings.txt and "set|key:value".
+    /// Returns false for an unknown key.
+    fn set_kv(&mut self, key: &str, value: &str) -> bool {
+        let on = value == "1";
+        match key {
+            "autofill" => self.autofill = on,
+            "history" => self.history = on,
+            "session" => self.session = on,
+            "cookieclear" => self.cookie_clear = on,
+            "gpu" => self.gpu = on,
+            "shader" => self.shader = on,
+            "memorysaver" => self.memory = on,
+            "engine" => self.engine = engine_from_slug(value),
+            "historylimit" => self.history_limit = parse_history_limit(value),
+            _ => return false,
+        }
+        true
+    }
+
+    /// Body of settings.txt (always the full key set, in a stable order).
+    fn to_file(self) -> String {
+        format!(
+            "autofill={}\nhistory={}\nsession={}\nengine={}\nhistorylimit={}\ncookieclear={}\ngpu={}\nshader={}\nmemorysaver={}\n",
+            self.autofill as u8,
+            self.history as u8,
+            self.session as u8,
+            engine_slug(self.engine),
+            self.history_limit,
+            self.cookie_clear as u8,
+            self.gpu as u8,
+            self.shader as u8,
+            self.memory as u8,
+        )
+    }
+
+    /// Argument list for the `__feSheetSettings(a,h,s,e,hl,cc,g,sh,ms)` JS
+    /// hook - order must match the function signature in chrome.html.
+    fn js_args(&self) -> String {
+        format!(
+            "{},{},{},{},{},{},{},{},{}",
+            self.autofill,
+            self.history,
+            self.session,
+            self.engine,
+            self.history_limit,
+            self.cookie_clear,
+            self.gpu,
+            self.shader,
+            self.memory
+        )
+    }
+}
+
+/// Snapshot of the live setting statics (clamped history limit).
+fn settings_snapshot() -> Settings {
+    Settings {
+        autofill: SETTING_AUTOFILL.load(Ordering::Relaxed),
+        history: SETTING_HISTORY.load(Ordering::Relaxed),
+        session: SETTING_SESSION.load(Ordering::Relaxed),
+        cookie_clear: SETTING_COOKIE_CLEAR.load(Ordering::Relaxed),
+        gpu: SETTING_GPU.load(Ordering::Relaxed),
+        shader: SETTING_SHADER.load(Ordering::Relaxed),
+        memory: SETTING_MEMORY.load(Ordering::Relaxed),
+        engine: SEARCH_ENGINE.load(Ordering::Relaxed).min(2),
+        history_limit: history_limit(),
+    }
+}
+
+/// Write a full Settings value back into the live statics.
+fn store_settings(s: &Settings) {
+    SETTING_AUTOFILL.store(s.autofill, Ordering::Relaxed);
+    SETTING_HISTORY.store(s.history, Ordering::Relaxed);
+    SETTING_SESSION.store(s.session, Ordering::Relaxed);
+    SETTING_COOKIE_CLEAR.store(s.cookie_clear, Ordering::Relaxed);
+    SETTING_GPU.store(s.gpu, Ordering::Relaxed);
+    SETTING_SHADER.store(s.shader, Ordering::Relaxed);
+    SETTING_MEMORY.store(s.memory, Ordering::Relaxed);
+    SEARCH_ENGINE.store(s.engine.min(2), Ordering::Relaxed);
+    HISTORY_LIMIT.store(
+        s.history_limit.clamp(HISTORY_LIMIT_MIN, HISTORY_LIMIT_MAX),
+        Ordering::Relaxed,
+    );
+}
+
+/// The `__feSheetSettings(...)` call that pushes the full settings state into
+/// the sheet shell (forwarded to the Settings page and Fe Control panel).
+fn settings_sync_js() -> String {
+    format!(
+        "window.__feSheetSettings && window.__feSheetSettings({});",
+        settings_snapshot().js_args()
+    )
 }
 
 fn settings_file() -> Option<std::path::PathBuf> {
@@ -4405,64 +4581,20 @@ fn load_settings() {
     if let Some(p) = settings_file()
         && let Ok(t) = std::fs::read_to_string(p)
     {
-        for line in t.lines() {
-            if let Some((k, v)) = line.split_once('=') {
-                let on = v.trim() == "1";
-                match k.trim() {
-                    "autofill" => SETTING_AUTOFILL.store(on, std::sync::atomic::Ordering::Relaxed),
-                    "history" => SETTING_HISTORY.store(on, std::sync::atomic::Ordering::Relaxed),
-                    "session" => SETTING_SESSION.store(on, std::sync::atomic::Ordering::Relaxed),
-                    "engine" => SEARCH_ENGINE.store(
-                        match v.trim() {
-                            "ddg" => 1,
-                            "bing" => 2,
-                            _ => 0,
-                        },
-                        std::sync::atomic::Ordering::Relaxed,
-                    ),
-                    "cookieclear" => {
-                        SETTING_COOKIE_CLEAR.store(on, std::sync::atomic::Ordering::Relaxed)
-                    }
-                    "gpu" => SETTING_GPU.store(on, std::sync::atomic::Ordering::Relaxed),
-                    "shader" => SETTING_SHADER.store(on, std::sync::atomic::Ordering::Relaxed),
-                    "memorysaver" => SETTING_MEMORY.store(on, std::sync::atomic::Ordering::Relaxed),
-                    "historylimit" => {
-                        let n = v.trim().parse::<usize>().unwrap_or(HISTORY_LIMIT_DEFAULT);
-                        HISTORY_LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
-                    }
-                    _ => {}
-                }
-            }
-        }
+        store_settings(&Settings::parse(&t));
     }
 }
 
 /// Data generations so the pre-warmed sheet iframes only refresh when the
 /// underlying settings / history / downloads actually changed.
-static HISTORY_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static DOWNLOADS_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static SETTINGS_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static HISTORY_GEN: AtomicU64 = AtomicU64::new(0);
+static DOWNLOADS_GEN: AtomicU64 = AtomicU64::new(0);
+static SETTINGS_GEN: AtomicU64 = AtomicU64::new(0);
 
 fn save_settings() {
     SETTINGS_GEN.fetch_add(1, Ordering::Relaxed);
     if let Some(p) = settings_file() {
-        let text = format!(
-            "autofill={}\nhistory={}\nsession={}\nengine={}\nhistorylimit={}\ncookieclear={}\ngpu={}\nshader={}\nmemorysaver={}\n",
-            SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed) as u8,
-            SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) as u8,
-            SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) as u8,
-            match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
-                1 => "ddg",
-                2 => "bing",
-                _ => "google",
-            },
-            history_limit(),
-            SETTING_COOKIE_CLEAR.load(std::sync::atomic::Ordering::Relaxed) as u8,
-            SETTING_GPU.load(std::sync::atomic::Ordering::Relaxed) as u8,
-            SETTING_SHADER.load(std::sync::atomic::Ordering::Relaxed) as u8,
-            SETTING_MEMORY.load(std::sync::atomic::Ordering::Relaxed) as u8
-        );
-        write_atomic(&p, text.as_bytes());
+        write_atomic(&p, settings_snapshot().to_file().as_bytes());
     }
 }
 
@@ -4481,7 +4613,11 @@ fn push_tsv(out: &mut String, s: &str) {
         return;
     }
     for c in s.chars() {
-        out.push(if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c });
+        out.push(if matches!(c, '\t' | '\n' | '\r') {
+            ' '
+        } else {
+            c
+        });
     }
 }
 
@@ -4534,8 +4670,7 @@ enum HistoryOp {
     Compact,
 }
 
-static HISTORY_TX: std::sync::OnceLock<std::sync::mpsc::Sender<HistoryOp>> =
-    std::sync::OnceLock::new();
+static HISTORY_TX: OnceLock<std::sync::mpsc::Sender<HistoryOp>> = OnceLock::new();
 
 /// Post an op to the writer. If the writer is somehow gone the op is just
 /// dropped — the UI must never block on the disk.
@@ -4547,7 +4682,7 @@ fn history_post(op: HistoryOp) {
 /// the file). Runs on the UI thread: everything here is one cheap format
 /// plus a channel send.
 fn record_history(url: &str, title: &str) {
-    if !SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) {
+    if !SETTING_HISTORY.load(Ordering::Relaxed) {
         return;
     }
     let url = url.trim();
@@ -4817,8 +4952,7 @@ fn js_html_str(s: &str) -> String {
 /// 100k-row history build). Anything non-plain falls through to the
 /// character escaper, which stays byte-for-byte identical in output.
 pub(crate) fn push_json_str(out: &mut String, s: &str) {
-    if s
-        .bytes()
+    if s.bytes()
         .all(|b| (0x20..0x80).contains(&b) && !matches!(b, b'"' | b'\\' | b'<' | b'>' | b'&'))
     {
         out.push_str(s);
@@ -4873,56 +5007,36 @@ fn handle_set(arg: &str) {
         return;
     }
     if let Some((k, v)) = arg.split_once(':') {
-        let on = v == "1";
-        match k {
-            "autofill" => SETTING_AUTOFILL.store(on, std::sync::atomic::Ordering::Relaxed),
-            "history" => SETTING_HISTORY.store(on, std::sync::atomic::Ordering::Relaxed),
-            "session" => {
-                SETTING_SESSION.store(on, std::sync::atomic::Ordering::Relaxed);
-                if !on {
-                    if let Some(p) = session_file() {
-                        let _ = std::fs::remove_file(p);
-                    }
-                    // forget the last snapshot so re-enabling writes the file again
-                    LAST_SESSION
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .clear();
-                }
+        let mut s = settings_snapshot();
+        if !s.set_kv(k, v) {
+            return;
+        }
+        // store first: the writer thread reads the live statics for Compact
+        store_settings(&s);
+        // "session" off: forget the saved snapshot so nothing restores next launch
+        if k == "session" && !s.session {
+            if let Some(p) = session_file() {
+                let _ = std::fs::remove_file(p);
             }
-            "engine" => SEARCH_ENGINE.store(
-                match v {
-                    "ddg" => 1,
-                    "bing" => 2,
-                    _ => 0,
-                },
-                std::sync::atomic::Ordering::Relaxed,
-            ),
-            "cookieclear" => SETTING_COOKIE_CLEAR.store(on, std::sync::atomic::Ordering::Relaxed),
-            "gpu" => SETTING_GPU.store(on, std::sync::atomic::Ordering::Relaxed),
-            "shader" => SETTING_SHADER.store(on, std::sync::atomic::Ordering::Relaxed),
-            "memorysaver" => SETTING_MEMORY.store(on, std::sync::atomic::Ordering::Relaxed),
-            "historylimit" => {
-                let n = v.parse::<usize>().unwrap_or(HISTORY_LIMIT_DEFAULT);
-                HISTORY_LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
-                // a lower cap means rows beyond it are garbage right now —
-                // fold them away (the writer skips the read entirely while
-                // the history is under the cap)
-                history_post(HistoryOp::Compact);
-            }
-            _ => {}
+            // forget the last snapshot so re-enabling writes the file again
+            LAST_SESSION
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clear();
+        }
+        if k == "historylimit" {
+            // a lower cap means rows beyond it are garbage right now - fold
+            // them away (the writer skips the read entirely while the history
+            // is under the cap)
+            history_post(HistoryOp::Compact);
         }
         save_settings();
     }
 }
 
-/// "Google" | "DuckDuckGo" | "Bing" — label of the current search engine.
+/// "Google" | "DuckDuckGo" | "Bing" - label of the current search engine.
 fn engine_name() -> &'static str {
-    match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
-        1 => "DuckDuckGo",
-        2 => "Bing",
-        _ => "Google",
-    }
+    engine_name_for(SEARCH_ENGINE.load(Ordering::Relaxed))
 }
 
 /// Placeholder for the Home search bar / address bar, matching the engine.
@@ -4979,24 +5093,13 @@ fn broadcast_engine(tabs: &Shared<TabsState>) {
 
 /// Push a setting change into the open Settings sheet so the Fe Control panel
 /// switches and the Settings page can never disagree.
-fn broadcast_setting(sheet: &SharedSheet, _arg: &str) {
+fn broadcast_setting(sheet: &SharedSheet) {
     let mut sh = sheet.borrow_mut();
     if sh.open
         && sh.kind == "settings"
         && let Some(view) = &sh.view
     {
-        let _ = view.evaluate_script(&format!(
-            "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{},{},{},{});",
-            SETTING_AUTOFILL.load(Ordering::Relaxed),
-            SETTING_HISTORY.load(Ordering::Relaxed),
-            SETTING_SESSION.load(Ordering::Relaxed),
-            SEARCH_ENGINE.load(Ordering::Relaxed),
-            history_limit(),
-            SETTING_COOKIE_CLEAR.load(Ordering::Relaxed),
-            SETTING_GPU.load(Ordering::Relaxed),
-            SETTING_SHADER.load(Ordering::Relaxed),
-            SETTING_MEMORY.load(Ordering::Relaxed)
-        ));
+        let _ = view.evaluate_script(&settings_sync_js());
         sh.set_gen = SETTINGS_GEN.load(Ordering::Relaxed);
     }
 }
@@ -5028,45 +5131,51 @@ fn handle_dlfile(arg: &str) {
 /// The built-in Settings page: Ferrum's own dark steel/oxide design (not a
 /// Chrome clone), laid out like a real browser settings page.
 fn settings_page_html() -> String {
-    use std::sync::atomic::Ordering::Relaxed;
-    let autofill = SETTING_AUTOFILL.load(Relaxed);
-    let history = SETTING_HISTORY.load(Relaxed);
-    let session = SETTING_SESSION.load(Relaxed);
-    let engine = SEARCH_ENGINE.load(Relaxed);
-    let cookie_clear = SETTING_COOKIE_CLEAR.load(Relaxed);
-    let gpu = SETTING_GPU.load(Relaxed);
-    let shader = SETTING_SHADER.load(Relaxed);
-    let memory = SETTING_MEMORY.load(Relaxed);
-    let limit = history_limit();
+    let s = settings_snapshot();
     let vault_count = vault().len().to_string();
-    fill_template(
-        include_str!("settings.html"),
-        &[
-            ("VERSION", APP_VERSION),
-            ("VAULT", vault_count.as_str()),
-            ("AUTOFILL_CLASS", if autofill { "on" } else { "off" }),
-            ("HISTORY_CLASS", if history { "on" } else { "off" }),
-            ("AUTOFILL_ARIA", if autofill { "true" } else { "false" }),
-            ("HISTORY_ARIA", if history { "true" } else { "false" }),
-            ("SESSION_CLASS", if session { "on" } else { "off" }),
-            ("SESSION_ARIA", if session { "true" } else { "false" }),
-            ("ENG_GOOGLE", if engine == 0 { "on" } else { "" }),
-            ("ENG_DDG", if engine == 1 { "on" } else { "" }),
-            ("ENG_BING", if engine == 2 { "on" } else { "" }),
-            ("COOKIECLEAR_CLASS", if cookie_clear { "on" } else { "off" }),
-            ("COOKIECLEAR_ARIA", if cookie_clear { "true" } else { "false" }),
-            ("HL_1K", if limit == 1_000 { "on" } else { "" }),
-            ("HL_10K", if limit == 10_000 { "on" } else { "" }),
-            ("HL_50K", if limit == 50_000 { "on" } else { "" }),
-            ("HL_100K", if limit == 100_000 { "on" } else { "" }),
-            ("GPU_CLASS", if gpu { "on" } else { "off" }),
-            ("GPU_ARIA", if gpu { "true" } else { "false" }),
-            ("SHADER_CLASS", if shader { "on" } else { "off" }),
-            ("SHADER_ARIA", if shader { "true" } else { "false" }),
-            ("MEMORY_CLASS", if memory { "on" } else { "off" }),
-            ("MEMORY_ARIA", if memory { "true" } else { "false" }),
-        ],
-    )
+    let vars = settings_template_vars(&s, &vault_count);
+    let pairs: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    fill_template(include_str!("settings.html"), &pairs)
+}
+
+/// Every `{{NAME}}` placeholder in settings.html, filled from one snapshot.
+/// A unit test asserts this key set matches the template exactly.
+fn settings_template_vars(s: &Settings, vault_count: &str) -> Vec<(&'static str, String)> {
+    fn onoff(b: bool) -> &'static str {
+        if b { "on" } else { "off" }
+    }
+    fn tf(b: bool) -> &'static str {
+        if b { "true" } else { "false" }
+    }
+    fn picked(b: bool) -> &'static str {
+        if b { "on" } else { "" }
+    }
+    let limit = s.history_limit;
+    vec![
+        ("VERSION", APP_VERSION.to_string()),
+        ("VAULT", vault_count.to_string()),
+        ("AUTOFILL_CLASS", onoff(s.autofill).to_string()),
+        ("HISTORY_CLASS", onoff(s.history).to_string()),
+        ("AUTOFILL_ARIA", tf(s.autofill).to_string()),
+        ("HISTORY_ARIA", tf(s.history).to_string()),
+        ("SESSION_CLASS", onoff(s.session).to_string()),
+        ("SESSION_ARIA", tf(s.session).to_string()),
+        ("ENG_GOOGLE", picked(s.engine == 0).to_string()),
+        ("ENG_DDG", picked(s.engine == 1).to_string()),
+        ("ENG_BING", picked(s.engine == 2).to_string()),
+        ("COOKIECLEAR_CLASS", onoff(s.cookie_clear).to_string()),
+        ("COOKIECLEAR_ARIA", tf(s.cookie_clear).to_string()),
+        ("HL_1K", picked(limit == HISTORY_LIMIT_MIN).to_string()),
+        ("HL_10K", picked(limit == HISTORY_LIMIT_DEFAULT).to_string()),
+        ("HL_50K", picked(limit == 50_000).to_string()),
+        ("HL_100K", picked(limit == HISTORY_LIMIT_MAX).to_string()),
+        ("GPU_CLASS", onoff(s.gpu).to_string()),
+        ("GPU_ARIA", tf(s.gpu).to_string()),
+        ("SHADER_CLASS", onoff(s.shader).to_string()),
+        ("SHADER_ARIA", tf(s.shader).to_string()),
+        ("MEMORY_CLASS", onoff(s.memory).to_string()),
+        ("MEMORY_ARIA", tf(s.memory).to_string()),
+    ]
 }
 
 /// History rows as the JSON array the page embeds / receives via JS. Runs on
@@ -5101,8 +5210,6 @@ fn history_data() -> (String, usize) {
     (data, n)
 }
 
-/// The built-in History page: entries are embedded as JSON (newest first,
-/// one row per URL) and grouped, searched and filtered in-page.
 /// The built-in History page: entries arrive as JSON (newest first, one row
 /// per URL), grouped, searched and rendered in chunks in-page. The sheet
 /// shell embeds an empty list and gets the real data pushed from a worker —
@@ -5122,14 +5229,13 @@ fn history_page_html(data: &str, count: usize, pending: bool) -> String {
 
 // ---- bookmarks (%APPDATA%\ferrum\bookmarks.tsv: url \t title) ----
 
-static BOOKMARKS: std::sync::OnceLock<std::sync::Mutex<Vec<(String, String)>>> =
-    std::sync::OnceLock::new();
+static BOOKMARKS: OnceLock<Mutex<Vec<(String, String)>>> = OnceLock::new();
 
 fn bookmarks_file() -> Option<std::path::PathBuf> {
     data_file("bookmarks.tsv")
 }
 
-fn bookmarks() -> &'static std::sync::Mutex<Vec<(String, String)>> {
+fn bookmarks() -> &'static Mutex<Vec<(String, String)>> {
     BOOKMARKS.get_or_init(|| {
         let mut v = Vec::new();
         if let Some(p) = bookmarks_file()
@@ -5144,7 +5250,7 @@ fn bookmarks() -> &'static std::sync::Mutex<Vec<(String, String)>> {
                 }
             }
         }
-        std::sync::Mutex::new(v)
+        Mutex::new(v)
     })
 }
 
@@ -5219,7 +5325,7 @@ fn bookmarks_json() -> String {
 // ---- downloads: saved to %USERPROFILE%\Downloads, logged to downloads.tsv ----
 
 fn downloads_dir() -> &'static std::path::Path {
-    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    static DIR: OnceLock<std::path::PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
         std::env::var("USERPROFILE")
             .map(|h| std::path::PathBuf::from(h).join("Downloads"))
@@ -5278,18 +5384,16 @@ fn compact_downloads() {
 }
 
 /// url -> final file name while a download is in flight.
-fn dl_active() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
-    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
-        std::sync::OnceLock::new();
-    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+fn dl_active() -> &'static Mutex<std::collections::HashMap<String, String>> {
+    static MAP: OnceLock<Mutex<std::collections::HashMap<String, String>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
 /// tab id -> number of downloads in flight from that tab. A tab with a download
 /// running is never ghosted: closing its webview would cancel the download.
-fn dl_tabs() -> &'static std::sync::Mutex<std::collections::HashMap<u64, u32>> {
-    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, u32>>> =
-        std::sync::OnceLock::new();
-    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+fn dl_tabs() -> &'static Mutex<std::collections::HashMap<u64, u32>> {
+    static MAP: OnceLock<Mutex<std::collections::HashMap<u64, u32>>> = OnceLock::new();
+    MAP.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
 }
 
 fn downloads_file() -> Option<std::path::PathBuf> {
@@ -5406,7 +5510,7 @@ struct Cred {
     pass: String,
 }
 
-static VAULT: std::sync::OnceLock<Vec<Cred>> = std::sync::OnceLock::new();
+static VAULT: OnceLock<Vec<Cred>> = OnceLock::new();
 
 fn vault() -> &'static Vec<Cred> {
     VAULT.get_or_init(load_or_import_vault)
@@ -6008,13 +6112,23 @@ mod tests {
 
     #[test]
     fn tsv_fast_path_matches_slow_path() {
-        let cases = ["clean", "tab\there", "nl\nhere", "cr\rhere", "all\t\n\rthree"];
+        let cases = [
+            "clean",
+            "tab\there",
+            "nl\nhere",
+            "cr\rhere",
+            "all\t\n\rthree",
+        ];
         for c in cases {
             let mut fast = String::new();
             push_tsv(&mut fast, c);
             let mut slow = String::new();
             for ch in c.chars() {
-                slow.push(if matches!(ch, '\t' | '\n' | '\r') { ' ' } else { ch });
+                slow.push(if matches!(ch, '\t' | '\n' | '\r') {
+                    ' '
+                } else {
+                    ch
+                });
             }
             assert_eq!(fast, slow, "mismatch on {c:?}");
         }
@@ -6135,5 +6249,186 @@ mod tests {
         // capped at 30 lines like the restore path
         let many = "0\thttps://x/\tX\t\n".repeat(40);
         assert_eq!(parse_session(&many).len(), 30);
+    }
+
+    #[test]
+    fn settings_parse_defaults_and_roundtrip() {
+        let d = Settings::default();
+        assert!(d.autofill && d.history && d.session && d.gpu && d.shader && d.memory);
+        assert!(!d.cookie_clear);
+        assert_eq!(d.engine, 0);
+        assert_eq!(d.history_limit, HISTORY_LIMIT_DEFAULT);
+
+        let mut s = Settings::parse(
+            "autofill=0\nengine=ddg\nhistorylimit=5\ncookieclear=1\nbogus=1\nnoequals\n",
+        );
+        assert!(!s.autofill);
+        assert!(s.history);
+        assert!(s.cookie_clear);
+        assert_eq!(s.engine, 1);
+        // clamped to the range Settings offers
+        assert_eq!(s.history_limit, HISTORY_LIMIT_MIN);
+        // unknown keys are rejected and leave the value untouched
+        assert!(!s.set_kv("bogus", "0"));
+        assert!(!s.set_kv("noequals", ""));
+        // the file written by to_file parses back to the exact same value
+        assert_eq!(s, Settings::parse(&s.to_file()));
+        assert_eq!(Settings::parse("engine=bing").engine, 2);
+        assert_eq!(Settings::parse("engine=google").engine, 0);
+        assert_eq!(Settings::parse("engine=nope").engine, 0);
+        assert_eq!(
+            Settings::parse("historylimit=9999999").history_limit,
+            HISTORY_LIMIT_MAX
+        );
+        assert_eq!(
+            Settings::parse("historylimit=wat").history_limit,
+            HISTORY_LIMIT_DEFAULT
+        );
+        let mut m = Settings::default();
+        assert!(m.set_kv("memorysaver", "0"));
+        assert!(!m.memory);
+        assert!(m.set_kv("memorysaver", "1"));
+        assert!(m.memory);
+    }
+
+    #[test]
+    fn settings_js_args_follow_the_hook_order() {
+        // must match __feSheetSettings(a,h,s,e,hl,cc,g,sh,ms) in chrome.html
+        let s = Settings {
+            autofill: false,
+            history: true,
+            session: false,
+            cookie_clear: true,
+            gpu: false,
+            shader: true,
+            memory: false,
+            engine: 2,
+            history_limit: 10_000,
+        };
+        assert_eq!(
+            s.js_args(),
+            "false,true,false,2,10000,true,false,true,false"
+        );
+        assert_eq!(
+            Settings::default().js_args(),
+            "true,true,true,0,10000,false,true,true,true"
+        );
+    }
+
+    #[test]
+    fn engine_helpers_cover_all_three_engines() {
+        for (id, slug, name, home) in [
+            (0u8, "google", "Google", "https://www.google.com"),
+            (1, "ddg", "DuckDuckGo", "https://duckduckgo.com"),
+            (2, "bing", "Bing", "https://www.bing.com"),
+        ] {
+            assert_eq!(engine_from_slug(slug), id);
+            assert_eq!(engine_slug(id), slug);
+            assert_eq!(engine_name_for(id), name);
+            assert_eq!(engine_home(id), home);
+            assert!(engine_search_url(id, "a%20b").ends_with("?q=a%20b"));
+        }
+        assert_eq!(
+            engine_search_url(0, "q"),
+            "https://www.google.com/search?q=q"
+        );
+        assert_eq!(engine_search_url(1, "q"), "https://duckduckgo.com/?q=q");
+        assert_eq!(engine_search_url(2, "q"), "https://www.bing.com/search?q=q");
+        // unknown ids fall back to Google instead of panicking
+        assert_eq!(engine_slug(9), "google");
+        assert_eq!(engine_name_for(9), "Google");
+        assert_eq!(engine_home(9), "https://www.google.com");
+    }
+
+    #[test]
+    fn settings_template_vars_reflect_the_snapshot() {
+        let s = Settings {
+            autofill: false,
+            history: true,
+            session: false,
+            cookie_clear: true,
+            gpu: false,
+            shader: true,
+            memory: false,
+            engine: 2,
+            history_limit: 50_000,
+        };
+        let vars = settings_template_vars(&s, "7");
+        let get = |k: &str| {
+            vars.iter()
+                .find(|(n, _)| *n == k)
+                .map(|(_, v)| v.as_str())
+                .unwrap_or("<missing>")
+        };
+        assert_eq!(get("VERSION"), APP_VERSION);
+        assert_eq!(get("VAULT"), "7");
+        assert_eq!(get("AUTOFILL_CLASS"), "off");
+        assert_eq!(get("AUTOFILL_ARIA"), "false");
+        assert_eq!(get("HISTORY_CLASS"), "on");
+        assert_eq!(get("HISTORY_ARIA"), "true");
+        assert_eq!(get("SESSION_CLASS"), "off");
+        assert_eq!(get("COOKIECLEAR_CLASS"), "on");
+        assert_eq!(get("ENG_GOOGLE"), "");
+        assert_eq!(get("ENG_DDG"), "");
+        assert_eq!(get("ENG_BING"), "on");
+        assert_eq!(get("HL_1K"), "");
+        assert_eq!(get("HL_10K"), "");
+        assert_eq!(get("HL_50K"), "on");
+        assert_eq!(get("HL_100K"), "");
+        assert_eq!(get("GPU_CLASS"), "off");
+        assert_eq!(get("GPU_ARIA"), "false");
+        assert_eq!(get("SHADER_CLASS"), "on");
+        assert_eq!(get("SHADER_ARIA"), "true");
+        assert_eq!(get("MEMORY_CLASS"), "off");
+        assert_eq!(get("MEMORY_ARIA"), "false");
+    }
+
+    /// Every `{{NAME}}` placeholder in a template, in source order.
+    fn placeholders(src: &str) -> std::collections::BTreeSet<String> {
+        let mut names = std::collections::BTreeSet::new();
+        let mut rest = src;
+        while let Some(a) = rest.find("{{") {
+            let after = &rest[a + 2..];
+            if let Some(b) = after.find("}}") {
+                names.insert(after[..b].to_string());
+                rest = &after[b + 2..];
+            } else {
+                break;
+            }
+        }
+        names
+    }
+
+    #[test]
+    fn builtin_page_templates_fill_every_placeholder() {
+        // Settings: the template's placeholders are exactly the keys
+        // settings_template_vars supplies - adding a {{NAME}} to settings.html
+        // without wiring it in Rust (or vice versa) fails here.
+        let vars = settings_template_vars(&Settings::default(), "0");
+        let keys: std::collections::BTreeSet<String> =
+            vars.iter().map(|(k, _)| k.to_string()).collect();
+        assert_eq!(placeholders(include_str!("settings.html")), keys);
+
+        // chrome layer: the single baked toggle is filled at startup
+        let chrome = fill_template(include_str!("chrome.html"), &[("SHADER_ALLOWED", "false")]);
+        assert!(
+            placeholders(&chrome).is_empty(),
+            "unfilled chrome.html placeholders: {:?}",
+            placeholders(&chrome)
+        );
+
+        // Home / History / Downloads: build with the real template functions
+        // (none of these touch the user's profile or mutate globals).
+        for (name, html) in [
+            ("home.html", home_page_html()),
+            ("history.html", history_page_html("[]", 0, true)),
+            ("downloads.html", downloads_page_html_with("[]", 0)),
+        ] {
+            assert!(
+                placeholders(&html).is_empty(),
+                "unfilled {name} placeholders: {:?}",
+                placeholders(&html)
+            );
+        }
     }
 }
