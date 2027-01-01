@@ -74,6 +74,9 @@
   @keyframes ambB { from { transform: translate3d(0,0,0) scale(1.06); } to { transform: translate3d(-9vmax,-5vmax,0) scale(1); } }
   body.offhome .ambient { display: block; }
   body.offhome #bg { display: none; }
+  /* GPU context lost: fall back to the cheap CSS ambient instead of black */
+  body.nogl .ambient { display: block; }
+  body.nogl #bg { display: none; }
   body.paused .ambient::before, body.paused .ambient::after { animation-play-state: paused; }
   @media (prefers-reduced-motion: reduce) {
     .ambient::before, .ambient::after { animation: none; }
@@ -542,38 +545,70 @@
   .rail {
     grid-area: 3 / 1;
     display: flex; flex-direction: column; align-items: center;
-    padding: 10px 0; gap: 8px;
+    padding: 12px 0 14px; gap: 7px;
     border-right: 1px solid var(--line);
-    background: rgba(20,23,27,.62);
+    background: linear-gradient(180deg, rgba(27,31,37,.78), rgba(15,18,22,.86) 38%, rgba(11,13,16,.92));
+    box-shadow: inset -1px 0 0 rgba(255,255,255,.025);
+    position: relative;
   }
-  .rail button { width: 38px; height: 38px; border-radius: 9px; position: relative; }
-  .rail .glyph {
-    width: 30px; height: 30px; border-radius: 8px;
+  /* warm seam down the inner edge + a soft hairline at the top: gives the
+     column depth without any blur or backdrop-filter pass */
+  .rail::before {
+    content: ''; position: absolute; top: 0; right: -1px; bottom: 0; width: 1px;
+    background: linear-gradient(180deg, rgba(232,151,122,.42), rgba(201,107,74,.14) 34%, rgba(201,107,74,.03) 78%, rgba(201,107,74,.16));
+    pointer-events: none;
+  }
+  .rail::after {
+    content: ''; position: absolute; left: 10px; right: 10px; top: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent);
+    pointer-events: none;
+  }
+  .rail button {
+    --brand: #c96b4a; --glow: rgba(201,107,74,.5);
+    width: 36px; height: 36px; border-radius: 11px;
     display: flex; align-items: center; justify-content: center;
-    transition: box-shadow .2s var(--ease);
+    position: relative;
+    background: transparent;
+    transition: background .18s var(--ease), box-shadow .18s var(--ease), transform .15s var(--ease);
   }
-  .rail button .glyph { transition: box-shadow .2s var(--ease), transform .18s var(--ease); }
+  .rail button:hover {
+    background: rgba(255,255,255,.05);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.075), 0 2px 8px rgba(0,0,0,.35);
+  }
+  .rail button:active { transform: scale(.94); }
+  .rail .glyph {
+    width: 28px; height: 28px; border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.14), 0 2px 7px rgba(0,0,0,.42);
+    transition: box-shadow .2s var(--ease), transform .18s var(--ease), filter .2s var(--ease);
+  }
   .rail button:hover .glyph {
-    box-shadow: 0 0 0 1px rgba(255,255,255,.25), 0 4px 14px rgba(0,0,0,.55), 0 0 18px rgba(201,107,74,.24);
     transform: scale(1.07);
+    filter: saturate(1.12) brightness(1.08);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.2), 0 4px 12px rgba(0,0,0,.5), 0 0 16px var(--glow);
   }
-  .rail button:active .glyph { transform: scale(.95); }
-  /* 24px SVG inside the 30px tile: the 24-unit logos draw at exactly 24px
-     (1:1), centered with integer offsets - no resampling, no clipping */
-  .rail .glyph svg { width: 24px; height: 24px; display: block; stroke: none; }
+  .rail button:active .glyph { transform: scale(.96); }
+  /* 20px SVG inside the 28px tile: a touch smaller than before, crisp */
+  .rail .glyph svg { width: 20px; height: 20px; display: block; stroke: none; }
+  /* selection pill on the left edge (grows/shrinks instead of popping) */
   .rail button::after {
-    content: ''; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 2px;
-    border-radius: 1px;
-    background: var(--oxide);
-    box-shadow: 0 0 6px rgba(201,107,74,.8);
-    opacity: 0; transition: opacity .16s var(--ease);
+    content: ''; position: absolute; left: -6px; top: 50%; height: 0; width: 3px;
+    border-radius: 2px;
+    background: var(--brand);
+    box-shadow: 0 0 8px var(--glow), 0 0 2px rgba(255,214,186,.55);
+    opacity: 0; transform: translateY(-50%);
+    transition: opacity .16s var(--ease), height .2s var(--ease-dec), background .2s var(--ease);
   }
-  .rail button:hover::after { opacity: 1; }
+  .rail button:hover::after { opacity: .7; height: 14px; }
   /* the rail shortcut of the site you are on stays lit */
-  .rail button.active::after { opacity: 1; }
+  .rail button.active {
+    background: rgba(255,255,255,.045);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07);
+  }
+  .rail button.active::after { opacity: 1; height: 22px; }
   .rail button.active .glyph {
-    box-shadow: 0 0 0 1px rgba(255,255,255,.34), 0 4px 14px rgba(0,0,0,.55), 0 0 20px rgba(201,107,74,.35);
-    transform: scale(1.05);
+    transform: scale(1.03);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.28), inset 0 1px 0 rgba(255,255,255,.22), 0 4px 12px rgba(0,0,0,.5), 0 0 18px var(--glow);
   }
   .rail button.active:hover .glyph { transform: scale(1.07); }
 
@@ -1032,7 +1067,9 @@ host.appendChild(s);
   var cellEl = document.getElementById('cell');
   cellEl.onclick = function () {
     togglePanel(false);
-    send(sheetKind === 'settings' ? 'sheet|close' : 'open|settings');
+    // the shell owns the open/close state: asking for the kind that is
+    // already open toggles it closed (no chrome-side state that can go stale)
+    send('open|settings');
   };
   cellEl.addEventListener('keydown', function (e) {
     if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cellEl.click(); }
@@ -1071,9 +1108,14 @@ host.appendChild(s);
       return s;
     }
     function initGL() {
+      if (gl && gl.isContextLost()) { gl = null; prog = null; }
       if (gl) return true;
       gl = canvas.getContext('webgl', { antialias: false, alpha: false, depth: false, stencil: false });
-      if (!gl) return false;
+      if (!gl || gl.isContextLost()) {
+        gl = null;
+        document.body.classList.add('nogl');
+        return false;
+      }
       prog = gl.createProgram();
       gl.attachShader(prog, sh(gl.VERTEX_SHADER,
         'attribute vec2 p; void main(){ gl_Position = vec4(p,0.,1.); }'));
@@ -1195,6 +1237,7 @@ host.appendChild(s);
       uMouse = gl.getUniformLocation(prog, 'u_mouse');
       uEnergy = gl.getUniformLocation(prog, 'u_energy');
       uRipple = gl.getUniformLocation(prog, 'u_ripple[0]');
+      document.body.classList.remove('nogl');
       return true;
     }
     var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -1239,6 +1282,7 @@ host.appendChild(s);
       return (now - lastInteract < 1500) || rippling || flash > 0.01;
     }
     function draw(now) {
+      if (!gl || gl.isContextLost()) return;
       var t = (now - start) / 1000;
       mx += (glowTX - mx) * 0.06; my += (glowTY - my) * 0.06;
       gl.uniform2f(uRes, canvas.width, canvas.height);
@@ -1307,7 +1351,35 @@ host.appendChild(s);
       if (timerId) { clearTimeout(timerId); timerId = 0; }
     }
 
-    addEventListener('resize', function () { if (onHome) resize(); });
+    addEventListener('resize', function () {
+      if (!onHome) return;
+      resize();
+      // resize() clears the WebGL drawing buffer: repaint one frame right away
+      // even while the loop is paused (unfocused window), never leave it black
+      if (!running && gl && !gl.isContextLost()) {
+        lastDraw = performance.now();
+        draw(lastDraw);
+      }
+    });
+    // GPU context loss (driver reset / GPU process restart) used to leave the
+    // Home glow black until restart: show the CSS ambient while the context is
+    // gone and rebuild the shader as soon as the engine restores it.
+    canvas.addEventListener('webglcontextlost', function (e) {
+      e.preventDefault();
+      stop();
+      gl = null; prog = null;
+      document.body.classList.add('nogl');
+    });
+    canvas.addEventListener('webglcontextrestored', function () {
+      gl = null; prog = null;
+      if (!onHome || !initGL()) return;
+      if (!shouldRun()) {
+        lastDraw = performance.now();
+        draw(lastDraw);
+      } else {
+        kick();
+      }
+    });
     // ---- ripples -----------------------------------------------------------
     // A click on the bare Home background spawns its own ring: one slot in
     // the shader's 6-ring array (u_ripple[6]) at the click point, plus a short
@@ -1357,6 +1429,13 @@ host.appendChild(s);
           document.body.classList.remove('offhome');
           if (!initGL()) return;
           resize();
+          // paused (unfocused / minimized window): still paint one frame so a
+          // fresh or resized canvas is never left blank while it is visible
+          if (!shouldRun()) {
+            lastDraw = performance.now();
+            draw(lastDraw);
+            return;
+          }
           kick();
         } else {
           stop();
@@ -2058,7 +2137,7 @@ host.appendChild(s);
     }
   };
   // click while Downloads is showing = close it (same toggle as the Fe cell)
-  dlBtn.onclick = function () { send(sheetKind === 'downloads' ? 'sheet|close' : 'open|downloads'); };
+  dlBtn.onclick = function () { send('open|downloads'); };
 
   // ---------- find in page (Ctrl+F) ----------
   var findbar = document.getElementById('findbar');
@@ -2638,11 +2717,21 @@ host.appendChild(s);
     ['Roblox',  icon('roblox'),  'https://www.roblox.com',  '#e2231a', 'roblox.com'],
     ['Reddit',  icon('reddit'),  'https://www.reddit.com',  '#ff4500', 'reddit.com']
   ];
+  // brand color -> "r,g,b" for the hover / active glow behind each glyph
+  function hexRGB(c) {
+    var h = String(c).replace('#', '');
+    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+    var n = parseInt(h, 16) || 0;
+    return ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
+  }
   items.forEach(function (it) {
     var b = document.createElement('button');
     b.title = it[0];
     b.setAttribute('aria-label', it[0]);
     b.dataset.host = it[4];
+    var rgb = hexRGB(it[3]);
+    b.style.setProperty('--brand', 'rgb(' + rgb + ')');
+    b.style.setProperty('--glow', 'rgba(' + rgb + ',.5)');
     b.innerHTML = '<span class="glyph" style="background:' + it[3] + '">' + it[1] + '</span>';
     b.onclick = function () { send('newnav|' + it[2]); };
     railEl.appendChild(b);

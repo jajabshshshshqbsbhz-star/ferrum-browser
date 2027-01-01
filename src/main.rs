@@ -208,6 +208,10 @@ struct SheetState {
     kind: String,
     /// last time the sheet was opened or closed (memory-saver grace period)
     last_used: std::time::Instant,
+    /// when the sheet was most recently opened/switched: a second toggle
+    /// request for the same kind arriving right after (a double-click on the
+    /// opener) is ignored instead of closing what just opened
+    opened_at: std::time::Instant,
     /// shell document loaded and listening for show/data calls
     ready: bool,
     /// data generations baked into / pushed to the pre-warmed shell iframes
@@ -349,6 +353,7 @@ fn acquire_single_instance() -> InstanceGuard {
 }
 
 fn main() -> wry::Result<()> {
+    install_panic_log();
     // One Ferrum at a time: a second launch must never fight the first over the
     // WebView2 profile (that race used to leave a black window).
     let _instance = acquire_single_instance();
@@ -423,6 +428,7 @@ fn main() -> wry::Result<()> {
         open: false,
         kind: String::new(),
         last_used: std::time::Instant::now(),
+        opened_at: std::time::Instant::now(),
         ready: false,
         hist_gen: 0,
         hist_fetch: false,
@@ -758,6 +764,13 @@ fn main() -> wry::Result<()> {
         let _ = proxy_pt.send_event(Msg::PrewarmTab);
     });
 
+    // Warm the password vault off the UI thread: the first DPAPI decrypt /
+    // Chrome CSV import used to happen inside the first stats tick or the
+    // first Settings open, stalling the event loop for that moment.
+    std::thread::spawn(|| {
+        let _ = vault().len();
+    });
+
     // ---------------- stats thread (1 Hz) --------------------------------
     let job_ok_th = job_ok.clone();
     std::thread::spawn(move || {
@@ -847,7 +860,10 @@ fn main() -> wry::Result<()> {
     let mut prev_fg = true;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
-        match event {
+        // One bad event must never take the whole browser down: a panic is
+        // logged (install_panic_log) and the loop keeps running.
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            match event {
             Event::UserEvent(Msg::Stats { cpu, ram, priv_total, shell, procs, job }) => {
                 // REAL focus state from the OS foreground window (tao's Focused
                 // event flips false when focus moves into a child webview, which
@@ -1003,37 +1019,69 @@ fn main() -> wry::Result<()> {
                 // inside one shell document; opening one only shows its iframe
                 // and replays its entrance animation (no navigation / WebView
                 // creation on click). The same kind toggles closed.
-                let (was_open, was_kind) = {
+                let (was_open, was_kind, just_opened) = {
                     let sh = sheet_run.borrow();
-                    (sh.open, sh.kind.clone())
-                };
-                if kind == "close" || (was_open && was_kind == kind) {
-                    {
-                        let mut sh = sheet_run.borrow_mut();
-                        sh.open = false;
-                        sh.last_used = std::time::Instant::now();
-                    }
-                    reset_find(&chrome_run, &tabs_run, &sheet_run);
-                } else if matches!(kind.as_str(), "settings" | "history" | "downloads")
-                    && let Some(view) = ensure_sheet_view(
-                        &window,
-                        &tabs_run,
-                        &chrome_slot_run,
-                        &sheet_run,
-                        &view_ctx,
-                        &proxy_run,
+                    (
+                        sh.open,
+                        sh.kind.clone(),
+                        sh.opened_at.elapsed() < Duration::from_millis(260),
                     )
-                {
-                    let ready = {
-                        let mut sh = sheet_run.borrow_mut();
-                        sh.open = true;
-                        sh.kind = kind.clone();
-                        sh.last_used = std::time::Instant::now();
-                        sh.ready
-                    };
-                    reset_find(&chrome_run, &tabs_run, &sheet_run);
-                    if ready {
-                        show_sheet_view(&view, &sheet_run, &kind, false, &proxy_run);
+                };
+                // A double-click on an opener delivers the same request twice:
+                // never let the second half close the sheet that just opened.
+                let ignored = was_open && was_kind == kind && just_opened;
+                if !ignored {
+                    if kind == "close" || (was_open && was_kind == kind) {
+                        if was_open {
+                            {
+                                let mut sh = sheet_run.borrow_mut();
+                                sh.open = false;
+                                sh.last_used = std::time::Instant::now();
+                            }
+                            reset_find(&chrome_run, &tabs_run, &sheet_run);
+                        }
+                        // closing the sheet must never land on a blank content
+                        // area: if the active tab is a ghost (no webview), build it
+                        let active = tabs_run.borrow().active;
+                        let need_build = tabs_run
+                            .borrow()
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == active)
+                            .is_some_and(|t| t.view.is_none());
+                        if need_build {
+                            materialize_tab(
+                                &window,
+                                &tabs_run,
+                                &chrome_slot_run,
+                                &view_ctx,
+                                active,
+                                &proxy_run,
+                                &sheet_run,
+                            );
+                        }
+                    } else if matches!(kind.as_str(), "settings" | "history" | "downloads")
+                        && let Some(view) = ensure_sheet_view(
+                            &window,
+                            &tabs_run,
+                            &chrome_slot_run,
+                            &sheet_run,
+                            &view_ctx,
+                            &proxy_run,
+                        )
+                    {
+                        let ready = {
+                            let mut sh = sheet_run.borrow_mut();
+                            sh.open = true;
+                            sh.kind = kind.clone();
+                            sh.opened_at = std::time::Instant::now();
+                            sh.last_used = std::time::Instant::now();
+                            sh.ready
+                        };
+                        reset_find(&chrome_run, &tabs_run, &sheet_run);
+                        if ready {
+                            show_sheet_view(&view, &sheet_run, &kind, false, &proxy_run);
+                        }
                     }
                 }
                 let s = window.inner_size();
@@ -1042,19 +1090,34 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(Msg::SheetReady) => {
                 // the shell document has run its script: __feSheetHistory &
-                // friends exist now, so the initial history prefetch can
-                // finally be trusted to land (an evaluate before this moment
-                // would be silently dropped into a blank document)
-                {
+                // friends exist now, so the initial prefetch can finally be
+                // trusted to land (an evaluate before this moment would be
+                // silently dropped into a blank document). Both data pushes
+                // run on a worker: the shell itself embeds empty placeholders.
+                let (need_hist, need_dl) = {
                     let mut sh = sheet_run.borrow_mut();
-                    if !sh.hist_fetch {
+                    let h = !sh.hist_fetch;
+                    let d = !sh.dl_fetch;
+                    if h {
                         sh.hist_fetch = true;
-                        let p = proxy_run.clone();
-                        std::thread::spawn(move || {
+                    }
+                    if d {
+                        sh.dl_fetch = true;
+                    }
+                    (h, d)
+                };
+                if need_hist || need_dl {
+                    let p = proxy_run.clone();
+                    std::thread::spawn(move || {
+                        if need_hist {
                             let (data, _) = history_data();
                             let _ = p.send_event(Msg::HistoryData(data));
-                        });
-                    }
+                        }
+                        if need_dl {
+                            let (data, _) = downloads_data();
+                            let _ = p.send_event(Msg::DownloadsData(data));
+                        }
+                    });
                 }
                 let (open, kind, view) = {
                     let sh = sheet_run.borrow();
@@ -1622,7 +1685,8 @@ fn main() -> wry::Result<()> {
                 begin_close(&window, &tabs_run, &sheet_run, &chrome_slot_run, &job_run);
             }
             _ => {}
-        }
+            }
+        }));
     })
 }
 
@@ -2097,7 +2161,10 @@ fn sheet_shell_html() -> String {
     // (at the 100k retention cap the real payload is ~15 MB of JSON, and
     // building it here would stall the UI thread for hundreds of ms)
     let history = history_page_html("[]", 0, true);
-    let downloads = downloads_page_html();
+    // same as history: an empty placeholder - the real list is pushed by a
+    // worker (Msg::DownloadsData) so opening Settings never stats Downloads
+    // files on the UI thread
+    let downloads = downloads_page_html_with("[]", 0);
     let mut s = String::from(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ferrum</title><style>\
          html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#101216}\
@@ -3521,6 +3588,49 @@ fn data_file(name: &str) -> Option<std::path::PathBuf> {
 
 fn session_file() -> Option<std::path::PathBuf> {
     data_file("session.tsv")
+}
+
+/// Append every panic to %APPDATA%\ferrum\panic.log: the release exe has no
+/// console, so a panic used to vanish and the window just disappeared. The
+/// event loop also keeps running after one (catch_unwind in main) - this log
+/// is how we find out what went wrong.
+fn install_panic_log() {
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let msg = if let Some(s) = info.payload().downcast_ref::<&str>() {
+            (*s).to_string()
+        } else if let Some(s) = info.payload().downcast_ref::<String>() {
+            s.clone()
+        } else {
+            "unknown panic".to_string()
+        };
+        let loc = info
+            .location()
+            .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
+            .unwrap_or_default();
+        let thread = std::thread::current()
+            .name()
+            .unwrap_or("unnamed")
+            .to_string();
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let bt = std::backtrace::Backtrace::force_capture();
+        if let Some(p) = data_file("panic.log") {
+            if let Some(dir) = p.parent() {
+                let _ = std::fs::create_dir_all(dir);
+            }
+            if std::fs::metadata(&p).map(|m| m.len() > 262_144).unwrap_or(false) {
+                let _ = std::fs::write(&p, b"");
+            }
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+                let line = format!("--- panic at {secs} [{thread}] {loc}\n{msg}\n{bt}\n");
+                let _ = std::io::Write::write_all(&mut f, line.as_bytes());
+            }
+        }
+        default(info);
+    }));
 }
 
 static LAST_SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -5029,10 +5139,14 @@ fn downloads_data() -> (String, usize) {
 /// The built-in Downloads page: files downloaded with Ferrum, newest first.
 fn downloads_page_html() -> String {
     let (data, n) = downloads_data();
+    downloads_page_html_with(&data, n)
+}
+
+fn downloads_page_html_with(data: &str, n: usize) -> String {
     let count = n.to_string();
     fill_template(
         include_str!("downloads.html"),
-        &[("DATA", data.as_str()), ("COUNT", count.as_str())],
+        &[("DATA", data), ("COUNT", count.as_str())],
     )
 }
 
