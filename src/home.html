@@ -89,6 +89,17 @@
     transition: opacity .22s var(--ease-std), transform .22s var(--ease-std);
   }
   .search:focus-within kbd { opacity: .45; transform: translateX(3px); }
+  /* small clear button inside the pill while there is text to clear */
+  .search .qclear {
+    flex: none; width: 26px; height: 26px; margin-left: 8px; padding: 0; border-radius: 50%;
+    border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.06); color: var(--muted);
+    transition: background .16s var(--ease), color .16s var(--ease), transform .26s var(--ease-spring);
+  }
+  .search .qclear[hidden] { display: none; }
+  .search .qclear svg { width: 11px; height: 11px; margin: 0; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; }
+  .search .qclear:hover { background: rgba(201,107,74,.28); color: #fff; transform: scale(1.08); }
+  .search .qclear:active { transform: scale(.9); }
 
   .grid { display: grid; grid-template-columns: repeat(4, 104px); gap: 20px; }
   .tile {
@@ -424,6 +435,7 @@
   <div class="search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input id="q" type="text" placeholder="{{PLACEHOLDER}}" spellcheck="false" autocomplete="off" autofocus>
+    <button class="qclear" id="qClear" title="Clear" aria-label="Clear search" tabindex="-1" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <kbd>Enter</kbd>
   </div>
 
@@ -589,21 +601,29 @@ host.appendChild(s);
   var searchBox = document.querySelector('.search');
   if (searchBox) searchBox.addEventListener('pointerdown', function (e) {
     if (e.target === homeQ) return; // inside the field: native caret placement
+    if (e.target.closest && e.target.closest('.qclear')) return; // let the clear button take its click
     e.preventDefault();
     homeQ.focus();
     var end = homeQ.value.length;
     try { homeQ.setSelectionRange(end, end); } catch (err) {}
   });
+  var qClear = document.getElementById('qClear');
+  function syncClear() { if (qClear) qClear.hidden = !homeQ.value; }
+  if (qClear) qClear.onclick = function () { homeQ.value = ''; syncClear(); homeQ.focus(); };
+  homeQ.addEventListener('input', syncClear);
+  syncClear();
   homeQ.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
       var v = homeQ.value.trim();
       if (!v) return;
       homeQ.value = '';
+      syncClear();
       send('nav|' + v);
     } else if (e.key === 'Escape' && homeQ.value) {
       e.preventDefault();
       e.stopPropagation();
       homeQ.value = '';
+      syncClear();
     }
   });
   // "/" jumps back into the search bar from anywhere on Home (like Settings / History),
@@ -624,6 +644,7 @@ host.appendChild(s);
       e.preventDefault();
       homeQ.focus();
       homeQ.value += e.key;
+      syncClear();
     }
   });
   // the shell hands us the first key typed while keyboard focus was still on the
@@ -633,6 +654,7 @@ host.appendChild(s);
     homeQ.focus();
     if (ch === '/' && !homeQ.value) { homeQ.select(); return; }
     homeQ.value += ch;
+    syncClear();
   };
 
   // version in the bottom-right corner (no clock/timer any more)

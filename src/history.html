@@ -876,7 +876,10 @@ host.appendChild(s);
   list.addEventListener('keydown', function (ev) {
     if (ev.key !== 'Enter') return;
     var row = ev.target && ev.target.closest ? ev.target.closest('.hit') : null;
-    if (row && ev.target === row) send('nav|' + row._u);
+    if (row && ev.target === row) {
+      // Ctrl/Cmd+Enter opens in a new tab, like Ctrl+click
+      send((ev.ctrlKey || ev.metaKey ? 'newnav|' : 'nav|') + row._u);
+    }
   });
   dates.addEventListener('click', function (ev) {
     var it = ev.target && ev.target.closest ? ev.target.closest('.item') : null;

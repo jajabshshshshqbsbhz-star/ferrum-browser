@@ -1711,7 +1711,10 @@ host.appendChild(s);
       if (findOpen) { closeFind(); return; }
       if (panel.classList.contains('open')) { togglePanel(false); return; }
       if (sheetOpen) { send('sheet|close'); return; }
-      if (isFullscreen) send('win|fullscreen');
+      if (isFullscreen) { send('win|fullscreen'); return; }
+      // nothing to dismiss: Esc stops a loading page (same as the Stop button)
+      var rlEsc = document.getElementById('reload');
+      if (rlEsc && rlEsc.classList.contains('stop')) rlEsc.click();
       return;
     }
     if (!name) {
@@ -2451,7 +2454,9 @@ host.appendChild(s);
     if (findOpen) { closeFind(); return; }
     if (panel.classList.contains('open')) { togglePanel(false); return; }
     if (sheetOpen) { send('sheet|close'); return; }
-    if (isFullscreen) send('win|fullscreen');
+    if (isFullscreen) { send('win|fullscreen'); return; }
+    var rlBtn = document.getElementById('reload');
+    if (rlBtn && rlBtn.classList.contains('stop')) rlBtn.click();
   };
 
   // one call from Rust keeps address bar + zoom chip + bookmark star in sync
