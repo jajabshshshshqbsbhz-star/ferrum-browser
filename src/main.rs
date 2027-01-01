@@ -217,7 +217,78 @@ fn apply_fullscreen(
     }
 }
 
+/// Held for the lifetime of the process: the single-instance mutex handle.
+struct InstanceGuard(HANDLE);
+
+impl Drop for InstanceGuard {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+/// One Ferrum at a time. WebView2 cannot bring up a second engine on the same
+/// profile folder: launching again while the previous instance was still in
+/// its 2.5 s closing flush left a black window with no webview process at all.
+/// The mutex stays held until the process exits; a second launch either
+/// focuses the window that is already showing (then quits), or - when that
+/// window is hidden because it is closing - waits for it to finish exiting and
+/// then starts normally with a clean engine.
+fn acquire_single_instance() -> InstanceGuard {
+    use windows_sys::Win32::Foundation::{
+        ERROR_ALREADY_EXISTS, GetLastError, WAIT_ABANDONED, WAIT_OBJECT_0,
+    };
+    use windows_sys::Win32::System::Threading::{CreateMutexW, WaitForSingleObject};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        FindWindowW, IsIconic, IsWindowVisible, SW_RESTORE, SW_SHOW, SetForegroundWindow,
+        ShowWindow,
+    };
+    let name: Vec<u16> = "Local\\FerrumSingleInstance\0".encode_utf16().collect();
+    // tao's top-level window class + our window title
+    let class: Vec<u16> = "Window Class\0".encode_utf16().collect();
+    let title: Vec<u16> = "Ferrum\0".encode_utf16().collect();
+    unsafe {
+        let m = CreateMutexW(std::ptr::null(), 1, name.as_ptr());
+        if m.is_null() {
+            return InstanceGuard(m); // mutex unavailable: never block startup
+        }
+        if GetLastError() != ERROR_ALREADY_EXISTS {
+            return InstanceGuard(m);
+        }
+        // Another instance owns the mutex.
+        let mut waited = 0u32;
+        loop {
+            let hwnd = FindWindowW(class.as_ptr(), title.as_ptr());
+            if !hwnd.is_null() && IsWindowVisible(hwnd) != 0 {
+                // Already running and on screen: bring it to the front and quit.
+                if IsIconic(hwnd) != 0 {
+                    ShowWindow(hwnd, SW_RESTORE);
+                } else {
+                    ShowWindow(hwnd, SW_SHOW);
+                }
+                SetForegroundWindow(hwnd);
+                std::process::exit(0);
+            }
+            // Hidden / not yet shown: the previous instance is either starting
+            // or in its closing flush. Wait for the mutex to be released.
+            let r = WaitForSingleObject(m, 100);
+            if r == WAIT_OBJECT_0 || r == WAIT_ABANDONED {
+                return InstanceGuard(m);
+            }
+            waited += 100;
+            if waited >= 5000 {
+                // A stuck previous instance: don't open another dead window.
+                std::process::exit(0);
+            }
+        }
+    }
+}
+
 fn main() -> wry::Result<()> {
+    // One Ferrum at a time: a second launch must never fight the first over the
+    // WebView2 profile (that race used to leave a black window).
+    let _instance = acquire_single_instance();
     // NOTE: no SetCurrentProcessExplicitAppUserModelID here — a custom AUMID
     // without a Start-menu shortcut made Task Manager's app-icon lookup fall
     // back to the generic page icon. Without it the shell uses the exe icon.
@@ -3563,6 +3634,10 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             (
                 "All Rust, top to bottom",
                 "The last non-Rust helper (wv2patch) was ported to Rust and is built by build.rs, so the whole repository is Rust",
+            ),
+            (
+                "No more black window on quick relaunch",
+                "Opening Ferrum again right after closing it (or while it is already open) used to start a second engine on the same profile while the old one was still flushing its cookies, leaving an empty black window. Ferrum is now single-instance: launching it again brings the open window to the front, or waits a moment for the closing one to finish exiting before starting cleanly",
             ),
             (
                 "Search placeholder matches your engine",
