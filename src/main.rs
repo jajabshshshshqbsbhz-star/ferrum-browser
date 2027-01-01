@@ -131,6 +131,9 @@ enum Msg {
     /// (payload is the JSON the History page expects; at the 100k cap this
     /// string is ~15 MB, so it must never be built on the UI thread).
     HistoryData(String),
+    /// downloads.tsv parsed (each row costs a file-exists stat) on a worker:
+    /// same story, one push into the sheet.
+    DownloadsData(String),
     /// a download started / finished (name = final file name in Downloads)
     Download {
         name: String,
@@ -202,6 +205,8 @@ struct SheetState {
     /// against stacking a second parse on top of a running one)
     hist_fetch: bool,
     dl_gen: u64,
+    /// same guard for the downloads worker (its build stats up to 200 files)
+    dl_fetch: bool,
     set_gen: u64,
     /// last visibility / bounds pushed to the sheet webview
     shown: bool,
@@ -411,6 +416,7 @@ fn main() -> wry::Result<()> {
         hist_gen: 0,
         hist_fetch: false,
         dl_gen: 0,
+        dl_fetch: false,
         set_gen: 0,
         shown: false,
         bounds: (0, 0),
@@ -648,29 +654,6 @@ fn main() -> wry::Result<()> {
                         // sheet hint and Home/web mode right away
                         "ready" => {
                             let _ = proxy_ch.send_event(Msg::ChromeReady);
-                        }
-                        // chrome pointer drives the Home page's glow — only the
-                        // Home page listens, so don't burn IPC evaluating it on
-                        // YouTube / other sites
-                        "glow" => {
-                            // one borrow + one scan: this fires on every pointer
-                            // move over the chrome layer
-                            let view = {
-                                let ts = tabs_ch.borrow();
-                                ts.tabs
-                                    .iter()
-                                    .find(|t| t.id == ts.active && t.internal == "home")
-                                    .and_then(|t| t.view.clone())
-                            };
-                            if let Some(v) = view
-                                && let Some((xs, ys)) = arg.split_once(',')
-                                && let (Ok(x), Ok(y)) = (xs.parse::<f64>(), ys.parse::<f64>())
-                            {
-                                let _ = v.evaluate_script(&format!(
-                                    "window.ferrumGlow && window.ferrumGlow({:.4},{:.4})",
-                                    x, y
-                                ));
-                            }
                         }
                         // feature switches (Fe Control panel + Settings page)
                         "set" => {
@@ -1029,6 +1012,21 @@ fn main() -> wry::Result<()> {
                 sh.hist_gen = HISTORY_GEN.load(Ordering::Relaxed);
                 sh.hist_fetch = false;
             }
+            Event::UserEvent(Msg::DownloadsData(data)) => {
+                // worker-built downloads payload: hand it to the shell, which
+                // applies it to the Downloads iframe whether that iframe is
+                // live or still loading
+                let view = sheet_run.borrow().view.clone();
+                if let Some(v) = view {
+                    let _ = v.evaluate_script(&format!(
+                        "window.__feSheetDownloads && window.__feSheetDownloads({});",
+                        data
+                    ));
+                }
+                let mut sh = sheet_run.borrow_mut();
+                sh.dl_gen = DOWNLOADS_GEN.load(Ordering::Relaxed);
+                sh.dl_fetch = false;
+            }
             Event::UserEvent(Msg::SheetNav(url)) => {
                 // close the sheet, then go to the URL (or built-in page) in the
                 // active tab - exactly like clicking a link
@@ -1233,18 +1231,20 @@ fn main() -> wry::Result<()> {
                     json_str(&name),
                     state
                 ));
-                // an open Downloads sheet refreshes live when a download finishes
+                // an open Downloads sheet refreshes live when a download
+                // finishes — on a worker: the rebuild stats up to 200 files
                 if state != 0 {
-                    let sh = sheet_run.borrow();
-                    if sh.open
-                        && sh.kind == "downloads"
-                        && let Some(v) = &sh.view
-                    {
-                        let (data, _) = downloads_data();
-                        let _ = v.evaluate_script(&format!(
-                            "window.__feSheetDownloads && window.__feSheetDownloads({});",
-                            data
-                        ));
+                    let (open, kind, busy) = {
+                        let sh = sheet_run.borrow();
+                        (sh.open, sh.kind.clone(), sh.dl_fetch)
+                    };
+                    if open && kind == "downloads" && !busy {
+                        sheet_run.borrow_mut().dl_fetch = true;
+                        let p = proxy_run.clone();
+                        std::thread::spawn(move || {
+                            let (data, _) = downloads_data();
+                            let _ = p.send_event(Msg::DownloadsData(data));
+                        });
                     }
                 }
             }
@@ -2137,12 +2137,17 @@ fn show_sheet_view(
                 }
             }
             "downloads" => {
-                // refresh every open so the missing-file state matches the disk
-                let (data, _) = downloads_data();
-                js.push_str("window.__feSheetDownloads && window.__feSheetDownloads(");
-                js.push_str(&data);
-                js.push_str(");");
-                sh.dl_gen = DOWNLOADS_GEN.load(Ordering::Relaxed);
+                // refresh every open so the missing-file state matches the
+                // disk — but never ON the UI thread: each row costs a
+                // file-exists stat and a slow disk would stall the chrome
+                if !sh.dl_fetch {
+                    sh.dl_fetch = true;
+                    let p = proxy.clone();
+                    std::thread::spawn(move || {
+                        let (data, _) = downloads_data();
+                        let _ = p.send_event(Msg::DownloadsData(data));
+                    });
+                }
             }
             _ => {}
         }
