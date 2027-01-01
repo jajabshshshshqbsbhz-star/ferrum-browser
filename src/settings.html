@@ -170,6 +170,10 @@
   .side .item > svg, .side .item > span { position: relative; z-index: 2; }
   .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease), filter .24s var(--ease-std); }
   .side .item:not(.active):hover { background: var(--steel-hi); color: var(--bone); }
+  /* while searching: sections with no matching rows fade back in the sidebar */
+  .side .item.dim { opacity: .35; }
+  .side .item.dim:hover { opacity: .7; }
+  .side .item.dim.active { opacity: .55; }
   .side .item:hover svg { transform: translateX(1.5px); }
   .side .item:active { transform: scale(.985); }
   .side .item.active { color: var(--bone); }
@@ -1346,6 +1350,7 @@ host.appendChild(s);
   // querySelectorAll calls or layout reads per keystroke.
   var allSecs = Array.prototype.slice.call(document.querySelectorAll('.sec'));
   var allRows = Array.prototype.slice.call(document.querySelectorAll('.sec .row'));
+  var sideItems = Array.prototype.slice.call(document.querySelectorAll('.side .item'));
   allRows.forEach(function (row) { row._txt = row.textContent.toLowerCase(); row._hit = true; });
   var secRows = allSecs.map(function (sec) {
     return Array.prototype.slice.call(sec.querySelectorAll('.row'));
@@ -1374,6 +1379,12 @@ host.appendChild(s);
       for (i = 0; i < rows.length; i++) { if (rows[i]._hit) { any = true; break; } }
       var sec = allSecs[j];
       if (sec._shown !== any) { sec._shown = any; sec.style.display = any ? '' : 'none'; }
+    }
+    // dim the sidebar entries whose section has no matching rows
+    for (i = 0; i < sideItems.length; i++) {
+      var ni = sideItems[i];
+      var nsec = document.getElementById(ni.dataset.sec);
+      ni.classList.toggle('dim', !!s && !!nsec && nsec.style.display === 'none');
     }
     if (noMatchShown !== !anyRow) { noMatchShown = !anyRow; noMatch.classList.toggle('show', noMatchShown); }
     // the engine pill only needs re-measuring when its own section appears/disappears

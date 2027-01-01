@@ -146,6 +146,10 @@
   .side .item .dl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side .item .cnt { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; }
   .side .item:hover { background: var(--steel-hi); color: var(--bone); }
+  /* while searching: days with no matching pages fade back (still clickable) */
+  .side .item.dim { opacity: .4; }
+  .side .item.dim:hover { opacity: .75; }
+  .side .item.dim.active { opacity: 1; }
   .side .item.active {
     color: var(--bone);
     background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
@@ -727,6 +731,27 @@ host.appendChild(s);
     }
     allItem.classList.toggle('active', state.day === 'all');
     allItem.setAttribute('aria-pressed', state.day === 'all' ? 'true' : 'false');
+    // sidebar counts follow the search text (ignoring the picked day); days
+    // with no matching pages dim back
+    var sideCounts = {}, sideTotal = 0;
+    for (var di = 0; di < DATA.length; di++) {
+      var de = DATA[di];
+      if (!q || de._s.indexOf(q) !== -1) {
+        sideCounts[de._k] = (sideCounts[de._k] || 0) + 1;
+        sideTotal++;
+      }
+    }
+    cntAll.textContent = sideTotal;
+    var sideEls = dates.children;
+    for (var si = 0; si < sideEls.length; si++) {
+      var se = sideEls[si];
+      var sd = se.dataset && se.dataset.day;
+      if (!sd) continue;
+      var n0 = sideCounts[sd] || 0;
+      var cEl = se.querySelector('.cnt');
+      if (cEl && cEl.textContent !== String(n0)) cEl.textContent = n0;
+      se.classList.toggle('dim', n0 === 0);
+    }
     shownCount.textContent = total;
     if (shownWord) shownWord.textContent = total === 1 ? 'page' : 'pages';
     // only say "saved on this PC" when nothing is filtered out
