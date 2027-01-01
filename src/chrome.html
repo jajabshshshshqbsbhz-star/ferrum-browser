@@ -1050,7 +1050,7 @@ host.appendChild(s);
       gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, [
       'precision highp float;',
       'uniform vec2 u_res; uniform float u_time; uniform vec2 u_mouse; uniform float u_energy;',
-      'uniform vec3 u_ripple;',
+      'uniform vec3 u_ripple[6];',
       'float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123); }',
       'float noise(vec2 p){',
       '  vec2 i = floor(p); vec2 f = fract(p);',
@@ -1077,13 +1077,20 @@ host.appendChild(s);
       '  float core = exp(-d * 6.5);',
       '  float glow = (halo * 0.55 + core * 0.85) * (0.8 + 0.35 * u_energy);',
       '',
-      '  // ripples: main ring + trailing echo',
-      '  float rage = u_time - u_ripple.z;',
-      '  float rr = distance(p, u_ripple.xy * asp);',
-      '  float ring = smoothstep(0.075, 0.0, abs(rr - rage * 0.42)) * exp(-rage * 1.7) * step(0.0, rage) * (1.0 - step(2.4, rage));',
-      '  float rage2 = rage - 0.30;',
-      '  float ring2 = smoothstep(0.095, 0.0, abs(rr - rage2 * 0.42)) * exp(-rage2 * 1.8) * step(0.0, rage2) * (1.0 - step(2.4, rage2));',
-      '  float wave = ring + ring2 * 0.42;',
+      '  // ripples: up to 6 concurrent rings (one per click) + a trailing echo each',
+      '  float ring = 0.0;',
+      '  float wave = 0.0;',
+      '  for (int i = 0; i < 6; i++) {',
+      '    float rage = u_time - u_ripple[i].z;',
+      '    float rr = distance(p, u_ripple[i].xy * asp);',
+      '    float r1 = smoothstep(0.075, 0.0, abs(rr - rage * 0.42)) * exp(-rage * 1.7) * step(0.0, rage) * (1.0 - step(2.4, rage));',
+      '    float rage2 = rage - 0.30;',
+      '    float r2 = smoothstep(0.095, 0.0, abs(rr - rage2 * 0.42)) * exp(-rage2 * 1.8) * step(0.0, rage2) * (1.0 - step(2.4, rage2));',
+      '    ring += r1;',
+      '    wave += r1 + r2 * 0.42;',
+      '  }',
+      '  ring = min(ring, 1.0);',
+      '  wave = min(wave, 1.5);',
       '',
       '  // flowing molten field: two fbm samples warp a third',
       '  vec2 q = vec2(fbm2(p * 1.6 + vec2(0.0, u_time * 0.04)),',
@@ -1157,14 +1164,16 @@ host.appendChild(s);
       uTime = gl.getUniformLocation(prog, 'u_time');
       uMouse = gl.getUniformLocation(prog, 'u_mouse');
       uEnergy = gl.getUniformLocation(prog, 'u_energy');
-      uRipple = gl.getUniformLocation(prog, 'u_ripple');
+      uRipple = gl.getUniformLocation(prog, 'u_ripple[0]');
       return true;
     }
     var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     var scale = 0.45;
     var start = performance.now();
     var mx = 0.5, my = 0.3;
-    var ripX = 0.5, ripY = 0.5, ripStart = -10;
+    var RIP_MAX = 6;   // concurrent ripple rings (one per click)
+    var ripples = [];  // { x, y, t } - t in shader-clock seconds
+    var ripBuf = new Float32Array(RIP_MAX * 3);
     var flash = 0; // glow burst on button presses
     var lastDraw = -1000, lastInteract = -10000;
     var onHome = true;      // set by shaderApi.setPage (Rust -> ferrumPage)
@@ -1191,8 +1200,13 @@ host.appendChild(s);
     }
     function shouldRun() { return onHome && !document.hidden && !blurred; }
     function isActive(now) {
-      var rage = (now - start) / 1000 - ripStart;
-      return (now - lastInteract < 1500) || (rage >= 0 && rage < 2.6) || flash > 0.01;
+      var tNow = (now - start) / 1000;
+      var rippling = false;
+      for (var i = 0; i < ripples.length; i++) {
+        var rage = tNow - ripples[i].t;
+        if (rage >= 0 && rage < 2.6) { rippling = true; break; }
+      }
+      return (now - lastInteract < 1500) || rippling || flash > 0.01;
     }
     function draw(now) {
       var t = (now - start) / 1000;
@@ -1202,7 +1216,13 @@ host.appendChild(s);
       gl.uniform2f(uMouse, mx, my);
       gl.uniform1f(uEnergy, 0.5 + 0.5 * Math.sin(t / 0.9) + flash * 2.2);
       flash *= 0.88;
-      gl.uniform3f(uRipple, ripX, ripY, ripStart);
+      for (var i = 0; i < RIP_MAX; i++) {
+        var rp = ripples[i];
+        ripBuf[i * 3] = rp ? rp.x : 0;
+        ripBuf[i * 3 + 1] = rp ? rp.y : 0;
+        ripBuf[i * 3 + 2] = rp ? rp.t : -100;
+      }
+      gl.uniform3fv(uRipple, ripBuf);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     function activeTick() {
@@ -1239,10 +1259,11 @@ host.appendChild(s);
       if (timerId) { clearTimeout(timerId); timerId = 0; }
       var now = performance.now();
       if (stoppedAt) {
-        // resume exactly where the animation paused (no visible time jump)
+        // resume exactly where the animation paused (no visible time jump);
+        // rings from before the pause would sit in the old clock - drop them
         start += now - stoppedAt;
         stoppedAt = 0;
-        ripStart = -10;
+        ripples.length = 0;
       }
       activeMode = true;
       running = true;
@@ -1257,69 +1278,23 @@ host.appendChild(s);
     }
 
     addEventListener('resize', function () { if (onHome) resize(); });
-    // ---- ripple anti-spam ------------------------------------------------
-    // A click on the bare Home background gets one ripple: a light ring from
-    // the click point plus a short glow burst (`flash`). Mashing the background
-    // must never strobe the shader or pump the glow brighter than one click,
-    // so every request passes through this gate:
-    //   - RIPPLE_MIN_GAP    : a ring only restarts once the previous one has
-    //                         faded enough that cutting it off is not a flash;
-    //   - RIPPLE_FLASH_PEAK : the glow burst caps at one click's peak (0.85)
-    //                         and only an accepted ripple may set it;
-    //   - RIPPLE_BURST_MAX  : at most 3 accepted ripples per 4 s; the next one
-    //                         locks ripples until the clicking stops;
-    //   - RIPPLE_REJECT_MAX : clicks swallowed by the min gap also trigger the
-    //                         lock, so drumming the mouse locks right after the
-    //                         very first ripple instead of firing one per gap.
-    // Every click while locked pushes the unlock out again, so continuous
-    // hammering stays completely still; normal spaced clicks are untouched.
-    var RIPPLE_MIN_GAP = 0.9;        // s: minimum ring age before a restart
+    // ---- ripples -----------------------------------------------------------
+    // A click on the bare Home background spawns its own ring: one slot in
+    // the shader's 6-ring array (u_ripple[6]) at the click point, plus a short
+    // glow burst (`flash`). Every click answers immediately - up to 6 rings
+    // overlap and each fades on its own. (Replaces the old anti-spam gate: it
+    // swallowed clicks for up to 0.9 s and locked ripples for 650 ms after a
+    // few quick ones, so you had to time your clicks to see a ripple at all.)
+    // Only the glow burst is capped at one click's peak, so hammering can't
+    // pump the shader brighter than a single click.
     var RIPPLE_FLASH_PEAK = 0.85;    // glow burst of a single click
-    var RIPPLE_BURST_WINDOW = 4000;  // ms: burst accounting window
-    var RIPPLE_BURST_MAX = 3;        // accepted ripples allowed per burst window
-    var RIPPLE_REJECT_WINDOW = 2000; // ms: window for too-soon clicks
-    var RIPPLE_REJECT_MAX = 2;       // too-soon clicks tolerated before locking
-    var RIPPLE_QUIET_MS = 650;       // ms of quiet needed to unlock
-    var ripAccepted = [];            // timestamps of accepted ripples
-    var ripRejected = [];            // timestamps of clicks swallowed by min gap
-    var ripLockedUntil = 0;          // ripple requests are ignored until then
-
-    function ripplePrune(list, now, windowMs) {
-      var drop = 0;
-      while (drop < list.length && now - list[drop] > windowMs) drop++;
-      if (drop) list.splice(0, drop);
-    }
-    // Returns true when the ripple was accepted and played.
     function rippleAt(xn, yn, glow) {
       var now = performance.now();
-      if (now < ripLockedUntil) {
-        // spamming: stay silent, and keep pushing the unlock out while it lasts
-        ripLockedUntil = now + RIPPLE_QUIET_MS;
-        return false;
-      }
       var tNow = (now - start) / 1000;
-      var age = tNow - ripStart;
-      if (age >= 0 && age < RIPPLE_MIN_GAP) {
-        // the current ring is still bright: swallow the click (no flash boost)
-        ripplePrune(ripRejected, now, RIPPLE_REJECT_WINDOW);
-        ripRejected.push(now);
-        if (ripRejected.length >= RIPPLE_REJECT_MAX) {
-          ripRejected.length = 0;
-          ripLockedUntil = now + RIPPLE_QUIET_MS;
-        }
-        return false;
-      }
-      ripplePrune(ripAccepted, now, RIPPLE_BURST_WINDOW);
-      if (ripAccepted.length >= RIPPLE_BURST_MAX) {
-        ripLockedUntil = now + RIPPLE_QUIET_MS;
-        return false;
-      }
-      ripAccepted.push(now);
-      ripRejected.length = 0;
+      ripples.push({ x: xn, y: yn, t: tNow });
+      if (ripples.length > RIP_MAX) ripples.shift();
       lastInteract = now;
       if (glow) flash = Math.min(RIPPLE_FLASH_PEAK, Math.max(flash, 0.55) + 0.3);
-      ripX = xn; ripY = yn;
-      ripStart = tNow;
       kick();
       return true;
     }
