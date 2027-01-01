@@ -64,7 +64,7 @@
 
   .search {
     width: min(600px, 88vw); height: 52px;
-    display: flex; align-items: center;
+    display: flex; align-items: center; cursor: text;
     background: rgba(20,23,27,.50);
     border: 1px solid rgba(255,255,255,.12); border-radius: 26px;
     padding: 0 22px; margin-bottom: 52px;
@@ -81,7 +81,8 @@
   .search svg { width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 14px; flex: none; transition: stroke .2s var(--ease-std), transform .36s var(--ease-spring); }
   .search:focus-within svg { stroke: var(--oxide); transform: scale(1.14); }
   .search input {
-    flex: 1; background: none; border: none; outline: none;
+    flex: 1; min-width: 0; align-self: stretch; height: 100%;
+    background: none; border: none; outline: none;
     font: 16px Consolas, "Cascadia Mono", monospace; color: var(--bone);
     letter-spacing: .2px; caret-color: var(--oxide-hi);
   }
@@ -442,6 +443,16 @@ host.appendChild(s);
   });
 
   var homeQ = document.getElementById('q');
+  // the whole pill is clickable: padding, magnifier icon and the Enter hint all
+  // focus the field (cursor to the end) instead of only the small text box
+  var searchBox = document.querySelector('.search');
+  if (searchBox) searchBox.addEventListener('pointerdown', function (e) {
+    if (e.target === homeQ) return; // inside the field: native caret placement
+    e.preventDefault();
+    homeQ.focus();
+    var end = homeQ.value.length;
+    try { homeQ.setSelectionRange(end, end); } catch (err) {}
+  });
   homeQ.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
       var v = homeQ.value.trim();
