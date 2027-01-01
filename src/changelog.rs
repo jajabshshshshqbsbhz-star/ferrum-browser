@@ -534,7 +534,7 @@ pub(crate) const UPDATES: &[Release] = &[
             (
                 "ghost",
                 "Ghost tabs & memory saver sleep properly",
-                "Background tabs now really turn back into ghosts: after a short grace (15 s while Ferrum is focused, about 4 s once the window is in the background, shorter when the session is heavy) their webview is dropped and the renderer exits, so only the tab you are looking at stays alive. The spare Home tab and the hidden Settings shell also sleep when idle, the Settings shell is created lazily on first open instead of at startup, and the sweep reads the stats thread's totals instead of enumerating processes on the UI thread",
+                "Background tabs now really turn back into ghosts: after a short grace (5 s while Ferrum is focused, about 2 s once the window is in the background, shorter when the session is heavy) their webview is dropped and the renderer exits, so only the tab you are looking at stays alive. The spare Home tab and the hidden Settings shell also sleep when idle, the Settings shell is created lazily on first open instead of at startup, and the sweep reads the stats thread's totals instead of enumerating processes on the UI thread",
             ),
             (
                 "bug",

@@ -48,7 +48,7 @@
   ::-webkit-scrollbar-thumb:hover { background-color: var(--oxide); }
   ::-webkit-scrollbar-thumb:active { background-color: var(--oxide-hi); }
 
-  body { display: grid; grid-template-columns: 56px 1fr; grid-template-rows: 56px 34px 1fr; }
+  body { display: grid; grid-template-columns: 48px 1fr; grid-template-rows: 52px 34px 1fr; }
   #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
   /* Off the Home page the WebGL shader is stopped and hidden; this cheap
      compositor-only ambient (two soft gradient blobs drifting on transform)
@@ -152,14 +152,14 @@
   .corner {
     grid-area: 1 / 1 / 3 / 2;
     display: flex; align-items: flex-start; justify-content: center; padding-top: 8px;
-    /* same vertical ramp as toolbar -> tab strip (top #1a1e24, seam #161a20 at 56px, foot #13161b) */
-    background: linear-gradient(180deg, #1a1e24 0%, #161a20 62.2%, #13161b 100%);
+    /* same vertical ramp as toolbar -> tab strip (top #1a1e24, seam #161a20 at 52px, foot #13161b) */
+    background: linear-gradient(180deg, #1a1e24 0%, #161a20 60.5%, #13161b 100%);
     /* window dragging is handled in JS below (send('win|drag')): CSS
        -webkit-app-region: drag made WebView2 recompute the window drag regions
        on every tab / button animation, stalling input for 150-500 ms */
   }
   .cell {
-    width: 40px; height: 40px;
+    width: 36px; height: 36px;
     border: 1px solid rgba(255,255,255,.08); border-radius: 9px;
     /* solid-ish corner backdrop — the corner is opaque, so a blur pass here was pure cost */
     background: rgba(20,23,27,.74);
@@ -178,7 +178,7 @@
     box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.93); transition-duration: .05s; }
-  .cell .sym { font-weight: 700; font-size: 18px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
+  .cell .sym { font-weight: 700; font-size: 16px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
   .cell:hover .sym { transform: scale(1.12); }
   .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
 
@@ -345,7 +345,7 @@
 
   /* ---------- find in page (floats over the right end of the tab strip) ---------- */
   .findbar {
-    position: absolute; top: 59px; right: 10px; z-index: 12;
+    position: absolute; top: 55px; right: 10px; z-index: 12;
     height: 28px; padding: 0 4px 0 9px;
     display: flex; align-items: center; gap: 3px;
     background: rgba(27,31,37,.97);
@@ -527,13 +527,13 @@
   .rail {
     grid-area: 3 / 1;
     display: flex; flex-direction: column; align-items: center;
-    padding: 14px 0; gap: 10px;
+    padding: 10px 0; gap: 8px;
     border-right: 1px solid var(--line);
     background: rgba(20,23,27,.62);
   }
-  .rail button { width: 44px; height: 44px; border-radius: 10px; position: relative; }
+  .rail button { width: 38px; height: 38px; border-radius: 9px; position: relative; }
   .rail .glyph {
-    width: 36px; height: 36px; border-radius: 9px;
+    width: 30px; height: 30px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
     transition: box-shadow .2s var(--ease);
   }
@@ -543,11 +543,11 @@
     transform: scale(1.07);
   }
   .rail button:active .glyph { transform: scale(.95); }
-  /* 30px SVG inside the 36px tile: the 24-unit logo draws at exactly 24px
-     (1:1), centered with integer offsets — no resampling, no clipping */
-  .rail .glyph svg { width: 30px; height: 30px; display: block; stroke: none; }
+  /* 24px SVG inside the 30px tile: the 24-unit logos draw at exactly 24px
+     (1:1), centered with integer offsets - no resampling, no clipping */
+  .rail .glyph svg { width: 24px; height: 24px; display: block; stroke: none; }
   .rail button::after {
-    content: ''; position: absolute; left: -8px; top: 11px; bottom: 11px; width: 2px;
+    content: ''; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 2px;
     border-radius: 1px;
     background: var(--oxide);
     box-shadow: 0 0 6px rgba(201,107,74,.8);
@@ -564,7 +564,7 @@
 
   /* ---------- Fe Control panel ---------- */
   .panel {
-    position: absolute; top: 90px; right: 0; bottom: 0; width: 300px;
+    position: absolute; top: 86px; right: 0; bottom: 0; width: 300px;
     background:
       radial-gradient(240px 170px at 100% 0%, rgba(201,107,74,.13), transparent 70%),
       linear-gradient(180deg, rgba(22,25,29,.965), rgba(14,17,20,.975));
@@ -729,7 +729,7 @@
   .pfoot-note { flex: 1; min-width: 0; font: 9.5px Consolas, monospace; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .pour {
-    position: absolute; left: 0; right: 0; top: 88px; height: 2px; z-index: 5;
+    position: absolute; left: 0; right: 0; top: 84px; height: 2px; z-index: 5;
     background: linear-gradient(90deg, #8a3f24, var(--oxide-hi), #8a3f24);
     box-shadow: 0 0 8px rgba(201,107,74,.6);
     transform: scaleX(0); transform-origin: left;

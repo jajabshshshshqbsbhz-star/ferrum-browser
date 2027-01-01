@@ -31,8 +31,8 @@ use wry::{
     http::Request,
 };
 
-const SIDEBAR_W: u32 = 56;
-const TOOLBAR_H: u32 = 56;
+const SIDEBAR_W: u32 = 48;
+const TOOLBAR_H: u32 = 52;
 const TABSTRIP_H: u32 = 34;
 const PANEL_W: u32 = 300;
 // --disk-cache-size caps the browser cache at 50 MB (default grew to 113 MB);
@@ -49,20 +49,22 @@ const ZOOM_BASE: f64 = 1.10;
 
 // ---- ghost tabs + memory saver -----------------------------------------
 /// Inactive tabs keep their webview warm for this long (seconds) before they
-/// turn back into ghosts (renderer exits, page reloads when clicked).
-const GHOST_FG_IDLE: u64 = 15;
-const GHOST_BG_IDLE: u64 = 4;
-const GHOST_HEAVY_FG_IDLE: u64 = 8;
+/// turn back into ghosts (renderer exits, page reloads when clicked). Kept
+/// short: quick back-and-forth within the grace stays warm, anything longer
+/// frees the renderer promptly.
+const GHOST_FG_IDLE: u64 = 5;
+const GHOST_BG_IDLE: u64 = 2;
+const GHOST_HEAVY_FG_IDLE: u64 = 3;
 const GHOST_HEAVY_BG_IDLE: u64 = 1;
 /// Unused pre-warmed Home tab (instant new tab) sleeps after this many seconds.
-const SPARE_IDLE: u64 = 15;
+const SPARE_IDLE: u64 = 10;
 /// Hidden Settings/History/Downloads shell: kept warm briefly after closing.
 const SHEET_IDLE_FG: u64 = 45;
 const SHEET_IDLE_BG: u64 = 6;
 const SHEET_IDLE_HEAVY: u64 = 15;
 /// How often the memory saver sweeps; private working set above this is "heavy".
-const MEMCHECK_EVERY: u64 = 5;
-const HEAVY_PRIVATE_BYTES: u64 = 512 * 1024 * 1024;
+const MEMCHECK_EVERY: u64 = 3;
+const HEAVY_PRIVATE_BYTES: u64 = 384 * 1024 * 1024;
 /// Tab opens/closes within this gap of the previous one count as a spam burst:
 /// per-event webview builds are deferred, and one deferred build covers the
 /// surviving tab once the burst settles.
@@ -791,7 +793,7 @@ fn main() -> wry::Result<()> {
         }
     });
 
-    // ---------------- ghost-tab / memory-saver tick (every 5 s) ----------
+    // ---------------- ghost-tab / memory-saver tick (every MEMCHECK_EVERY s) ----------
     {
         std::thread::spawn(move || {
             loop {
@@ -837,10 +839,10 @@ fn main() -> wry::Result<()> {
                     prev_fg = fg;
                     if !fg {
                         // window went to the background: sweep shortly so inactive
-                        // tabs turn back into ghosts within a few seconds
+                        // tabs turn back into ghosts within ~GHOST_BG_IDLE seconds
                         let p = proxy_run.clone();
                         std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(4300));
+                            std::thread::sleep(Duration::from_millis(2300));
                             let _ = p.send_event(Msg::MemCheck);
                         });
                     } else {
@@ -1227,6 +1229,16 @@ fn main() -> wry::Result<()> {
                         if !is_active {
                             reset_find(&chrome_run, &tabs_run, &sheet_run);
                             set_active_tab(&mut tabs_run.borrow_mut(), id);
+                            // the tab just left starts its grace now; nudge the sweep
+                            // right after the grace expires so it turns back into a
+                            // ghost promptly instead of waiting for the next periodic
+                            // tick (harmless if the user has already switched again -
+                            // the sweep only ghosts tabs past their grace)
+                            let p = proxy_run.clone();
+                            std::thread::spawn(move || {
+                                std::thread::sleep(Duration::from_secs(GHOST_FG_IDLE + 1));
+                                let _ = p.send_event(Msg::MemCheck);
+                            });
                         } else if let Some(t) = tabs_run.borrow_mut().tabs.iter_mut().find(|t| t.id == id) {
                             t.last_active = std::time::Instant::now();
                         }
