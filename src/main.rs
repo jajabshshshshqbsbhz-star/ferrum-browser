@@ -4193,7 +4193,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.5";
+const APP_VERSION: &str = "0.3.6";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.

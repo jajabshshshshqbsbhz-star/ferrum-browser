@@ -269,4 +269,15 @@ pub(crate) const UPDATES: &[Release] = &[
             ("bolt", "Faster everywhere", "Instant tabs, quicker sheets, leaner RAM"),
         ],
     ),
+    (
+        "0.3.6",
+        &[
+            ("spark", "Full polish pass", "Fe Control, rail, Home tiles, tabs, animations and dialogs all refined"),
+            ("bug", "Rock-solid Settings", "No more vanished nav pills on first open; search and sidebars stay in sync"),
+            ("bolt", "Stop and go", "Reload becomes a Stop button mid-load; Esc stops the page too"),
+            ("tabs", "Open in a new tab", "Ctrl or middle-click Home tiles, bookmarks and history rows"),
+            ("search", "Sharper History and Downloads", "Search highlights matches and starts fresh on reopen"),
+            ("gauge", "Faster, steadier engine", "Vault warms off the launch path, leaner process accounting, honest limiter badge"),
+        ],
+    ),
 ];
