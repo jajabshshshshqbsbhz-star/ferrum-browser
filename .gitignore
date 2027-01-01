@@ -5,3 +5,7 @@
 *.pdb
 *.exe
 Thumbs.db
+
+# OS / editor noise
+.DS_Store
+*.swp
