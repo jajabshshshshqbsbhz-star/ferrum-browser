@@ -247,10 +247,11 @@
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
 
+  var reduceMotionMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   // Material / YouTube-style touch ripple on buttons and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reduceMotionMq.matches) return;
     var host = e.target && e.target.closest && e.target.closest('.btn, .hit, .act');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
@@ -287,13 +288,18 @@ host.appendChild(s);
     if (/^(pdf|doc|docx|txt|md|rtf|xls|xlsx|ppt|pptx)$/.test(ext)) return 205; // doc — blue
     return 220;
   }
+  // Cached Intl formatters (building one per row dominated render time)
+  var fmtSame = null, fmtOther = null;
   function timeStr(ts) {
     try {
       var d = new Date(ts * 1000);
       var sameYear = d.getFullYear() === new Date().getFullYear();
-      return d.toLocaleString('en-US', sameYear
-        ? { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }
-        : { year: 'numeric', month: 'short', day: 'numeric' });
+      if (sameYear) {
+        if (!fmtSame) fmtSame = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+        return fmtSame.format(d);
+      }
+      if (!fmtOther) fmtOther = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
+      return fmtOther.format(d);
     } catch (e) { return ''; }
   }
 

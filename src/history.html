@@ -374,10 +374,11 @@
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
 
+  var reduceMotionMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   // Material / YouTube-style touch ripple on buttons and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reduceMotionMq.matches) return;
     var host = e.target && e.target.closest && e.target.closest('.btn, .side .item, .hit');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
@@ -405,24 +406,38 @@ host.appendChild(s);
   function sameDay(a, b) {
     return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   }
+  // Cached Intl formatters: constructing a formatter per row made building the
+  // 500-row list ~3x slower than reusing these.
+  var FMT = {};
+  function fmtDate(d, kind) {
+    var f = FMT[kind];
+    if (!f) {
+      var y = (kind === 1 || kind === 3);
+      var long = (kind >= 2 && kind <= 4);
+      var opts = long
+        ? { weekday: 'long', month: 'long', day: 'numeric' }
+        : { weekday: 'short', month: 'short', day: 'numeric' };
+      if (y) opts.year = 'numeric';
+      f = FMT[kind] = new Intl.DateTimeFormat('en-US', opts);
+    }
+    return f.format(d);
+  }
   function dayParts(ts) {
     var d = new Date(ts * 1000);
     var today = new Date();
     var yest = new Date(); yest.setDate(today.getDate() - 1);
     var otherYear = d.getFullYear() !== today.getFullYear();
     // compact label for the narrow sidebar ("Wed, Dec 30" / "Dec 30, 2026")
-    var shortOpts = { weekday: 'short', month: 'short', day: 'numeric' };
-    if (otherYear) shortOpts.year = 'numeric';
-    var shortLbl = d.toLocaleDateString('en-US', shortOpts);
-    if (sameDay(d, today)) return { label: 'Today', short: 'Today', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
-    if (sameDay(d, yest)) return { label: 'Yesterday', short: 'Yesterday', sub: d.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }) };
-    var opts = { weekday: 'long', month: 'long', day: 'numeric' };
-    if (otherYear) opts.year = 'numeric';
-    return { label: d.toLocaleDateString('en-US', opts), short: shortLbl, sub: '' };
+    var shortLbl = fmtDate(d, otherYear ? 1 : 0);
+    if (sameDay(d, today)) return { label: 'Today', short: 'Today', sub: fmtDate(d, 4) };
+    if (sameDay(d, yest)) return { label: 'Yesterday', short: 'Yesterday', sub: fmtDate(d, 4) };
+    return { label: fmtDate(d, otherYear ? 3 : 2), short: shortLbl, sub: '' };
   }
   function timeStr(ts) {
-    try { return new Date(ts * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }); }
-    catch (e) { return ''; }
+    try {
+      if (!FMT.time) FMT.time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+      return FMT.time.format(new Date(ts * 1000));
+    } catch (e) { return ''; }
   }
 
   function el(tag, cls, text) {

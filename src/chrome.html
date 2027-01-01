@@ -950,10 +950,11 @@
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
 
+  var reduceMotionMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   // Material / YouTube-style touch ripple on toolbar, tab strip and panel controls
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reduceMotionMq.matches) return;
     var host = e.target && e.target.closest && e.target.closest(
       '.bar button, .cell, .tab, .newtab, .panel button, .zoomchip, .dlbtn, .findbar .fbtn, .modal-actions button'
     );
@@ -1822,13 +1823,13 @@ host.appendChild(s);
     lock: '<rect x="6" y="10.5" width="12" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 017 0v2.5"/>',
     globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.4 3.6 5 3.6 8s-1.1 5.6-3.6 8c-2.5-2.4-3.6-5-3.6-8S9.5 6.4 12 4z"/>'
   };
+  var addrIconEl = document.getElementById('addrIcon');
   function paintAddrIcon(u) {
-    var el = document.getElementById('addrIcon');
-    if (!el) return;
+    if (!addrIconEl) return;
     var kind = /^https:\/\//i.test(u || '') ? 'lock' : /^http:\/\//i.test(u || '') ? 'globe' : 'search';
-    if (el.dataset.kind === kind) return;
-    el.dataset.kind = kind;
-    el.innerHTML = ADDR_ICONS[kind];
+    if (addrIconEl.dataset.kind === kind) return;
+    addrIconEl.dataset.kind = kind;
+    addrIconEl.innerHTML = ADDR_ICONS[kind];
   }
   // rail shortcuts light up while the active tab is on that site
   var railEl = document.getElementById('rail');
@@ -1867,15 +1868,23 @@ host.appendChild(s);
     var calm = mb < 700;
     if (calm !== lastRamCalm) { lastRamCalm = calm; ram.classList.toggle('calm', calm); }
   };
+  var wmaxBtn = document.getElementById('wmax');
+  var wmaxIconEl = document.getElementById('wmaxicon');
+  var wmaxRestoreShown = null;
   window.ferrumMax = function (isMax, fs) {
     // in fullscreen the button leaves fullscreen (shows the restore glyph too)
     var restore = !!isMax || !!fs;
-    document.getElementById('wmaxicon').innerHTML = restore
-      ? '<rect x="5.5" y="8.5" width="9" height="9" rx="1"/><path d="M9 8.5V6.5a1 1 0 011-1h8a1 1 0 011 1v8a1 1 0 01-1 1h-2"/>'
-      : '<rect x="7" y="7" width="10" height="10" rx="1"/>';
-    var btn = document.getElementById('wmax');
-    btn.title = fs ? 'Exit fullscreen' : (isMax ? 'Restore' : 'Maximize');
-    btn.setAttribute('aria-label', btn.title);
+    if (wmaxRestoreShown !== restore) {
+      wmaxRestoreShown = restore;
+      wmaxIconEl.innerHTML = restore
+        ? '<rect x="5.5" y="8.5" width="9" height="9" rx="1"/><path d="M9 8.5V6.5a1 1 0 011-1h8a1 1 0 011 1v8a1 1 0 01-1 1h-2"/>'
+        : '<rect x="7" y="7" width="10" height="10" rx="1"/>';
+    }
+    var title = fs ? 'Exit fullscreen' : (isMax ? 'Restore' : 'Maximize');
+    if (wmaxBtn.title !== title) {
+      wmaxBtn.title = title;
+      wmaxBtn.setAttribute('aria-label', title);
+    }
   };
 
   // ---------- bookmarks (star in the address bar) ----------
@@ -2166,27 +2175,36 @@ host.appendChild(s);
   var lastStats = null;
   // DOM writes for the Fe Control panel — only run while the panel is open
   // (a hidden panel does not need its numbers/bar widths rewritten every 1 s).
+  var lastCpuW = '', lastRamW = '';
   function applyStats(s) {
     var cpuTxt = s.cpu.toFixed(1) + '<small> %</small>';
     if (cpuTxt !== lastCpuTxt) { lastCpuTxt = cpuTxt; S.cpuVal.innerHTML = cpuTxt; }
-    S.cpuFill.style.width = Math.min(100, s.cpu) + '%';
+    var cw = Math.min(100, s.cpu) + '%';
+    if (cw !== lastCpuW) { lastCpuW = cw; S.cpuFill.style.width = cw; }
     var mb = Math.round(s.ram / 1048576);
     var ramTxt = mb + '<small> MB</small>';
     if (ramTxt !== lastRamTxt) { lastRamTxt = ramTxt; S.ramVal.innerHTML = ramTxt; }
-    S.ramFill.style.width = Math.min(100, mb / 2048 * 100) + '%';
+    var rw = Math.min(100, mb / 2048 * 100) + '%';
+    if (rw !== lastRamW) { lastRamW = rw; S.ramFill.style.width = rw; }
     var sh = Math.round((s.shell || 0) / 1048576);
     var breakTxt = 'shell ' + sh + ' MB · engine ' + Math.max(0, mb - sh) + ' MB';
     if (breakTxt !== lastBreakTxt) { lastBreakTxt = breakTxt; S.ramBreak.textContent = breakTxt; }
-    S.procCount.textContent = s.procs;
-    if (s.vault !== undefined) S.vaultCount.textContent = s.vault;
+    var pc = String(s.procs);
+    if (S.procCount.textContent !== pc) S.procCount.textContent = pc;
+    if (s.vault !== undefined) {
+      var vs = String(s.vault);
+      if (S.vaultCount.textContent !== vs) S.vaultCount.textContent = vs;
+    }
     if (s.autofill !== undefined) { S.autofillSw.classList.toggle('on', !!s.autofill); S.autofillSw.setAttribute('aria-checked', !!s.autofill); }
     if (s.history !== undefined) { S.histSw.classList.toggle('on', !!s.history); S.histSw.setAttribute('aria-checked', !!s.history); }
-    S.jobBadge.textContent = s.job ? 'limiter armed' : 'limiter off';
+    var jt = s.job ? 'limiter armed' : 'limiter off';
+    if (S.jobBadge.textContent !== jt) S.jobBadge.textContent = jt;
     if (s.ver && S.panelVer) {
       var v = 'v' + s.ver;
       if (S.panelVer.textContent !== v) S.panelVer.textContent = v;
     }
-    S.jobBadge.className = s.job ? 'badge' : 'badge off';
+    var jc = s.job ? 'badge' : 'badge off';
+    if (S.jobBadge.className !== jc) S.jobBadge.className = jc;
   }
   window.ferrumStats = function (s) {
     lastStats = s;
@@ -2195,12 +2213,14 @@ host.appendChild(s);
     if (panel.classList.contains('open')) applyStats(s);
   };
   // one call per second from Rust: stats + RAM pill + window focus together
+  var lastEngineIdx = -1;
   window.ferrumTick = function (s, fg) {
     window.ferrumStats(s);
     window.ferrumRam(s.ram);
     window.ferrumFocus(fg);
     // keep the address-bar hint in sync with the search engine in Settings
-    if (typeof s.engine === 'number') {
+    if (typeof s.engine === 'number' && s.engine !== lastEngineIdx) {
+      lastEngineIdx = s.engine;
       var ph = 'Search ' + (ENGINES[s.engine] || ENGINES[0]) + ' or type a URL';
       if (ph !== searchPlaceholder) {
         var wasDefault = addr.placeholder === searchPlaceholder;

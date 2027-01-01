@@ -385,6 +385,7 @@ host.appendChild(s);
       if (t.classList && t.classList.contains('wrap')) return true;
       return t.id === 'grid' || t.id === 'bm' || t.id === 'bmRow';
     }
+    var reduceMotionMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
     addEventListener('pointerdown', function (e) {
       var t = e.target;
       var updEl = document.getElementById('upd');
@@ -392,7 +393,7 @@ host.appendChild(s);
       if (!(updEl && updEl.classList.contains('show')) && isShaderBackground(t)) {
         send('ripple|' + e.clientX + ',' + e.clientY);
       }
-      if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      if (reduceMotionMq.matches) return;
       var host = t && t.closest && t.closest('.tile, .bm-chip, .upd-x, .upd-ok');
       if (host && !host.disabled) spawnRipple(host, e);
     });
@@ -536,57 +537,65 @@ host.appendChild(s);
       row.appendChild(b);
       return row;
     }
-    var now = entries[entries.length - 1];
-    if (now) {
-      // header subtitle: Ferrum vX · N changes in this update
-      var sub = document.getElementById('updSub');
-      sub.textContent = 'Ferrum v' + now.v + '  ·  ';
-      sub.appendChild(el('b', null, plural(now.items.length) + ' in this update'));
-      // newest release: highlighted card, numbered changes
-      var relCard = el('div', 'rel-now');
-      var top = el('div', 'rel-top');
-      top.appendChild(el('span', 'rel-ver', 'v' + now.v));
-      top.appendChild(el('span', 'rel-tag', 'latest'));
-      top.appendChild(el('span', 'rel-cnt', plural(now.items.length)));
-      relCard.appendChild(top);
-      now.items.forEach(function (c, i) { relCard.appendChild(chgNode(c, i, true)); });
-      body.appendChild(relCard);
-    }
-    // older releases: compact rows, closed by default
-    var older = entries.slice(0, -1).reverse();
-    if (older.length) {
-      var sec = el('div', 'upd-sec');
-      sec.appendChild(el('span', 'lbl', 'Earlier releases'));
-      sec.appendChild(el('span', 'line'));
-      var allBtn = el('button', 'upd-all', 'Expand all');
-      allBtn.type = 'button';
-      sec.appendChild(allBtn);
-      body.appendChild(sec);
-      var dets = [];
-      older.forEach(function (r) {
-        var d = document.createElement('details');
-        d.className = 'rel';
-        var sm = document.createElement('summary');
-        sm.appendChild(el('span', 'rel-ver', 'v' + r.v));
-        var gist = r.items.map(function (c) { return c.t || c.s; }).join('  ·  ');
-        sm.appendChild(el('span', 'rel-gist', gist));
-        sm.appendChild(el('span', 'rel-n', String(r.items.length)));
-        sm.insertAdjacentHTML('beforeend', '<svg class="rel-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>');
-        d.appendChild(sm);
-        var list = el('div', 'rel-list');
-        r.items.forEach(function (c, i) { list.appendChild(chgNode(c, i, false)); });
-        d.appendChild(list);
-        d.addEventListener('toggle', function () {
-          allBtn.textContent = dets.every(function (x) { return x.open; }) ? 'Collapse all' : 'Expand all';
+    // The changelog DOM (~150 nodes for all earlier releases) is built lazily
+    // the first time the dialog is actually shown, so a normal Home load / the
+    // pre-warmed spare tab never pays for markup nobody sees.
+    var built = false;
+    function buildBody() {
+      if (built) return;
+      built = true;
+      var now = entries[entries.length - 1];
+      if (now) {
+        // header subtitle: Ferrum vX · N changes in this update
+        var sub = document.getElementById('updSub');
+        sub.textContent = 'Ferrum v' + now.v + '  ·  ';
+        sub.appendChild(el('b', null, plural(now.items.length) + ' in this update'));
+        // newest release: highlighted card, numbered changes
+        var relCard = el('div', 'rel-now');
+        var top = el('div', 'rel-top');
+        top.appendChild(el('span', 'rel-ver', 'v' + now.v));
+        top.appendChild(el('span', 'rel-tag', 'latest'));
+        top.appendChild(el('span', 'rel-cnt', plural(now.items.length)));
+        relCard.appendChild(top);
+        now.items.forEach(function (c, i) { relCard.appendChild(chgNode(c, i, true)); });
+        body.appendChild(relCard);
+      }
+      // older releases: compact rows, closed by default
+      var older = entries.slice(0, -1).reverse();
+      if (older.length) {
+        var sec = el('div', 'upd-sec');
+        sec.appendChild(el('span', 'lbl', 'Earlier releases'));
+        sec.appendChild(el('span', 'line'));
+        var allBtn = el('button', 'upd-all', 'Expand all');
+        allBtn.type = 'button';
+        sec.appendChild(allBtn);
+        body.appendChild(sec);
+        var dets = [];
+        older.forEach(function (r) {
+          var d = document.createElement('details');
+          d.className = 'rel';
+          var sm = document.createElement('summary');
+          sm.appendChild(el('span', 'rel-ver', 'v' + r.v));
+          var gist = r.items.map(function (c) { return c.t || c.s; }).join('  ·  ');
+          sm.appendChild(el('span', 'rel-gist', gist));
+          sm.appendChild(el('span', 'rel-n', String(r.items.length)));
+          sm.insertAdjacentHTML('beforeend', '<svg class="rel-chev" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>');
+          d.appendChild(sm);
+          var list = el('div', 'rel-list');
+          r.items.forEach(function (c, i) { list.appendChild(chgNode(c, i, false)); });
+          d.appendChild(list);
+          d.addEventListener('toggle', function () {
+            allBtn.textContent = dets.every(function (x) { return x.open; }) ? 'Collapse all' : 'Expand all';
+          });
+          dets.push(d);
+          body.appendChild(d);
         });
-        dets.push(d);
-        body.appendChild(d);
-      });
-      allBtn.onclick = function () {
-        var open = !dets.every(function (x) { return x.open; });
-        dets.forEach(function (x) { x.open = open; });
-        allBtn.textContent = open ? 'Collapse all' : 'Expand all';
-      };
+        allBtn.onclick = function () {
+          var open = !dets.every(function (x) { return x.open; });
+          dets.forEach(function (x) { x.open = open; });
+          allBtn.textContent = open ? 'Collapse all' : 'Expand all';
+        };
+      }
     }
     var seen = false;
     function close() {
@@ -596,6 +605,7 @@ host.appendChild(s);
       if (!seen) { seen = true; send('update|seen'); }
     }
     window.ferrumUpdate = function (show) {
+      if (show) buildBody();
       box.classList.toggle('show', !!show);
       if (show) {
         body.scrollTop = 0;

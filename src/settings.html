@@ -696,10 +696,11 @@
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
 
+  var reduceMotionMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
   // Material / YouTube-style touch ripple on buttons and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
-    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (reduceMotionMq.matches) return;
     var host = e.target && e.target.closest && e.target.closest('.btn, .totop, .segbtn');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
@@ -832,7 +833,7 @@ host.appendChild(s);
   var sideInd = document.getElementById('sideInd');
   var sideSheen = sideInd ? sideInd.querySelector('.side-sheen') : null;
   var q = document.getElementById('q');
-  var mqReduce = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var mqReduce = reduceMotionMq;
   var mqNarrow = window.matchMedia ? matchMedia('(max-width: 760px)') : { matches: false };
   // narrow layout: a vertical mouse wheel over the horizontal chip bar scrolls it sideways
   if (sideNav) sideNav.addEventListener('wheel', function (e) {
@@ -1059,22 +1060,39 @@ host.appendChild(s);
   });
   var clearSearch = document.getElementById('clearSearch');
   if (clearSearch) clearSearch.onclick = function () { q.value = ''; q.dispatchEvent(new Event('input')); q.focus(); };
+  // Index the static rows once: filtering only flips display flags for rows /
+  // sections whose state actually changed - no textContent reads,
+  // querySelectorAll calls or layout reads per keystroke.
+  var allSecs = Array.prototype.slice.call(document.querySelectorAll('.sec'));
+  var allRows = Array.prototype.slice.call(document.querySelectorAll('.sec .row'));
+  allRows.forEach(function (row) { row._txt = row.textContent.toLowerCase(); row._hit = true; });
+  var secRows = allSecs.map(function (sec) {
+    return Array.prototype.slice.call(sec.querySelectorAll('.row'));
+  });
+  var segSec = seg && seg.closest ? seg.closest('.sec') : null;
+  var segShown = segSec ? segSec.style.display !== 'none' : true;
+  var noMatchShown = false;
   q.addEventListener('input', function () {
     var s = q.value.trim().toLowerCase();
     var anyRow = false;
-    Array.prototype.forEach.call(document.querySelectorAll('.row'), function (row) {
-      var hit = !s || row.textContent.toLowerCase().indexOf(s) !== -1;
-      row.style.display = hit ? '' : 'none';
+    var i, j;
+    for (i = 0; i < allRows.length; i++) {
+      var row = allRows[i];
+      var hit = !s || row._txt.indexOf(s) !== -1;
+      if (row._hit !== hit) { row._hit = hit; row.style.display = hit ? '' : 'none'; }
       if (hit) anyRow = true;
-    });
-    Array.prototype.forEach.call(document.querySelectorAll('.sec'), function (sec) {
-      var any = Array.prototype.some.call(sec.querySelectorAll('.row'), function (r) {
-        return r.style.display !== 'none';
-      });
-      sec.style.display = any ? '' : 'none';
-    });
-    noMatch.classList.toggle('show', !anyRow);
-    moveSeg(); // the engine control may have just been hidden or shown again
+    }
+    for (j = 0; j < allSecs.length; j++) {
+      var rows = secRows[j];
+      var any = false;
+      for (i = 0; i < rows.length; i++) { if (rows[i]._hit) { any = true; break; } }
+      var sec = allSecs[j];
+      if (sec._shown !== any) { sec._shown = any; sec.style.display = any ? '' : 'none'; }
+    }
+    if (noMatchShown !== !anyRow) { noMatchShown = !anyRow; noMatch.classList.toggle('show', noMatchShown); }
+    // the engine pill only needs re-measuring when its own section appears/disappears
+    var nowShown = segSec ? segSec.style.display !== 'none' : true;
+    if (nowShown !== segShown) { segShown = nowShown; moveSeg(); }
   });
 
   // ---- embedded sheet-shell hooks: settings sync, reset, entrance replay ----
