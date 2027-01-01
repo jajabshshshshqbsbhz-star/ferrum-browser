@@ -1352,8 +1352,11 @@ host.appendChild(s);
   });
   var segSec = seg && seg.closest ? seg.closest('.sec') : null;
   var segShown = segSec ? segSec.style.display !== 'none' : true;
-  var hlSec2 = document.getElementById('hlSeg');
-  var hlShown = hlSec2 && hlSec2.closest ? hlSec2.closest('.sec').style.display !== 'none' : true;
+  // static rows never move: resolve these containers ONCE instead of walking
+  // closest() on every keystroke of the settings search
+  var hlSec = hlSeg && hlSeg.closest ? hlSeg.closest('.sec') : null;
+  var hlShown = hlSec ? hlSec.style.display !== 'none' : true;
+  var ckRow = cookieBtn && cookieBtn.closest ? cookieBtn.closest('.row') : null;
   var noMatchShown = false;
   q.addEventListener('input', function () {
     var s = q.value.trim().toLowerCase();
@@ -1378,10 +1381,8 @@ host.appendChild(s);
     if (nowShown !== segShown) { segShown = nowShown; moveSeg(); }
     // same for the history-limit pill, and the cookie panel follows its
     // opener row (hiding it keeps a filtered view from orphaning the panel)
-    var hlSec = hlSeg && hlSeg.closest ? hlSeg.closest('.sec') : null;
     var hlNow = hlSec ? hlSec.style.display !== 'none' : true;
     if (hlNow !== hlShown) { hlShown = hlNow; moveHl(); }
-    var ckRow = cookieBtn && cookieBtn.closest ? cookieBtn.closest('.row') : null;
     if (ckRow && !cookieBox.hidden) cookieBox.hidden = !ckRow._hit;
   });
 
