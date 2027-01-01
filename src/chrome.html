@@ -1281,17 +1281,11 @@ host.appendChild(s);
       }
       kick();
     }
-    addEventListener('pointerdown', function (e) {
-      var cx = e.clientX, cy = e.clientY;
-      var btn = e.target && e.target.closest ? e.target.closest('button') : null;
-      if (btn) {
-        var r = btn.getBoundingClientRect();
-        cx = r.left + r.width / 2;
-        cy = r.bottom; // ripple from the button's bottom edge so it shows in the shader area
-      }
-      rippleAt(cx / innerWidth, 1.0 - cy / innerHeight, !!btn);
-    });
+    // Shader ripples only come from clicks on the bare Home background (the
+    // Home page relays those). Chrome-layer controls (toolbar, tabs, rail,
+    // panel) and the What's-new dialog never ripple the shader.
     window.ferrumRipple = function (x, yTop) {
+      if (!isHomePage) return;
       rippleAt(x, 1.0 - yTop, true);
     };
     window.ferrumTouch = function () { lastInteract = performance.now(); kick(); };

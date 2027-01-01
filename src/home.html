@@ -370,12 +370,25 @@ host.appendChild(s);
       s.addEventListener('animationend', function () { s.remove(); });
       setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
     }
+    // Only clicks that land on the bare shader background ripple the shader:
+    // the full-page centring column (.wrap) and the gaps inside the tile and
+    // bookmark rows. Clicks on UI (hero text, search, tiles, bookmark chips,
+    // the version update screen, dialog card/buttons) are ignored.
+    function isShaderBackground(t) {
+      if (!t || t.nodeType !== 1) return false;
+      if (t === document.body || t === document.documentElement) return true;
+      if (t.classList && t.classList.contains('wrap')) return true;
+      return t.id === 'grid' || t.id === 'bm' || t.id === 'bmRow';
+    }
     addEventListener('pointerdown', function (e) {
-      // the search bar ignores ripples
-      if (e.target && e.target.closest && e.target.closest('.search')) return;
-      send('ripple|' + e.clientX + ',' + e.clientY);
+      var t = e.target;
+      var updEl = document.getElementById('upd');
+      // the What's-new screen is modal: clicking anywhere on it leaves the shader alone
+      if (!(updEl && updEl.classList.contains('show')) && isShaderBackground(t)) {
+        send('ripple|' + e.clientX + ',' + e.clientY);
+      }
       if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-      var host = e.target && e.target.closest && e.target.closest('.tile, .bm-chip, .upd-x, .upd-ok');
+      var host = t && t.closest && t.closest('.tile, .bm-chip, .upd-x, .upd-ok');
       if (host && !host.disabled) spawnRipple(host, e);
     });
   })();
