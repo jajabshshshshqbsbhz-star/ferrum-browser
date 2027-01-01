@@ -154,7 +154,9 @@
     display: flex; align-items: flex-start; justify-content: center; padding-top: 8px;
     /* same vertical ramp as toolbar -> tab strip (top #1a1e24, seam #161a20 at 56px, foot #13161b) */
     background: linear-gradient(180deg, #1a1e24 0%, #161a20 62.2%, #13161b 100%);
-    -webkit-app-region: drag;
+    /* window dragging is handled in JS below (send('win|drag')): CSS
+       -webkit-app-region: drag made WebView2 recompute the window drag regions
+       on every tab / button animation, stalling input for 150-500 ms */
   }
   .cell {
     width: 40px; height: 40px;
@@ -162,7 +164,7 @@
     /* solid-ish corner backdrop — the corner is opaque, so a blur pass here was pure cost */
     background: rgba(20,23,27,.74);
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-    cursor: pointer; -webkit-app-region: no-drag;
+    cursor: pointer;
     transition: border-color .2s var(--ease-std), box-shadow .2s var(--ease-std), transform .3s var(--ease-spring);
   }
   .cell:hover {
@@ -187,9 +189,7 @@
     padding: 0 0 0 8px;
     background: linear-gradient(180deg, #1a1e24 0%, #161a20 100%);
     min-width: 0; /* let the 1fr grid column actually constrain the toolbar */
-    -webkit-app-region: drag;
   }
-  .bar > * { -webkit-app-region: no-drag; }
 
   /* compact, evenly weighted icon buttons for the bar */
   .nav { display: flex; gap: 3px; flex: none; margin-left: 0; }
@@ -403,10 +403,8 @@
     border-bottom: 1px solid var(--line);
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */
-    -webkit-app-region: drag;
   }
   .tabs::-webkit-scrollbar { display: none; }
-  .tabs > * { -webkit-app-region: no-drag; }
 
   .tab {
     flex: none; height: 28px; max-width: 176px; min-width: 112px;
@@ -840,7 +838,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.3.2</b></div>
+        <div class="sub">live from the rust core · <b id="panelVer">v0.3.5</b></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1327,30 +1325,28 @@ host.appendChild(s);
   // the Settings page can ask for the Fe Control panel
   window.ferrumOpenPanel = function () { togglePanel(true); };
 
-  bar.addEventListener('mousedown', function (e) {
-    if (e.button !== 0) return;
-    if (e.target.closest('button, input, .pill, .cell, .ram')) return;
-    send('win|drag');
-  });
-  bar.addEventListener('dblclick', function (e) {
-    if (e.target.closest('button, input, .pill, .cell, .ram')) return;
-    send('win|max');
-  });
-  // the frameless window can also be dragged / maximized from the empty parts
-  // of the tab strip and the corner block around the Fe cell
-  var cornerEl = document.querySelector('.corner');
-  cornerEl.addEventListener('mousedown', function (e) {
-    if (e.button !== 0 || e.target.closest('.cell')) return;
-    send('win|drag');
-  });
-  strip.addEventListener('mousedown', function (e) {
-    if (e.button !== 0 || e.target.closest('.tab, button')) return;
-    send('win|drag');
-  });
-  strip.addEventListener('dblclick', function (e) {
-    if (e.target.closest('.tab, button')) return;
-    send('win|max');
-  });
+  // the frameless window is dragged / maximized from the empty parts of the
+  // bar, the tab strip and the corner block around the Fe cell (plain JS, no
+  // CSS -webkit-app-region: see the comment on .corner). mousedown starts the
+  // native move loop, which swallows mouseup/click/dblclick, so double-click
+  // is detected from two quick mousedowns instead of a 'dblclick' event.
+  var dragLast = 0, dragX = 0, dragY = 0;
+  function wireDrag(el, ignore) {
+    el.addEventListener('mousedown', function (e) {
+      if (e.button !== 0 || e.target.closest(ignore)) return;
+      var now = performance.now();
+      if (now - dragLast < 450 && Math.abs(e.screenX - dragX) < 6 && Math.abs(e.screenY - dragY) < 6) {
+        dragLast = 0;
+        send('win|max');
+        return;
+      }
+      dragLast = now; dragX = e.screenX; dragY = e.screenY;
+      send('win|drag');
+    });
+  }
+  wireDrag(bar, '.nav, .center, .right, .win');
+  wireDrag(document.querySelector('.corner'), '.cell');
+  wireDrag(strip, '.tab, button');
 
   // address bar: never overwrite what the user is typing; apply the real URL
   // when the field loses focus. Esc cancels the edit.

@@ -10,7 +10,7 @@ Lean, dark, and in charge of its own resources —
 tabs that cost no RAM until you look at them, live CPU/RAM meters,
 and CPU/RAM limiters enforced by Windows itself.
 
-[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.3.2-c96b4a?style=for-the-badge)](../../releases/latest)
+[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.3.5-c96b4a?style=for-the-badge)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2a3038?style=for-the-badge)](LICENSE)
 
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows_10%2F11-0078D6)
@@ -82,7 +82,7 @@ The RAM meter shows exactly what Task Manager shows — the process tree's
 
 ## ⬇️ Download
 
-1. Grab **`Ferrum-v0.3.2-win64.zip`** from the [Releases](../../releases/latest) page
+1. Grab **`Ferrum-v0.3.5-win64.zip`** from the [Releases](../../releases/latest) page
 2. Unzip it and run `ferrum.exe` — no installer, no admin rights
 3. Requires **Windows 10 or 11** (uses the built-in WebView2 runtime;
    on an out-of-date Windows 10 you may need the one-time

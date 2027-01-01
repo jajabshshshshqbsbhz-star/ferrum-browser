@@ -3130,7 +3130,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.2";
+const APP_VERSION: &str = "0.3.5";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.
@@ -3367,27 +3367,6 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
         ],
     ),
     (
-        "0.3.5",
-        &[
-            (
-                "Search placeholder matches your engine",
-                "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
-            ),
-            (
-                "Built-in pages polish",
-                "History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover",
-            ),
-            (
-                "Fe Control polish",
-                "Live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel before switching tabs, disabled sliders brighten on hover",
-            ),
-            (
-                "Cleaner empty states",
-                "History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere",
-            ),
-        ],
-    ),
-    (
         "0.3.6",
         &[
             (
@@ -3555,6 +3534,51 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             (
                 "Deep performance pass",
                 "History builds its list once and filters by visibility (typing in the search box drops from ~43 ms per keystroke to under 1 ms, row removal is instant), the Home shader follows the display refresh with even pacing (72 fps on 144 Hz instead of uneven 48) and resumes exactly where it paused, the memory saver only trims when memory is actually high (tabs and the Settings page stay warm in light sessions), trimming runs off the UI thread, window resizing no longer re-syncs chrome on every pixel, the Fe Control panel blur pass is gone (it was invisible on its 95% opaque background), and startup cache cleanup only clears caches that grew past a cap so heavy sites load faster",
+            ),
+        ],
+    ),
+    (
+        "0.3.5",
+        &[
+            (
+                "No more input lag when opening tabs",
+                "The real cause of the 'everything takes 3 seconds' feeling was CSS title-bar drag regions: every tab animation made WebView2 recompute them, freezing the window and dropping input for 150-500 ms. Window dragging and double-click maximize are now handled in plain JavaScript, so keys land immediately (Ctrl+T responds in ~15 ms instead of ~450 ms) with every animation kept",
+            ),
+            (
+                "New tabs open instantly",
+                "The + button / Ctrl+T reuses a pre-warmed hidden Home tab instead of building one from scratch: the new tab adopts its ready view in ~7 ms (~40 ms at worst), keeps keyboard focus on the toolbar layer so rapid Ctrl+T never gets stuck, and the spare is quietly replenished in the background once the tab has painted",
+            ),
+            (
+                "Settings, History & Downloads open instantly",
+                "Built-in pages live in one reusable, pre-loaded sheet webview over the page you are on, with warm iframes ready to show: clicking Fe, Settings, History or Downloads no longer swaps the tab underneath or flashes blank, and switching to a ghost tab materializes its page right away",
+            ),
+            (
+                "One shared engine, faster page loads",
+                "Every tab and built-in page now shares a single WebView2 environment instead of booting a separate browser for each view, and startup cache cleanup only clears caches that grew past a cap so heavy sites load faster",
+            ),
+            (
+                "Fullscreen restore fixed, transition reworked",
+                "Clicking the maximize/restore button while fullscreen now leaves fullscreen cleanly and returns to the previous windowed or maximized size (the glyph and title match the state), and the F11 transition got a rework with a bigger toast just under the bar",
+            ),
+            (
+                "All Rust, top to bottom",
+                "The last non-Rust helper (wv2patch) was ported to Rust and is built by build.rs, so the whole repository is Rust",
+            ),
+            (
+                "Search placeholder matches your engine",
+                "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
+            ),
+            (
+                "Built-in pages polish",
+                "History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover",
+            ),
+            (
+                "Fe Control polish",
+                "Live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel and opens History in the built-in sheet, disabled sliders brighten on hover",
+            ),
+            (
+                "Cleaner empty states",
+                "History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere",
             ),
         ],
     ),
