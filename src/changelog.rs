@@ -262,103 +262,11 @@ pub(crate) const UPDATES: &[Release] = &[
     (
         "0.3.5",
         &[
-            (
-                "bolt",
-                "Tabs respond instantly",
-                "Ctrl+T lands in ~15 ms instead of freezing the window",
-            ),
-            (
-                "bolt",
-                "New tabs open instantly",
-                "A spare Home tab is always warm, so + is instant",
-            ),
-            (
-                "bolt",
-                "Built-in pages open instantly",
-                "One pre-loaded sheet carries all three — no blank flash",
-            ),
-            (
-                "bolt",
-                "One shared engine",
-                "One engine for everything; heavy sites load faster",
-            ),
-            (
-                "bug",
-                "Fullscreen restore fixed",
-                "Restore while fullscreen leaves it cleanly, glyph included",
-            ),
-            (
-                "code",
-                "All Rust, top to bottom",
-                "The last helper is Rust now — the whole repo is",
-            ),
-            (
-                "bug",
-                "No more black relaunch window",
-                "Relaunching focuses the open Ferrum instead of stacking a black one",
-            ),
-            (
-                "palette",
-                "Settings sidebar motion",
-                "The active pill glides on a spring, with a light sweep on click",
-            ),
-            (
-                "bug",
-                "Tab dragging fixed",
-                "Dragging no longer yanks the + button over other tabs",
-            ),
-            (
-                "ghost",
-                "Background tabs really ghost now",
-                "Leave a tab and its engine exits within seconds",
-            ),
-            (
-                "bug",
-                "A dozen small fixes",
-                "Typing lands after Ctrl+T, Esc behaves, downloads never ghost mid-flight",
-            ),
-            (
-                "search",
-                "Placeholder matches your engine",
-                "The search hint names your engine, live",
-            ),
-            (
-                "palette",
-                "Built-in pages polish",
-                "History and Downloads now match Settings exactly",
-            ),
-            ("gauge", "Fe Control polish", "Charts fill the card from second one"),
-            ("gift", "Cleaner empty states", "Empty pages tidy up; oxide selection everywhere"),
-            (
-                "keyboard",
-                "Tabs from the keyboard",
-                "Arrows, Home, End, Enter and Delete work on tabs",
-            ),
-            (
-                "bolt",
-                "Fast tab spamming",
-                "Ctrl+T / Ctrl+W spam keeps the strip instant",
-            ),
-            (
-                "zoom",
-                "Calibrated default zoom",
-                "Pages render 10% larger; Ctrl + wheel zooms too",
-            ),
-            (
-                "spark",
-                "What's-new dialog, rebuilt",
-                "An icon per change, cascading rows, sparks off the tag",
-            ),
-            (
-                "clock",
-                "History keeps up to 100,000 pages",
-                "10,000 by default — 500 before — up to 100k in Settings, always instant",
-            ),
-            (
-                "lock",
-                "Cookies, properly",
-                "See every site's cookies, delete one or all, optional wipe on exit — and logins truly survive closes",
-            ),
+            ("lock", "Cookies", "See every site's cookies, delete one or all, optional wipe on exit"),
+            ("clock", "History keeps 100,000 pages", "10,000 by default, up to 100k in Settings"),
+            ("bolt", "Tabs show they are loading", "A pulsing bead marks the working tab"),
+            ("ghost", "Ghosts leave sooner", "Leave a tab and its engine exits within seconds"),
+            ("bolt", "Faster everywhere", "Instant tabs, quicker sheets, leaner RAM"),
         ],
     ),
 ];
