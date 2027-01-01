@@ -665,9 +665,34 @@
         <div class="row">
           <div class="txt">
             <div class="t">Memory saver</div>
-            <div class="s">Tabs you aren't looking at turn back into ghosts — their page sleeps and the tab frees its RAM after about 5 seconds in the foreground, or within a couple of seconds once Ferrum is in the background. Click the tab to wake it up again.</div>
+            <div class="s">Tabs you aren't looking at turn back into ghosts - their page sleeps and the tab frees its RAM after about 2 seconds in the foreground (1 second in the background). Off keeps every tab warm and costs more RAM. Click a tab to wake it up again.</div>
           </div>
-          <div class="ctl"><span class="pillstat good"><b>On</b> automatic</span></div>
+          <div class="ctl">
+            <span class="state {{MEMORY_CLASS}}" id="memoryState"></span>
+            <button class="switch {{MEMORY_CLASS}}" id="swMemory" role="switch" aria-checked="{{MEMORY_ARIA}}" aria-label="Memory saver"><span class="knob"></span></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">GPU acceleration</div>
+            <div class="s">Hardware rendering for smoother pages, video and the Home glow. Off uses software rendering. Applies after Relaunch Ferrum.</div>
+          </div>
+          <div class="ctl">
+            <span class="state {{GPU_CLASS}}" id="gpuState"></span>
+            <button class="switch {{GPU_CLASS}}" id="swGpu" role="switch" aria-checked="{{GPU_ARIA}}" aria-label="GPU acceleration"><span class="knob"></span></button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Restart Ferrum</div>
+            <div class="s">Relaunch to apply GPU acceleration and other startup options - your open tabs come back.</div>
+          </div>
+          <div class="ctl">
+            <button class="btn" id="relaunchBtn">
+              <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.34 5.66M20 11V6m0 5h-5"/></svg>
+              Relaunch Ferrum
+            </button>
+          </div>
         </div>
       </div>
     </section>
@@ -691,6 +716,16 @@
             <div class="s">Page fade-ins, tab glow and the top-edge sweep. Follows Windows "Show animations" (reduce motion turns it off).</div>
           </div>
           <div class="ctl"><span class="pillstat"><b>On</b> system</span></div>
+        </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Home glow</div>
+            <div class="s">The reactive shader background on Home that follows your pointer and ripples on clicks. Off switches to the lightweight ambient background - saves GPU.</div>
+          </div>
+          <div class="ctl">
+            <span class="state {{SHADER_CLASS}}" id="shaderState"></span>
+            <button class="switch {{SHADER_CLASS}}" id="swShader" role="switch" aria-checked="{{SHADER_ARIA}}" aria-label="Home glow"><span class="knob"></span></button>
+          </div>
         </div>
       </div>
     </section>
@@ -826,7 +861,11 @@ host.appendChild(s);
   function paintState(key, on) {
     var st = document.getElementById(key === 'autofill' ? 'autofillState'
       : key === 'history' ? 'historyState'
-      : key === 'cookieclear' ? 'cookieClearState' : 'sessionState');
+      : key === 'cookieclear' ? 'cookieClearState'
+      : key === 'session' ? 'sessionState'
+      : key === 'gpu' ? 'gpuState'
+      : key === 'shader' ? 'shaderState'
+      : key === 'memorysaver' ? 'memoryState' : '');
     if (st) { st.textContent = on ? 'On' : 'Off'; st.classList.toggle('on', on); }
   }
   function wireSwitch(id, key) {
@@ -846,13 +885,19 @@ host.appendChild(s);
   wireSwitch('swHistory', 'history');
   wireSwitch('swSession', 'session');
   wireSwitch('swCookieClear', 'cookieclear');
+  wireSwitch('swGpu', 'gpu');
+  wireSwitch('swShader', 'shader');
+  wireSwitch('swMemory', 'memorysaver');
   // Rust calls this when the Fe Control panel flips a switch while Settings is
   // open, so the two UIs can never disagree
   window.ferrumApplySetting = function (key, on) {
     var el = key === 'autofill' ? document.getElementById('swAutofill')
       : key === 'history' ? document.getElementById('swHistory')
       : key === 'cookieclear' ? document.getElementById('swCookieClear')
-      : key === 'session' ? document.getElementById('swSession') : null;
+      : key === 'session' ? document.getElementById('swSession')
+      : key === 'gpu' ? document.getElementById('swGpu')
+      : key === 'shader' ? document.getElementById('swShader')
+      : key === 'memorysaver' ? document.getElementById('swMemory') : null;
     if (!el) return;
     el.classList.toggle('on', !!on);
     el.classList.toggle('off', !on);
@@ -1090,6 +1135,8 @@ host.appendChild(s);
   document.getElementById('openGitHub').onclick = function () {
     send('nav|https://github.com/jajabshshshshqbsbhz-star/ferrum');
   };
+  var relaunchBtn = document.getElementById('relaunchBtn');
+  if (relaunchBtn) relaunchBtn.onclick = function () { send('relaunch|'); };
   // jump to Home and pop the full What's-new changelog
   document.getElementById('viewWhatsNew').onclick = function () { send('whatsnew|'); };
   // close this sheet (button or Esc) - back to the page underneath
@@ -1495,6 +1542,9 @@ host.appendChild(s);
     window.ferrumApplySetting('history', !!o.history);
     window.ferrumApplySetting('session', !!o.session);
     window.ferrumApplySetting('cookieclear', !!o.cookieclear);
+    if (o.gpu !== undefined) window.ferrumApplySetting('gpu', !!o.gpu);
+    if (o.shader !== undefined) window.ferrumApplySetting('shader', !!o.shader);
+    if (o.memorysaver !== undefined) window.ferrumApplySetting('memorysaver', !!o.memorysaver);
     var eng = ['google', 'ddg', 'bing'][o.engine | 0] || 'google';
     segBtns.forEach(function (b) { b.classList.toggle('on', b.dataset.engine === eng); });
     moveSeg();

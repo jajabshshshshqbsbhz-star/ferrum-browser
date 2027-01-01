@@ -1575,17 +1575,19 @@ host.appendChild(s);
     };
   })();
 
+  // Settings -> Home glow is baked in at load ({{SHADER_ALLOWED}}) and follows
+  // stats.shader live afterwards. Off forces the cheap CSS ambient even on Home.
+  var shaderAllowed = {{SHADER_ALLOWED}};
+  function applyPageFx() { shaderApi.setPage(isHomePage && shaderAllowed); }
+
   // Start in Home mode right away (Ferrum always opens on Home). Rust's
   // ferrumPage() calls arrive on load / tab switches and keep it in sync.
   isHomePage = true;
-  shaderApi.setPage(true);
+  applyPageFx();
 
-  // Rust calls this whenever the active tab / page changes: "home" runs the
-  // WebGL shader, everything else ("web", "history", "settings") stops it and
-  // shows the cheap CSS ambient instead.
   window.ferrumPage = function (kind) {
     isHomePage = (kind === 'home');
-    shaderApi.setPage(isHomePage);
+    applyPageFx();
     var hb = document.getElementById('home');
     if (hb) hb.classList.toggle('on', isHomePage);
   };
@@ -2598,6 +2600,11 @@ host.appendChild(s);
     window.ferrumStats(s);
     window.ferrumRam(s.ram);
     window.ferrumFocus(fg);
+    // Settings -> Home glow toggle (live)
+    if (typeof s.shader === 'boolean' && s.shader !== shaderAllowed) {
+      shaderAllowed = s.shader;
+      applyPageFx();
+    }
     // keep the address-bar hint in sync with the search engine in Settings
     if (typeof s.engine === 'number' && s.engine !== lastEngineIdx) {
       lastEngineIdx = s.engine;

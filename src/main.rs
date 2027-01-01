@@ -38,8 +38,19 @@ const TABSTRIP_H: u32 = 34;
 const PANEL_W: u32 = 300;
 // --disk-cache-size caps the browser cache at 50 MB (default grew to 113 MB);
 // the Code Cache is also cleared at startup (see clean_webview_caches).
-const GPU_ARGS: &str =
+// GPU acceleration is a Settings toggle: it is read once here when the engine
+// environment is created (changing it applies after Relaunch Ferrum).
+const GPU_ARGS_ON: &str =
     "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache --ignore-gpu-blocklist --enable-gpu-rasterization --enable-zero-copy --enable-accelerated-2d-canvas";
+const GPU_ARGS_OFF: &str =
+    "--force-dark-mode --disk-cache-size=52428800 --disable-features=BackForwardCache --disable-gpu --disable-gpu-compositing";
+fn browser_args() -> &'static str {
+    if SETTING_GPU.load(Ordering::Relaxed) {
+        GPU_ARGS_ON
+    } else {
+        GPU_ARGS_OFF
+    }
+}
 /// 32x32 RGBA taskbar/window icon (Fe tile), generated at build time file.
 const ICON_RGBA: &[u8] = include_bytes!("icon32.rgba");
 // steel #171a1f - pages load on this, so reloads never flash white
@@ -99,7 +110,10 @@ enum Msg {
     WinMin,
     WinMax,
     WinClose,
-    /// F11 — toggle borderless fullscreen
+    /// Close gracefully, then start a fresh Ferrum process (applies startup
+    /// options such as GPU acceleration)
+    Relaunch,
+    /// F11 - toggle borderless fullscreen
     Fullscreen,
     Drag,
     Panel(bool),
@@ -419,7 +433,19 @@ fn main() -> wry::Result<()> {
     let s = window.inner_size();
     let (w, h) = (s.width, s.height);
 
-    let chrome_html = include_str!("chrome.html");
+    // Settings -> Home glow is baked into the chrome layer at load so a saved
+    // "off" starts straight in the ambient background (no first-second shader).
+    let chrome_html = fill_template(
+        include_str!("chrome.html"),
+        &[(
+            "SHADER_ALLOWED",
+            if SETTING_SHADER.load(Ordering::Relaxed) {
+                "true"
+            } else {
+                "false"
+            },
+        )],
+    );
     // init script = update-popup data (window.__FE_UPDATE__) + page hooks
     let init = format!("{}\n{}", update_popup_script(), init_script());
 
@@ -490,7 +516,7 @@ fn main() -> wry::Result<()> {
             .with_html(chrome_html)
             .with_transparent(true)
             .with_background_color(PAGE_BG)
-            .with_additional_browser_args(GPU_ARGS)
+            .with_additional_browser_args(browser_args())
             .with_ipc_handler(move |request: Request<String>| {
                 let body = request.body().clone();
                 let chrome = ch_slot.borrow().clone();
@@ -971,7 +997,7 @@ fn main() -> wry::Result<()> {
                 // one WebView2 evaluate per tick instead of three: the chrome
                 // layer's ferrumTick() fans out to stats + RAM pill + focus.
                 let stats = format!(
-                    "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{},\"engine\":{},\"ver\":\"{}\"}}",
+                    "{{\"cpu\":{:.2},\"ram\":{},\"priv\":{},\"shell\":{},\"procs\":{},\"job\":{},\"vault\":{},\"autofill\":{},\"history\":{},\"engine\":{},\"ver\":\"{}\",\"shader\":{}}}",
                     cpu,
                     ram,
                     priv_total,
@@ -982,7 +1008,8 @@ fn main() -> wry::Result<()> {
                     SETTING_AUTOFILL.load(Ordering::Relaxed),
                     SETTING_HISTORY.load(Ordering::Relaxed),
                     SEARCH_ENGINE.load(Ordering::Relaxed),
-                    APP_VERSION
+                    APP_VERSION,
+                    SETTING_SHADER.load(Ordering::Relaxed)
                 );
                 let _ = chrome_run.evaluate_script(&format!(
                     "window.ferrumTick && window.ferrumTick({}, {})",
@@ -1028,6 +1055,17 @@ fn main() -> wry::Result<()> {
                 // the engine settles and the process exits (losing the last tabs)
                 flush_session(&tabs_run);
                 begin_close(&window, &tabs_run, &sheet_run, &chrome_slot_run, &job_run);
+            }
+            Event::UserEvent(Msg::Relaunch) => {
+                // Settings -> Relaunch Ferrum: close gracefully (window hidden
+                // first), then start a fresh process. The new instance waits on
+                // the single-instance mutex until this one exits, so startup
+                // options (GPU acceleration, etc.) are re-read cleanly.
+                flush_session(&tabs_run);
+                begin_close(&window, &tabs_run, &sheet_run, &chrome_slot_run, &job_run);
+                if let Ok(exe) = std::env::current_exe() {
+                    let _ = std::process::Command::new(exe).spawn();
+                }
             }
             Event::UserEvent(Msg::Drag) => {
                 let _ = window.drag_window();
@@ -1577,7 +1615,12 @@ fn main() -> wry::Result<()> {
                             }
                             continue;
                         }
-                        if t.id != active && t.view.is_some() && !dl_busy.contains(&t.id) {
+                        // Memory saver off: inactive tabs stay warm (never ghosted)
+                        if SETTING_MEMORY.load(Ordering::Relaxed)
+                            && t.id != active
+                            && t.view.is_some()
+                            && !dl_busy.contains(&t.id)
+                        {
                             let idle = now.duration_since(t.last_active).as_secs();
                             let limit = match (fg, heavy) {
                                 (true, true) => GHOST_HEAVY_FG_IDLE,
@@ -2287,8 +2330,8 @@ fn sheet_shell_html() -> String {
            for(var k in frames)frames[k].style.display=(k===kind)?'block':'none';\n\
            enter(kind);\n\
          };\n\
-         window.__feSheetSettings=function(a,h,s,e,hl,cc){\n\
-           settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0,histlimit:hl|0,cookieclear:!!cc};\n\
+         window.__feSheetSettings=function(a,h,s,e,hl,cc,g,sh,ms){\n\
+           settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0,histlimit:hl|0,cookieclear:!!cc,gpu:!!g,shader:!!sh,memorysaver:!!ms};\n\
            var w=win('settings');\n\
            if(w&&w.__fePageSync){try{w.__fePageSync(settingsSync);}catch(err){}}\n\
            warm('settings');\n\
@@ -2344,13 +2387,16 @@ fn show_sheet_view(
                 let g = SETTINGS_GEN.load(Ordering::Relaxed);
                 if force || sh.set_gen != g {
                     js.push_str(&format!(
-                        "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{});",
+                        "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{},{},{},{});",
                         SETTING_AUTOFILL.load(Ordering::Relaxed),
                         SETTING_HISTORY.load(Ordering::Relaxed),
                         SETTING_SESSION.load(Ordering::Relaxed),
                         SEARCH_ENGINE.load(Ordering::Relaxed),
                         history_limit(),
-                        SETTING_COOKIE_CLEAR.load(Ordering::Relaxed)
+                        SETTING_COOKIE_CLEAR.load(Ordering::Relaxed),
+                        SETTING_GPU.load(Ordering::Relaxed),
+                        SETTING_SHADER.load(Ordering::Relaxed),
+                        SETTING_MEMORY.load(Ordering::Relaxed)
                     ));
                     sh.set_gen = g;
                 }
@@ -2446,7 +2492,7 @@ fn ensure_sheet_view(
         .with_focused(false)
         .with_background_color(PAGE_BG)
         .with_transparent(true)
-        .with_additional_browser_args(GPU_ARGS)
+        .with_additional_browser_args(browser_args())
         .with_ipc_handler(move |request: Request<String>| {
             let body = request.body().clone();
             let chrome = ch_cl.borrow().clone();
@@ -2527,6 +2573,10 @@ fn ensure_sheet_view(
                     // Settings -> View changes: bring up Home and pop the changelog
                     "whatsnew" => {
                         let _ = proxy_sh.send_event(Msg::OpenWhatsNew);
+                    }
+                    // Settings -> Relaunch Ferrum (applies startup options)
+                    "relaunch" => {
+                        let _ = proxy_sh.send_event(Msg::Relaunch);
                     }
                     "dlfile" => handle_dlfile(arg),
                     "shortcut" => {
@@ -2637,7 +2687,7 @@ fn materialize_tab(
         // hidden in the background, and an auto-focused spare stole the
         // keyboard from the tab the user was actually looking at
         .with_focused(false)
-        .with_additional_browser_args(GPU_ARGS)
+        .with_additional_browser_args(browser_args())
         // Downloads go to the user's Downloads folder with a unique name, and
         // the chrome layer gets a live "downloading / done" chip.
         .with_download_started_handler(move |url, path| {
@@ -4314,6 +4364,13 @@ static SETTING_SESSION: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 /// "Clear cookies on exit": wipe the jar while closing so every site signs out.
 static SETTING_COOKIE_CLEAR: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+/// "GPU acceleration": hardware rendering args (off = software). Takes effect
+/// after Relaunch Ferrum.
+static SETTING_GPU: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// "Home glow": the reactive Home shader (off = lightweight CSS ambient).
+static SETTING_SHADER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+/// "Memory saver": inactive tabs turn back into ghosts (off = keep them warm).
+static SETTING_MEMORY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
 /// 0 = Google, 1 = DuckDuckGo, 2 = Bing
 static SEARCH_ENGINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
@@ -4360,6 +4417,9 @@ fn load_settings() {
                     "cookieclear" => {
                         SETTING_COOKIE_CLEAR.store(on, std::sync::atomic::Ordering::Relaxed)
                     }
+                    "gpu" => SETTING_GPU.store(on, std::sync::atomic::Ordering::Relaxed),
+                    "shader" => SETTING_SHADER.store(on, std::sync::atomic::Ordering::Relaxed),
+                    "memorysaver" => SETTING_MEMORY.store(on, std::sync::atomic::Ordering::Relaxed),
                     "historylimit" => {
                         let n = v.trim().parse::<usize>().unwrap_or(HISTORY_LIMIT_DEFAULT);
                         HISTORY_LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
@@ -4381,7 +4441,7 @@ fn save_settings() {
     SETTINGS_GEN.fetch_add(1, Ordering::Relaxed);
     if let Some(p) = settings_file() {
         let text = format!(
-            "autofill={}\nhistory={}\nsession={}\nengine={}\nhistorylimit={}\ncookieclear={}\n",
+            "autofill={}\nhistory={}\nsession={}\nengine={}\nhistorylimit={}\ncookieclear={}\ngpu={}\nshader={}\nmemorysaver={}\n",
             SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed) as u8,
             SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) as u8,
             SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) as u8,
@@ -4391,7 +4451,10 @@ fn save_settings() {
                 _ => "google",
             },
             history_limit(),
-            SETTING_COOKIE_CLEAR.load(std::sync::atomic::Ordering::Relaxed) as u8
+            SETTING_COOKIE_CLEAR.load(std::sync::atomic::Ordering::Relaxed) as u8,
+            SETTING_GPU.load(std::sync::atomic::Ordering::Relaxed) as u8,
+            SETTING_SHADER.load(std::sync::atomic::Ordering::Relaxed) as u8,
+            SETTING_MEMORY.load(std::sync::atomic::Ordering::Relaxed) as u8
         );
         write_atomic(&p, text.as_bytes());
     }
@@ -4830,6 +4893,9 @@ fn handle_set(arg: &str) {
                 std::sync::atomic::Ordering::Relaxed,
             ),
             "cookieclear" => SETTING_COOKIE_CLEAR.store(on, std::sync::atomic::Ordering::Relaxed),
+            "gpu" => SETTING_GPU.store(on, std::sync::atomic::Ordering::Relaxed),
+            "shader" => SETTING_SHADER.store(on, std::sync::atomic::Ordering::Relaxed),
+            "memorysaver" => SETTING_MEMORY.store(on, std::sync::atomic::Ordering::Relaxed),
             "historylimit" => {
                 let n = v.parse::<usize>().unwrap_or(HISTORY_LIMIT_DEFAULT);
                 HISTORY_LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
@@ -4914,13 +4980,16 @@ fn broadcast_setting(sheet: &SharedSheet, _arg: &str) {
         && let Some(view) = &sh.view
     {
         let _ = view.evaluate_script(&format!(
-            "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{});",
+            "window.__feSheetSettings && window.__feSheetSettings({},{},{},{},{},{},{},{},{});",
             SETTING_AUTOFILL.load(Ordering::Relaxed),
             SETTING_HISTORY.load(Ordering::Relaxed),
             SETTING_SESSION.load(Ordering::Relaxed),
             SEARCH_ENGINE.load(Ordering::Relaxed),
             history_limit(),
-            SETTING_COOKIE_CLEAR.load(Ordering::Relaxed)
+            SETTING_COOKIE_CLEAR.load(Ordering::Relaxed),
+            SETTING_GPU.load(Ordering::Relaxed),
+            SETTING_SHADER.load(Ordering::Relaxed),
+            SETTING_MEMORY.load(Ordering::Relaxed)
         ));
         sh.set_gen = SETTINGS_GEN.load(Ordering::Relaxed);
     }
@@ -4959,6 +5028,9 @@ fn settings_page_html() -> String {
     let session = SETTING_SESSION.load(Relaxed);
     let engine = SEARCH_ENGINE.load(Relaxed);
     let cookie_clear = SETTING_COOKIE_CLEAR.load(Relaxed);
+    let gpu = SETTING_GPU.load(Relaxed);
+    let shader = SETTING_SHADER.load(Relaxed);
+    let memory = SETTING_MEMORY.load(Relaxed);
     let limit = history_limit();
     let vault_count = vault().len().to_string();
     fill_template(
@@ -4981,6 +5053,12 @@ fn settings_page_html() -> String {
             ("HL_10K", if limit == 10_000 { "on" } else { "" }),
             ("HL_50K", if limit == 50_000 { "on" } else { "" }),
             ("HL_100K", if limit == 100_000 { "on" } else { "" }),
+            ("GPU_CLASS", if gpu { "on" } else { "off" }),
+            ("GPU_ARIA", if gpu { "true" } else { "false" }),
+            ("SHADER_CLASS", if shader { "on" } else { "off" }),
+            ("SHADER_ARIA", if shader { "true" } else { "false" }),
+            ("MEMORY_CLASS", if memory { "on" } else { "off" }),
+            ("MEMORY_ARIA", if memory { "true" } else { "false" }),
         ],
     )
 }

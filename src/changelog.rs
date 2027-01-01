@@ -278,6 +278,7 @@ pub(crate) const UPDATES: &[Release] = &[
             ("tabs", "Open in a new tab", "Ctrl or middle-click Home tiles, bookmarks and history rows"),
             ("search", "Sharper History and Downloads", "Search highlights matches and starts fresh on reopen"),
             ("gauge", "Faster, steadier engine", "Vault warms off the launch path, leaner process accounting, honest limiter badge"),
+            ("gear", "More browser settings", "GPU acceleration, Memory saver and Home glow toggles, instant Auto trim and Relaunch Ferrum"),
         ],
     ),
 ];
