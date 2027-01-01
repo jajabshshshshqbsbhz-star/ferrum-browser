@@ -106,6 +106,27 @@
      burning GPU at 60fps: measured gpu-process 13.8% of a core while idle) */
   body.paused .edge::after { animation-play-state: paused; }
 
+  /* ---------- fullscreen toggle transition ---------- */
+  /* one fast bright sweep over the molten edge + a short bloom, then back to the normal sweep */
+  body.fs-enter .edge::after, body.fs-exit .edge::after { animation: fsSweep .8s var(--ease-dec); }
+  @keyframes fsSweep {
+    0% { transform: translateX(-110%); opacity: 0; }
+    14% { opacity: 1; }
+    100% { transform: translateX(433%); opacity: 0; }
+  }
+  body.fs-enter .edge { animation: fsEdge .9s var(--ease-dec); }
+  @keyframes fsEdge {
+    0% { box-shadow: 0 0 8px rgba(201,107,74,.40), 0 0 22px rgba(201,107,74,.22), 0 3px 26px rgba(201,107,74,.10); }
+    30% { box-shadow: 0 0 16px rgba(232,151,122,.78), 0 0 40px rgba(201,107,74,.46), 0 4px 42px rgba(201,107,74,.20); }
+    100% { box-shadow: 0 0 8px rgba(201,107,74,.40), 0 0 22px rgba(201,107,74,.22), 0 3px 26px rgba(201,107,74,.10); }
+  }
+  /* the chrome bars settle in after the window enters / leaves fullscreen */
+  body.fs-enter .corner, body.fs-enter .bar, body.fs-enter .tabs,
+  body.fs-exit .corner, body.fs-exit .bar, body.fs-exit .tabs { animation: fsTop .42s var(--ease-dec); }
+  body.fs-enter .rail, body.fs-exit .rail { animation: fsSide .42s var(--ease-dec); }
+  @keyframes fsTop { from { transform: translateY(-9px); opacity: .55; } to { transform: none; opacity: 1; } }
+  @keyframes fsSide { from { transform: translateX(-9px); opacity: .55; } to { transform: none; opacity: 1; } }
+
   /* ---------- corner: Fe cell ---------- */
   .corner {
     grid-area: 1 / 1 / 3 / 2;
@@ -326,6 +347,24 @@
   .findbar .fbtn svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s var(--ease); }
   .findbar .fbtn:hover { background: var(--steel-hi); color: var(--bone); box-shadow: none; }
   .findbar .fbtn:active svg { transform: scale(.85); }
+
+  /* ---------- fullscreen toast (right end of the tab strip, auto-hides) ---------- */
+  .fstoast {
+    position: fixed; top: 61px; right: 12px; z-index: 14;
+    height: 26px; padding: 0 9px 0 8px;
+    display: flex; align-items: center; gap: 7px;
+    background: rgba(27,31,37,.97);
+    border: 1px solid rgba(201,107,74,.52); border-radius: 9px;
+    box-shadow: 0 6px 18px rgba(0,0,0,.45), 0 0 22px rgba(201,107,74,.15), inset 0 1px 0 rgba(255,255,255,.06);
+    color: var(--bone); font: 600 11.5px "Segoe UI", system-ui, sans-serif; letter-spacing: .1px;
+    white-space: nowrap; pointer-events: none;
+    opacity: 0; visibility: hidden;
+    transform: translateY(-6px) scale(.94); transform-origin: right top;
+    transition: opacity .18s var(--ease-acc), transform .2s var(--ease-acc), visibility 0s linear .2s;
+  }
+  .fstoast.show { opacity: 1; visibility: visible; transform: none; transition: opacity .16s var(--ease-std), transform .36s var(--ease-spring), visibility 0s; }
+  .fstoast svg { width: 13px; height: 13px; flex: none; stroke: var(--oxide-hi); fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+  .fstoast kbd { font: 10px Consolas, "Cascadia Mono", monospace; color: var(--muted); border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; background: rgba(0,0,0,.22); }
 
   /* ---------- narrow windows: keep the toolbar on one line ---------- */
   @media (max-width: 920px) {
@@ -790,6 +829,12 @@
     <button class="fbtn" id="findPrev" title="Previous match (Shift+Enter)" aria-label="Previous match"><svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg></button>
     <button class="fbtn" id="findNext" title="Next match (Enter)" aria-label="Next match"><svg viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></svg></button>
     <button class="fbtn" id="findClose" title="Close (Esc)" aria-label="Close find"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <div class="fstoast" id="fsToast" role="status" aria-live="polite">
+    <svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+    <span>Fullscreen</span>
+    <kbd>F11 to exit</kbd>
   </div>
 
   <div class="rail" id="rail"></div>
@@ -1866,8 +1911,33 @@
   };
 
   // Rust keeps this in sync when F11 toggles fullscreen
+  // fullscreen toggle: a fast molten-edge sweep, the chrome bars settle in, and
+  // entering fullscreen pops a short "Fullscreen - F11 to exit" toast
   var isFullscreen = false;
-  window.ferrumFullscreen = function (on) { isFullscreen = !!on; };
+  var fsToast = document.getElementById('fsToast');
+  var fsToastTimer = 0, fsPulseTimer = 0;
+  function fsPulse(cls) {
+    document.body.classList.remove('fs-enter', 'fs-exit');
+    void document.body.offsetWidth; // restart the animations even on rapid toggles
+    document.body.classList.add(cls);
+    clearTimeout(fsPulseTimer);
+    fsPulseTimer = setTimeout(function () { document.body.classList.remove(cls); }, 950);
+  }
+  window.ferrumFullscreen = function (on) {
+    on = !!on;
+    if (on === isFullscreen) return;
+    isFullscreen = on;
+    fsPulse(on ? 'fs-enter' : 'fs-exit');
+    clearTimeout(fsToastTimer);
+    if (on) {
+      fsToast.classList.remove('show');
+      void fsToast.offsetWidth;
+      fsToast.classList.add('show');
+      fsToastTimer = setTimeout(function () { fsToast.classList.remove('show'); }, 2600);
+    } else {
+      fsToast.classList.remove('show');
+    }
+  };
 
   // Esc hierarchy: close the find bar, then the Fe Control panel
   // (built-in pages are tabs now — their own Esc clears search first)
