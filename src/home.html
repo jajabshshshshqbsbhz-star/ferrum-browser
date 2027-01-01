@@ -571,7 +571,15 @@ host.appendChild(s);
       ? '<span class="glyph">' + s[1] + '</span>'
       : '<span class="glyph txt" style="background:#101418;font-weight:700">W</span>';
     a.innerHTML = inner + '<span class="name">' + s[0] + '</span>';
-    a.onclick = function (e) { e.preventDefault(); send('nav|' + s[2]); };
+    a.onclick = function (e) {
+      e.preventDefault();
+      // Ctrl / Cmd click opens the tile in a new tab, like any link
+      if (e.ctrlKey || e.metaKey) { send('newnav|' + s[2]); return; }
+      send('nav|' + s[2]);
+    };
+    a.addEventListener('auxclick', function (e) {
+      if (e.button === 1) { e.preventDefault(); send('newnav|' + s[2]); } // middle-click
+    });
     grid.appendChild(a);
   });
 
@@ -887,11 +895,18 @@ host.appendChild(s);
           return;
         }
         e.preventDefault();
+        if (e.ctrlKey || e.metaKey) { send('newnav|' + b.u); return; }
         send('nav|' + b.u);
       };
+      a.addEventListener('auxclick', function (e) {
+        if (e.button === 1 && !e.target.closest('.bx')) { e.preventDefault(); send('newnav|' + b.u); }
+      });
       a.onkeydown = function (e) {
         // Enter on the remove button inside the chip deletes - it must not also navigate
-        if (e.key === 'Enter' && e.target === a) { e.preventDefault(); send('nav|' + b.u); }
+        if (e.key === 'Enter' && e.target === a) {
+          e.preventDefault();
+          send((e.ctrlKey || e.metaKey ? 'newnav|' : 'nav|') + b.u);
+        }
       };
       bmRow.appendChild(a);
     });

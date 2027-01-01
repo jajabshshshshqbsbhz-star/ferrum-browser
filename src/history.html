@@ -835,7 +835,17 @@ host.appendChild(s);
       removeEntry(row._u);
       return;
     }
-    send('nav|' + row._u);
+    // Ctrl / Cmd click opens the page in a new tab, like any link
+    if (ev.ctrlKey || ev.metaKey) send('newnav|' + row._u);
+    else send('nav|' + row._u);
+  });
+  // middle-click opens a history row in a new tab
+  list.addEventListener('auxclick', function (ev) {
+    if (ev.button !== 1) return;
+    var row = ev.target && ev.target.closest ? ev.target.closest('.hit') : null;
+    if (!row || !row._u || (ev.target.closest && ev.target.closest('.rm'))) return;
+    ev.preventDefault();
+    send('newnav|' + row._u);
   });
   list.addEventListener('keydown', function (ev) {
     if (ev.key !== 'Enter') return;

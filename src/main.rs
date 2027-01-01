@@ -2420,6 +2420,18 @@ fn ensure_sheet_view(
             let chrome = ch_cl.borrow().clone();
             if let Some((cmd, arg)) = body.split_once('|') {
                 match cmd {
+                    // Ctrl/middle-click on a History row: open it in a new tab
+                    // (the sheet closes like any tab switch)
+                    "newnav" => {
+                        let url = arg.trim();
+                        if !url.is_empty() {
+                            if let Some(c) = ch_cl.borrow().clone() {
+                                reset_find(&c, &tabs_cl, &sheet_cl);
+                            }
+                            let id = new_ghost_tab(&tabs_cl, Some(url));
+                            let _ = proxy_sh.send_event(Msg::TabSwitch(id));
+                        }
+                    }
                     // built-in pages: page links swap the sheet, URLs open in
                     // the active tab and close the sheet
                     "nav" => {
@@ -2760,6 +2772,18 @@ fn materialize_tab(
                         }
                         push_tabs(&ch_cl, &tabs_cl);
                         save_session(&tabs_cl);
+                    }
+                    // open a URL in a new visible tab (Ctrl/middle-click on a
+                    // Home tile, bookmark chip or History row)
+                    "newnav" => {
+                        let url = arg.trim();
+                        if !url.is_empty() {
+                            if let Some(c) = ch_cl.borrow().clone() {
+                                reset_find(&c, &tabs_cl, &sheet_cl);
+                            }
+                            let id = new_ghost_tab(&tabs_cl, Some(url));
+                            let _ = proxy_nav.send_event(Msg::TabSwitch(id));
+                        }
                     }
                     // built-in pages navigate their own tab (home page tiles,
                     // history entries, external links, ...)
