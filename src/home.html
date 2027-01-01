@@ -393,6 +393,13 @@
   // ---- pointer relay: the WebGL shader itself lives in the chrome layer
   // (chrome.html) and only runs while this Home page is the active tab ----
   (function () {
+    // Pointer events arrive in CSS pixels, but the page is zoomed (110% by
+    // default) and Windows may scale the display - the shell needs real
+    // device pixels to put the shader's light exactly under the cursor.
+    function devPx(e) {
+      var d = window.devicePixelRatio || 1;
+      return Math.round(e.clientX * d) + ',' + Math.round(e.clientY * d);
+    }
     var lpx = -1, lpy = -1, lastRelay = 0;
     addEventListener('pointermove', function (e) {
       var now = performance.now();
@@ -400,7 +407,7 @@
       if (Math.abs(e.clientX - lpx) + Math.abs(e.clientY - lpy) < 6) return;
       lastRelay = now;
       lpx = e.clientX; lpy = e.clientY;
-      send('pointer|' + e.clientX + ',' + e.clientY);
+      send('pointer|' + devPx(e));
     });
     function spawnRipple(host, e) {
       var r = host.getBoundingClientRect();
@@ -431,7 +438,7 @@ host.appendChild(s);
       var updEl = document.getElementById('upd');
       // the What's-new screen is modal: clicking anywhere on it leaves the shader alone
       if (!(updEl && updEl.classList.contains('show')) && isShaderBackground(t)) {
-        send('ripple|' + e.clientX + ',' + e.clientY);
+        send('ripple|' + devPx(e));
       }
       if (reduceMotionMq.matches) return;
       var host = t && t.closest && t.closest('.tile, .bm-chip, .upd-x, .upd-ok');
