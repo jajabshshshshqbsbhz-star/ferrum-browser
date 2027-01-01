@@ -165,7 +165,6 @@
   .bm-chip:active { transform: scale(.96); transition-duration: .06s; }
   .bm-chip:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   .bm-chip .bfav { width: 22px; height: 22px; border-radius: 6px; flex: none; position: relative; overflow: hidden; background: var(--steel-lo); display: flex; align-items: center; justify-content: center; }
-  .bm-chip .bfav img { width: 14px; height: 14px; position: relative; z-index: 1; display: block; }
   .bm-chip .bfav .bfb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 11px "Segoe UI", system-ui, sans-serif; }
   .bm-chip .bt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bm-chip .bx { flex: none; width: 18px; height: 18px; border-radius: 5px; background: transparent; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center; color: var(--muted); opacity: 0; transition: opacity .16s var(--ease-std), background .15s var(--ease-std), color .15s var(--ease-std), transform .26s var(--ease-spring); }
@@ -880,8 +879,7 @@
   window.ferrumBookmarks = function (list) {
     list = list || [];
     // tab switches / pageshow re-ask for bookmarks: only rebuild when the list
-    // actually changed - otherwise every chip replays its rise animation and
-    // reloads its favicon each time Home comes back
+    // actually changed - otherwise every chip replays its rise animation
     var sig = JSON.stringify(list);
     if (sig === bmSig) return;
     bmSig = sig;
@@ -899,17 +897,13 @@
       else a.style.animation = 'none'; // add/remove edits update instantly, no replay
       var hue = 0;
       for (var j = 0; j < host.length; j++) hue = (hue * 31 + host.charCodeAt(j)) % 360;
+      // local coloured letter tile (no remote favicon request per bookmark)
       a.innerHTML =
-        '<span class="bfav"><img alt="" loading="lazy" referrerpolicy="no-referrer" src="https://www.google.com/s2/favicons?sz=32&domain=' +
-        encodeURIComponent(host) + '"><span class="bfb" style="background:hsl(' + hue + ',26%,25%);color:hsl(' + hue + ',55%,78%)">' +
+        '<span class="bfav"><span class="bfb" style="background:hsl(' + hue + ',26%,25%);color:hsl(' + hue + ',55%,78%)">' +
         ((host.replace(/^www\./, '')[0] || '?').toUpperCase()) + '</span></span>' +
         '<span class="bt"></span>' +
         '<button class="bx" title="Remove bookmark" aria-label="Remove bookmark"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
       a.querySelector('.bt').textContent = b.t || host || b.u;
-      var img = a.querySelector('img');
-      var fb = a.querySelector('.bfb');
-      img.onload = function () { if (img.naturalWidth > 1) fb.style.display = 'none'; };
-      img.onerror = function () { img.style.display = 'none'; };
       a.onclick = function (e) {
         if (e.target.closest('.bx')) {
           e.preventDefault(); e.stopPropagation();

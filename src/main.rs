@@ -74,6 +74,9 @@ const SPARE_IDLE: u64 = 10;
 const SHEET_IDLE_FG: u64 = 45;
 const SHEET_IDLE_BG: u64 = 6;
 const SHEET_IDLE_HEAVY: u64 = 15;
+/// A shell that was only hover-prewarmed and never opened is dropped after
+/// this many seconds so a passing hover cannot hold a hidden renderer.
+const SHEET_PREWARM_IDLE: u64 = 10;
 /// How often the memory saver sweeps; private working set above this is "heavy".
 const MEMCHECK_EVERY: u64 = 3;
 const HEAVY_PRIVATE_BYTES: u64 = 384 * 1024 * 1024;
@@ -126,6 +129,9 @@ enum Msg {
     /// "downloads" | "close"). Sheets are NOT tabs - they overlay the content
     /// area; the active tab, its strip entry and its webview stay untouched.
     Sheet(String),
+    /// Hover / focus intent on a sheet opener: build the hidden sheet shell
+    /// now so the click opens an already-loaded shell (no-op when it exists).
+    SheetPrewarm,
     /// Navigate the active tab to a built-in page ("home" / "history" /
     /// "settings" / "downloads"). When the tab was a website its webview is
     /// dropped and rebuilt so the site's renderer exits right away (no
@@ -248,6 +254,10 @@ struct SheetState {
     /// last visibility / bounds pushed to the sheet webview
     shown: bool,
     bounds: (u32, u32),
+    /// true once a sheet has actually been shown in the current shell. A shell
+    /// that was only hover-prewarmed (never opened) is dropped quickly, so an
+    /// unused prewarm never holds a hidden renderer for the full warm window.
+    ever_shown: bool,
 }
 
 type SharedSheet = Rc<RefCell<SheetState>>;
@@ -474,6 +484,7 @@ fn main() -> wry::Result<()> {
         set_gen: 0,
         shown: false,
         bounds: (0, 0),
+        ever_shown: false,
     }));
 
     // ---- Job Object: kill-children-on-exit + real CPU/RAM limiters ----
@@ -532,7 +543,10 @@ fn main() -> wry::Result<()> {
                         // a sheet over the content area - not tabs; the same
                         // opener toggles its sheet closed.
                         "open" | "sheet" => {
-                            if matches!(arg, "settings" | "history" | "downloads" | "close") {
+                            if arg == "prewarm" {
+                                let _ = proxy_ch.send_event(Msg::SheetPrewarm);
+                            } else if matches!(arg, "settings" | "history" | "downloads" | "close")
+                            {
                                 let _ = proxy_ch.send_event(Msg::Sheet(arg.to_string()));
                             }
                         }
@@ -1105,6 +1119,28 @@ fn main() -> wry::Result<()> {
                     );
                 }
             }
+            Event::UserEvent(Msg::SheetPrewarm) => {
+                // Hover / keyboard-focus intent on a sheet opener (Fe cell,
+                // Downloads chip): build the hidden shell now so the click
+                // opens an already-loaded shell instead of paying the cold
+                // ~340 ms WebView creation on click. No-op when the shell
+                // already exists or is open; an unused prewarm is dropped
+                // quickly by the memory-saver sweep (SHEET_PREWARM_IDLE).
+                let need = {
+                    let sh = sheet_run.borrow();
+                    sh.view.is_none() && !sh.open
+                };
+                if need {
+                    let _ = ensure_sheet_view(
+                        &window,
+                        &tabs_run,
+                        &chrome_slot_run,
+                        &sheet_run,
+                        &view_ctx,
+                        &proxy_run,
+                    );
+                }
+            }
             Event::UserEvent(Msg::Sheet(kind)) => {
                 // Built-in pages (Settings / History / Downloads) are a sheet
                 // over the content area - not a tab. All three live pre-loaded
@@ -1168,6 +1204,7 @@ fn main() -> wry::Result<()> {
                             sh.kind = kind.clone();
                             sh.opened_at = std::time::Instant::now();
                             sh.last_used = std::time::Instant::now();
+                            sh.ever_shown = true;
                             sh.ready
                         };
                         reset_find(&chrome_run, &tabs_run, &sheet_run);
@@ -1186,6 +1223,12 @@ fn main() -> wry::Result<()> {
                 // trusted to land (an evaluate before this moment would be
                 // silently dropped into a blank document). Both data pushes
                 // run on a worker: the shell itself embeds empty placeholders.
+                // A shell that was only hover-prewarmed and is NOT being shown
+                // stops here: no worker parse or 15 MB evaluate until opened
+                // (show_sheet_view starts the same fetch for the chosen page).
+                if !sheet_run.borrow().open {
+                    return;
+                }
                 let (need_hist, need_dl) = {
                     let mut sh = sheet_run.borrow_mut();
                     let h = !sh.hist_fetch;
@@ -1645,6 +1688,9 @@ fn main() -> wry::Result<()> {
                             SHEET_IDLE_BG
                         } else if heavy {
                             SHEET_IDLE_HEAVY
+                        } else if !sh.ever_shown {
+                            // hover-prewarmed but never opened: drop quickly
+                            SHEET_PREWARM_IDLE
                         } else {
                             SHEET_IDLE_FG
                         };
@@ -2617,7 +2663,9 @@ fn ensure_sheet_view(
         // first layout only has to flip visibility when the panel is closed
         sh.shown = false;
         sh.bounds = (cw, chh);
-        // NOTE: no history prefetch here — the shell document hasn't run its
+        // the idle clock for a hover-prewarmed shell starts at creation
+        sh.last_used = std::time::Instant::now();
+        // NOTE: no history prefetch here - the shell document hasn't run its
         // script yet, so an early push would evaluate into a void and be
         // silently dropped (the History page would sit in its loading state
         // forever). Msg::SheetReady — fired once the shell's hooks exist —

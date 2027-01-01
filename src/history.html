@@ -292,7 +292,6 @@
     transition: transform .3s var(--ease-spring), border-color .2s var(--ease-std);
   }
   .hit:hover .fav { transform: scale(1.08); border-color: rgba(201,107,74,.38); }
-  .fav img { width: 16px; height: 16px; display: block; position: relative; z-index: 1; }
   .fav .fb {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     font: 600 12px "Segoe UI", system-ui, sans-serif; z-index: 0;
@@ -520,6 +519,11 @@
     return n;
   }
 
+  // Local coloured host tile only (same look as the tab strip's tiles): a
+  // remote favicon service would fire one network request per host on every
+  // History open / search rebuild - hundreds of requests on a long history -
+  // and hand every visited host to a third party. This renders offline and
+  // costs no network or image decode.
   function favNode(host) {
     var wrap = el('div', 'fav');
     var fb = el('span', 'fb', ((host || '?').replace(/^www\./, '')[0] || '?').toUpperCase());
@@ -527,15 +531,6 @@
     for (var i = 0; i < (host || '').length; i++) hue = (hue * 31 + host.charCodeAt(i)) % 360;
     fb.style.background = 'hsl(' + hue + ', 26%, 25%)';
     fb.style.color = 'hsl(' + hue + ', 55%, 78%)';
-    if (host) {
-      var img = document.createElement('img');
-      img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
-      img.referrerPolicy = 'no-referrer';
-      img.onload = function () { if (img.naturalWidth > 1) fb.style.display = 'none'; };
-      img.onerror = function () { img.style.display = 'none'; };
-      img.src = 'https://www.google.com/s2/favicons?sz=32&domain=' + encodeURIComponent(host);
-      wrap.appendChild(img);
-    }
     wrap.appendChild(fb);
     return wrap;
   }

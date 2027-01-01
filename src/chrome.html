@@ -52,7 +52,9 @@
   #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
   /* Off the Home page the WebGL shader is stopped and hidden; this cheap
      compositor-only ambient (two soft gradient blobs drifting on transform)
-     takes its place — no WebGL, no per-frame JS, no fragment shader. */
+     takes its place - no WebGL, no per-frame JS, no fragment shader.
+     Translation + opacity only: a scale() keyframe makes Chromium re-raster
+     the huge gradient layer every frame, which cost more GPU than the shader. */
   .ambient {
     position: fixed; inset: 0; z-index: 0; display: none; overflow: hidden;
     background: #101216; pointer-events: none;
@@ -70,12 +72,17 @@
     background: radial-gradient(circle, rgba(86,116,150,.20) 0%, rgba(86,116,150,.08) 36%, rgba(86,116,150,0) 68%);
     animation: ambB 36s ease-in-out infinite alternate;
   }
-  @keyframes ambA { from { transform: translate3d(0,0,0) scale(1); } to { transform: translate3d(10vmax,6vmax,0) scale(1.14); } }
-  @keyframes ambB { from { transform: translate3d(0,0,0) scale(1.06); } to { transform: translate3d(-9vmax,-5vmax,0) scale(1); } }
-  body.offhome .ambient { display: block; }
+  @keyframes ambA { from { transform: translate3d(0,0,0); opacity: .82; } to { transform: translate3d(10vmax,6vmax,0); opacity: 1; } }
+  @keyframes ambB { from { transform: translate3d(0,0,0); opacity: 1; } to { transform: translate3d(-9vmax,-5vmax,0); opacity: .78; } }
+  /* The ambient only belongs on Home while the shader isn't running (Home
+     glow off or no WebGL). On any other page the page / sheet webview covers
+     the chrome layer, so the blobs are invisible there - keeping their
+     infinite animations running still forced the GPU process to composite
+     the full window at 60 fps for nothing (measured ~25% of a core). */
+  body.ambient-on .ambient { display: block; }
   body.offhome #bg { display: none; }
-  /* GPU context lost: fall back to the cheap CSS ambient instead of black */
-  body.nogl .ambient { display: block; }
+  /* GPU context lost on Home: fall back to the cheap CSS ambient instead of black */
+  body.nogl:not(.offhome) .ambient { display: block; }
   body.nogl #bg { display: none; }
   body.paused .ambient::before, body.paused .ambient::after { animation-play-state: paused; }
   @media (prefers-reduced-motion: reduce) {
@@ -107,14 +114,21 @@
       rgba(255,246,235,.95) 72%,
       rgba(255,204,166,.22) 90%,
       transparent 100%);
-    animation: edgesweep 5.8s cubic-bezier(.42,.05,.58,.95) infinite;
+    /* The sweep is on demand: edgeSweep() in JS adds .sweeping for one glint
+       every ~12 s. An always-on infinite animation kept the compositor
+       presenting 60 fps even on a completely static page (measured ~20% of a
+       core in the GPU process while the window sat frontmost and idle). */
+    opacity: 0;
     will-change: transform;
   }
-  /* 433% of a 24% width ends fully past the right edge -> seamless loop */
+  .edge.sweeping::after {
+    opacity: 1;
+    animation: edgesweep 1.8s cubic-bezier(.42,.05,.58,.95) both;
+  }
+  /* 433% of a 24% width ends fully past the right edge -> seamless pass */
   @keyframes edgesweep { from { transform: translateX(-100%); } to { transform: translateX(433%); } }
-  /* when Ferrum is not the foreground window, freeze all always-on compositor
-     animations too (the shader pauses via ferrumFocus; these were still
-     burning GPU at 60fps: measured gpu-process 13.8% of a core while idle) */
+  /* when Ferrum is not the foreground window the ambient freezes too (the
+     shader pauses via ferrumFocus; the sweep timer skips while paused) */
   body.paused .edge::after { animation-play-state: paused; }
 
   /* ---------- fullscreen toggle transition ---------- */
@@ -1358,11 +1372,15 @@
     var lastDraw = -1000, lastInteract = -10000;
     var onHome = true;      // set by shaderApi.setPage (Rust -> ferrumPage)
     var running = false, blurred = false, timerId = 0, activeMode = false;
-    // Timer-driven pacing (72 fps while interacting, ~8 fps idle). A continuous
+    // Timer-driven pacing (72 fps while interacting, ~5 fps idle). A continuous
     // requestAnimationFrame loop starved WebView2's host ExecuteScript calls
     // (chrome UI updates took 200-900 ms while the pointer was active); timers
     // keep the same draw cadence without monopolising the frame scheduler.
+    // The slow drift of the shader still reads as smooth at 5 fps when idle -
+    // the first pointer move snaps straight back to the 72 fps cadence - and
+    // it nearly halves the GPU/renderer time the glowing Home screen costs.
     var ACTIVE_MS = 1000 / 72;
+    var IDLE_MS = 200;
     var nextAt = 0;
     // animation clock keeps running across pause/resume without jumping ahead
     var stoppedAt = 0;
@@ -1412,7 +1430,7 @@
       var now = performance.now();
       if (!isActive(now)) {
         activeMode = false;
-        timerId = setTimeout(idleTick, Math.max(8, 125 - (now - lastDraw)));
+        timerId = setTimeout(idleTick, Math.max(8, IDLE_MS - (now - lastDraw)));
         return;
       }
       lastDraw = now;
@@ -1430,7 +1448,7 @@
       lastDraw = now;
       draw(now);
       if (reduced) { running = false; activeMode = false; return; }
-      timerId = setTimeout(idleTick, 125);
+      timerId = setTimeout(idleTick, IDLE_MS);
     }
     // start / resume / interaction: draw right away, then follow ACTIVE_MS
     function kick() {
@@ -1577,7 +1595,14 @@
   // Settings -> Home glow is baked in at load ({{SHADER_ALLOWED}}) and follows
   // stats.shader live afterwards. Off forces the cheap CSS ambient even on Home.
   var shaderAllowed = {{SHADER_ALLOWED}};
-  function applyPageFx() { shaderApi.setPage(isHomePage && shaderAllowed); }
+  function applyPageFx() {
+    var shaderWanted = isHomePage && shaderAllowed;
+    shaderApi.setPage(shaderWanted);
+    // The CSS ambient shows only on Home when the shader isn't running. On
+    // every other page it sits behind the opaque page / sheet webview, so
+    // animating it there was pure GPU work for an invisible background.
+    document.body.classList.toggle('ambient-on', isHomePage && !shaderWanted);
+  }
 
   // Start in Home mode right away (Ferrum always opens on Home). Rust's
   // ferrumPage() calls arrive on load / tab switches and keep it in sync.
@@ -2344,6 +2369,19 @@
   };
   // click while Downloads is showing = close it (same toggle as the Fe cell)
   dlBtn.onclick = function () { send('open|downloads'); };
+  // Hover / keyboard-focus intent: start building the hidden Settings /
+  // History / Downloads shell while the pointer is still on its opener, so
+  // the click opens an already-loaded shell instead of paying the cold
+  // WebView creation on click. Rust ignores it when the shell exists and
+  // drops an unused prewarm after a few seconds.
+  function prewarmSheet(el) {
+    if (!el) return;
+    el.addEventListener('pointerenter', function () { send('sheet|prewarm'); });
+    el.addEventListener('focus', function () { send('sheet|prewarm'); });
+  }
+  prewarmSheet(cellEl);
+  prewarmSheet(dlBtn);
+  prewarmSheet(document.getElementById('histBtn'));
 
   // ---------- find in page (Ctrl+F) ----------
   var findbar = document.getElementById('findbar');
@@ -2930,6 +2968,24 @@
     };
     render();
   })();
+
+  // ---- molten top edge: one glint every ~12 s instead of an always-on loop --
+  // A single 1.8 s pass lets the compositor go idle the rest of the time.
+  // Skipped while the window is unfocused/hidden or reduced motion is on; the
+  // fullscreen transitions keep their own bright sweep on .edge::after.
+  var edgeEl = document.querySelector('.edge');
+  if (edgeEl) {
+    edgeEl.addEventListener('animationend', function () { edgeEl.classList.remove('sweeping'); });
+    (function edgeSweep() {
+      var ready = !document.hidden && !reduceMotionMq.matches && !document.body.classList.contains('paused') && !isFullscreen;
+      if (ready) {
+        edgeEl.classList.remove('sweeping');
+        void edgeEl.offsetWidth;
+        edgeEl.classList.add('sweeping');
+      }
+      setTimeout(edgeSweep, ready ? 12000 : 2000);
+    })();
+  }
 
   var pourTimer = null, autoOff = null;
   function showPour(on) {
