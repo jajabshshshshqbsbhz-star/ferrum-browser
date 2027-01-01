@@ -38,9 +38,10 @@ actually enforces.
 ### 👻 Ghost tabs
 A tab you haven't looked at doesn't exist as an engine process — it's just
 state. The web view is only created the moment a tab becomes active, so
-opening ten tabs costs the RAM of one until you actually view them. When
-Ferrum is in the background, tabs you haven't viewed in a minute are put back
-to sleep automatically (they reload instantly when you click them).
+opening ten tabs costs the RAM of one until you actually view them. Tabs you
+leave turn back into ghosts automatically — about 15 seconds after you switch
+away while Ferrum is in front, and within a few seconds once Ferrum is in the
+background (sooner in a heavy session). Click a ghost tab and it wakes up.
 
 ### 🎛️ Fe Control
 A built-in panel with live CPU and RAM meters, a one-click **Trim RAM**

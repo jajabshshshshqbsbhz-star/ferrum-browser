@@ -451,6 +451,10 @@ fn main() -> wry::Result<()> {
                                     reset_find(c, &tabs_ch, &sheet_ch);
                                 }
                                 nav_active(&tabs_ch, arg, chrome.as_deref(), &sheet_ch);
+                                // hand the keyboard back to the page (address bar Enter / Home button)
+                                if let Some(c) = &chrome {
+                                    focus_visible(c, &tabs_ch, &sheet_ch);
+                                }
                             }
                         }
                         "back" => {
@@ -463,6 +467,9 @@ fn main() -> wry::Result<()> {
                                 with_active(&tabs_ch, |v| {
                                     let _ = v.go_back();
                                 });
+                                if let Some(c) = &chrome {
+                                    focus_visible(c, &tabs_ch, &sheet_ch);
+                                }
                             }
                         }
                         "forward" => {
@@ -473,6 +480,9 @@ fn main() -> wry::Result<()> {
                                 with_active(&tabs_ch, |v| {
                                     let _ = v.go_forward();
                                 });
+                                if let Some(c) = &chrome {
+                                    focus_visible(c, &tabs_ch, &sheet_ch);
+                                }
                             }
                         }
                         "reload" => {
@@ -965,6 +975,7 @@ fn main() -> wry::Result<()> {
                     }
                     let s = window.inner_size();
                     layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                    focus_visible(&chrome_run, &tabs_run, &sheet_run);
                 }
             }
             Event::UserEvent(Msg::OpenWhatsNew) => {

@@ -822,7 +822,7 @@
     </div>
   </div>
 
-  <div class="tabs" id="tabstrip">
+  <div class="tabs" id="tabstrip" role="tablist" aria-label="Tabs">
     <button class="newtab" id="newtab" title="New tab (Ctrl+T)" aria-label="New tab">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
     </button>
@@ -1439,7 +1439,9 @@ host.appendChild(s);
     var k = (e.key || '').toLowerCase();
     var code = e.code || '';
     var name = '';
-    if (e.key === 'F5' && !mod) name = 'reload';
+    if (e.altKey && !mod && e.key === 'ArrowLeft') name = 'back';
+    else if (e.altKey && !mod && e.key === 'ArrowRight') name = 'forward';
+    else if (e.key === 'F5' && !mod) name = 'reload';
     else if (e.key === 'F11' && !mod) name = 'fullscreen';
     else if (mod && e.key === 'Tab') name = e.shiftKey ? 'prevtab' : 'nexttab';
     else if (mod && e.shiftKey && k === 't') name = 'reopen';
