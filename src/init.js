@@ -6,6 +6,22 @@
     try { window.ipc.postMessage(m); }
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
+  // This script runs at document-start, when the root/head elements may not
+  // exist yet (early frames, about:blank docs). An unguarded
+  // `document.documentElement.classList` here used to throw and abort the rest
+  // of the script (shortcuts relay, scrollbars, fade-in, autofill watch).
+  function feRoot() { return document.head || document.documentElement; }
+  function feWhenRoot(fn) {
+    if (document.documentElement) { try { fn(); } catch (e) {} return; }
+    try {
+      var mo = new MutationObserver(function () {
+        if (!document.documentElement) return;
+        try { mo.disconnect(); } catch (e) {}
+        try { fn(); } catch (e) {}
+      });
+      mo.observe(document, { childList: true });
+    } catch (e) {}
+  }
 
   // ---- load state -> the tab's dot + the molten edge --------------------
   // Fires once per real page load (SPA route changes don't refire it).
@@ -197,7 +213,9 @@
       } catch (e) {
         try { var st = document.createElement('style'); st.textContent = CSS; root.appendChild(st); } catch (e2) {}
       }
-      (document.documentElement || document).appendChild(host);
+      var fsHostRoot = document.body || document.documentElement;
+      if (!fsHostRoot) { host = null; return; }
+      fsHostRoot.appendChild(host);
       toast = root.querySelector('.fs');
       window.addEventListener('resize', place);
       place();
@@ -258,24 +276,33 @@
   // Ferrum dark pages: color-scheme dark (scrollbars, controls, and sites
   // like Google/YouTube that follow it natively), guaranteed dark
   // background on search engines so results never flash white
-  try { document.documentElement.style.colorScheme = 'dark'; } catch (e) {}
+  feWhenRoot(function () {
+    try { document.documentElement.style.colorScheme = 'dark'; } catch (e) {}
+  });
   if (/(^|\.)google\.[^/]+$|(^|\.)bing\.com$|(^|\.)duckduckgo\.com$/.test(location.hostname)) {
     var dg = document.createElement('style');
     dg.textContent = 'html{background:#14171b !important} body{background:#14171b !important}';
-    (document.head || document.documentElement).appendChild(dg);
+    feWhenRoot(function () { var r = feRoot(); if (r) r.appendChild(dg); });
     // (dark rendering handled browser-side via --force-dark-mode; CSP blocks in-page tricks)
   }
 
-  // gentle settle-in on full page loads — no hard pop when paint lands
-  if (true) { // fades always on — user explicitly requested animation
+  // gentle settle-in on full page loads - no hard pop when paint lands
+  if (true) { // fades always on - user explicitly requested animation
     var feStyle = document.createElement('style');
     feStyle.textContent =
       'html.fe-init{opacity:0} html{transition:opacity .6s cubic-bezier(.22,1,.36,1)}';
-    document.documentElement.classList.add('fe-init');
-    (document.head || document.documentElement).appendChild(feStyle);
+    var feStart = function () {
+      var de = document.documentElement;
+      if (!de) return;
+      if (document.readyState !== 'complete') de.classList.add('fe-init');
+      (document.head || de).appendChild(feStyle);
+    };
+    if (document.documentElement) feStart();
+    else feWhenRoot(feStart);
     window.addEventListener('load', function () {
       requestAnimationFrame(function () {
-        document.documentElement.classList.remove('fe-init');
+        var de = document.documentElement;
+        if (de) de.classList.remove('fe-init');
       });
     });
   }
@@ -295,13 +322,13 @@
     '::-webkit-scrollbar-thumb:active{background-color:#e8977a}',
     '::selection{background:rgba(201,107,74,.55)}'
   ].join('');
-  (document.head || document.documentElement).appendChild(fc);
+  feWhenRoot(function () { var r = feRoot(); if (r) r.appendChild(fc); });
 
   if (location.hostname === 'youtube.com' || location.hostname === 'www.youtube.com') {
     var css = document.createElement('style');
     css.textContent =
       'ytd-rich-shelf-renderer[is-shorts], ytd-reel-shelf-renderer { display: none !important; }';
-    (document.head || document.documentElement).appendChild(css);
+    feWhenRoot(function () { var r = feRoot(); if (r) r.appendChild(css); });
 
     function pausePreviews() {
       document.querySelectorAll('video').forEach(function (v) {
@@ -312,10 +339,12 @@
     }
     pausePreviews();
     var pending = null;
-    new MutationObserver(function () {
-      if (pending) return;
-      pending = setTimeout(function () { pending = null; pausePreviews(); }, 250);
-    }).observe(document.documentElement, { childList: true, subtree: true });
+    feWhenRoot(function () {
+      new MutationObserver(function () {
+        if (pending) return;
+        pending = setTimeout(function () { pending = null; pausePreviews(); }, 250);
+      }).observe(document.documentElement, { childList: true, subtree: true });
+    });
   }
 
   // ---- password autofill (vault imported from Chrome's exported CSV) ----
@@ -366,7 +395,9 @@
     // watch for late-rendered sign-in forms only until the page has been asked
     if (!asked) {
       mo = new MutationObserver(check);
-      mo.observe(document.documentElement, { childList: true, subtree: true });
+      feWhenRoot(function () {
+        if (!asked && mo) mo.observe(document.documentElement, { childList: true, subtree: true });
+      });
     }
   })();
 })();

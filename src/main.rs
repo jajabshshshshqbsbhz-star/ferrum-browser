@@ -1590,8 +1590,11 @@ fn main() -> wry::Result<()> {
                 }
             }
             Event::UserEvent(Msg::TabClose(id)) => {
-                close_sheet(&sheet_run);
+                // only closing the tab the user is looking at dismisses an open
+                // sheet - closing a background tab must not interrupt Settings /
+                // Downloads / History
                 if tabs_run.borrow().active == id {
+                    close_sheet(&sheet_run);
                     reset_find(&chrome_run, &tabs_run, &sheet_run);
                 }
                 {

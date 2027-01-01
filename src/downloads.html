@@ -502,6 +502,9 @@ host.appendChild(s);
   window.__fePageReset = function () {
     restoreClear();
     clearBtn.disabled = false;
+    // reopening the sheet starts fresh - no stale search filter left over
+    // (History and Settings clear theirs in __fePageReset too)
+    if (q && q.value) { q.value = ''; query = ''; render(); }
   };
   window.__fePageEnter = function () {
     var els = document.querySelectorAll('.shell, .top');
