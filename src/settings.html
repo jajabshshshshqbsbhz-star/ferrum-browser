@@ -1333,6 +1333,9 @@ host.appendChild(s);
   };
   window.__fePageReset = function () {
     resetClearBtn();
+    // cookie panel left open? pull fresh counts — Rust no longer pushes the
+    // jar unprompted, enumerating it is free until someone looks at it
+    if (cookieBox && !cookieBox.hidden) send('cookies|list');
     if (q.value) {
       q.value = '';
       q.dispatchEvent(new Event('input'));

@@ -125,9 +125,11 @@ pub(crate) fn list_domains<F: FnOnce(Vec<String>) + 'static>(
     }
 }
 
-/// Delete every cookie whose site matches `site` (a key from `group_sites`),
-/// then `then()` — the Settings page refreshes its list from it.
-pub(crate) fn delete_site<F: FnOnce() + 'static>(
+/// Delete every cookie whose site matches `site` (a key from `group_sites`)
+/// and hand the caller the per-site rows that REMAIN — one enumeration does
+/// the delete and the refresh together (two fewer COM round-trips than
+/// delete-then-relist).
+pub(crate) fn delete_site<F: FnOnce(Vec<(String, usize)>) + 'static>(
     mgr: &ICoreWebView2CookieManager,
     site: &str,
     then: F,
@@ -137,33 +139,40 @@ pub(crate) fn delete_site<F: FnOnce() + 'static>(
     let then = std::rc::Rc::new(std::cell::RefCell::new(Some(then)));
     let t2 = then.clone();
     let handler = GetCookiesCompletedHandler::create(Box::new(move |res, list| {
+        let mut domains = Vec::new();
         if res.is_ok()
             && let Some(list) = list
         {
             unsafe {
                 let mut n = 0u32;
                 if list.Count(&mut n).is_ok() {
+                    domains.reserve(n as usize);
                     for i in 0..n {
                         let Ok(c) = list.GetValueAtIndex(i) else {
                             continue;
                         };
                         let d = cookie_domain(&c);
-                        if !d.is_empty() && site_key(&d) == key {
+                        if d.is_empty() {
+                            continue;
+                        }
+                        if site_key(&d) == key {
                             let _ = mgr2.DeleteCookie(&c);
+                        } else {
+                            domains.push(d);
                         }
                     }
                 }
             }
         }
         if let Some(f) = t2.borrow_mut().take() {
-            f();
+            f(group_sites(&domains));
         }
         Ok(())
     }));
     if unsafe { mgr.GetCookies(&windows_core::HSTRING::new(), &handler) }.is_err()
         && let Some(f) = then.borrow_mut().take()
     {
-        f();
+        f(Vec::new());
     }
 }
 
