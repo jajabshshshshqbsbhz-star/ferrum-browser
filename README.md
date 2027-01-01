@@ -141,6 +141,11 @@ wv2patch icon wv2\msedgewebview2.exe icon.ico
 - [ ] Per-site dark mode toggle
 - [ ] Custom speed-dial tiles
 
+## 👥 Contributors
+
+- [jajabshshshshqbsbhz-star](https://github.com/jajabshshshshqbsbhz-star) — creator, design, testing
+- **DeepSeek Flash 1214** — code, optimization, debugging
+
 ## 📄 License
 
 Ferrum is released under the [MIT License](LICENSE).
