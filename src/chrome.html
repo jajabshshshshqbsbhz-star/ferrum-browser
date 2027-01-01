@@ -257,6 +257,9 @@
     box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 0 0 3px rgba(201,107,74,.16), var(--glow), 0 0 28px rgba(201,107,74,.20);
   }
   .pill > svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 1.9; margin-right: 9px; flex: none; transition: stroke .2s var(--ease-std), transform .34s var(--ease-spring); }
+  /* secure pages get a quiet green lock, plain http a steel globe, empty a search glass */
+  .pill > svg[data-kind="lock"] { stroke: #7fae7a; }
+  .pill > svg[data-kind="globe"] { stroke: #9fb0c2; }
   .pill:focus-within > svg { stroke: var(--oxide-hi); transform: scale(1.12); }
   input {
     flex: 1; min-width: 0;
@@ -362,13 +365,18 @@
     transition: opacity .16s var(--ease-acc), transform .18s var(--ease-acc), visibility 0s linear .18s;
   }
   .findbar.open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity .16s var(--ease-std), transform .3s var(--ease-dec), visibility 0s; }
-  .findbar > svg { width: 13px; height: 13px; stroke: var(--muted); fill: none; stroke-width: 2; flex: none; margin-right: 3px; }
+  .findbar:focus-within {
+    border-color: rgba(201,107,74,.55);
+    box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05), 0 0 20px rgba(201,107,74,.18);
+  }
+  .findbar > svg { width: 13px; height: 13px; stroke: var(--muted); fill: none; stroke-width: 2; flex: none; margin-right: 3px; transition: stroke .2s var(--ease-std), transform .3s var(--ease-spring); }
+  .findbar:focus-within > svg { stroke: var(--oxide-hi); }
   .findbar input {
-    width: 148px; flex: none; background: transparent; border: none; outline: none;
+    width: 156px; flex: none; background: transparent; border: none; outline: none;
     font: 12px Consolas, "Cascadia Mono", monospace; color: var(--bone);
   }
   .findbar input::placeholder { color: var(--muted); }
-  .findbar .fcount { flex: none; font: 11px Consolas, monospace; color: var(--muted); min-width: 46px; text-align: right; margin: 0 2px; white-space: nowrap; }
+  .findbar .fcount { flex: none; font: 11px Consolas, monospace; color: var(--muted); min-width: 44px; text-align: center; margin: 0 2px; padding: 1px 5px; border-radius: 5px; background: rgba(11,14,17,.55); border: 1px solid rgba(255,255,255,.05); white-space: nowrap; }
   .findbar .fcount.warn { color: var(--warn); }
   .findbar .fbtn { width: 24px; height: 22px; border-radius: 6px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
   .findbar .fbtn svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s var(--ease); }
@@ -421,6 +429,11 @@
   }
   .tscroll::-webkit-scrollbar { display: none; }
   .tabs::-webkit-scrollbar { display: none; }
+  /* when the row overflows, the clipped edge fades softly instead of cutting
+     a tab off hard (classes are toggled by updateStripFade in JS) */
+  .tscroll.fade-l { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22px); mask-image: linear-gradient(90deg, transparent 0, #000 22px); }
+  .tscroll.fade-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent 100%); }
+  .tscroll.fade-l.fade-r { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); }
 
   .tab {
     flex: none; height: 28px; max-width: 176px; min-width: 112px;
@@ -1806,7 +1819,15 @@ host.appendChild(s);
       // make sure the active tab is fully visible inside the strip
       keepActiveTabVisible();
     }
+    updateStripFade();
   };
+  // fade the clipped edges of the tab row only when there is more to scroll
+  function updateStripFade() {
+    var max = strip.scrollWidth - strip.clientWidth;
+    strip.classList.toggle('fade-l', strip.scrollLeft > 2);
+    strip.classList.toggle('fade-r', max - strip.scrollLeft > 2);
+  }
+  strip.addEventListener('scroll', updateStripFade, { passive: true });
   // scroll the active tab fully into view inside the scrollable row
   var keepActiveTabVisible = function () {
     if (tabDrag && tabDrag.started) return;
@@ -1825,7 +1846,7 @@ host.appendChild(s);
   addEventListener('resize', function () {
     if (keepOnResize) return;
     keepOnResize = true;
-    requestAnimationFrame(function () { keepOnResize = false; keepActiveTabVisible(); });
+    requestAnimationFrame(function () { keepOnResize = false; keepActiveTabVisible(); updateStripFade(); });
   });
   // keyboard: arrows / Home / End walk the tabs, Enter or Space opens, Delete closes
   strip.addEventListener('keydown', function (e) {
