@@ -982,10 +982,20 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(Msg::Modal(open)) => {
                 // modal lives in the chrome webview (behind the content webview):
-                // hide the page while it's open so the modal is really on top
+                // hide the page while it's open so the modal is really on top.
+                // The page is hidden first; only then does the chrome layer
+                // fade the dialog in (ferrumModalShown) - otherwise the dialog
+                // fades in over the page (it is visible through the
+                // transparent Home page) and when closing the page reappears
+                // before the fade-out finished.
                 tabs_run.borrow_mut().modal_open = open;
                 let s = window.inner_size();
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                if open {
+                    let _ = chrome_run.evaluate_script(
+                        "window.ferrumModalShown && window.ferrumModalShown()",
+                    );
+                }
             }
             Event::UserEvent(Msg::Sheet(kind)) => {
                 // Built-in pages (Settings / History / Downloads) are a sheet

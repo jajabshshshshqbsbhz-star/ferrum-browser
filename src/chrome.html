@@ -2411,7 +2411,32 @@ host.appendChild(s);
     function (v) { return (v / 1024).toFixed(1) + ' GB'; },
     function (v) { LIM_ON.ram = v !== null; send(v === null ? 'limit|ram:off' : 'limit|ram:' + v); });
 
-  // CPU limit — 10% is the lowest allowed; going under asks first
+  // ---- modal handshake with Rust ----------------------------------------
+  // Warning dialogs live in the chrome layer BEHIND the page webview (the
+  // Home page is transparent over it), so Rust hides the page while one is
+  // open (win|modal1) and shows it again after (win|modal0). To keep the fade
+  // clean: the dialog fades in only once the page is really hidden (Rust
+  // replies ferrumModalShown), and the page comes back only after the
+  // fade-out has finished - otherwise the dialog overlaps the page mid-fade.
+  var modalShownCb = null;
+  window.ferrumModalShown = function () {
+    if (modalShownCb) { var f = modalShownCb; modalShownCb = null; f(); }
+  };
+  function openModal(modal, onShown) {
+    modalShownCb = function () { modal.classList.add('show'); if (onShown) onShown(); };
+    send('win|modal1');
+    // safety: if the shell never replies, still show the dialog
+    setTimeout(function () {
+      if (modalShownCb) { var f = modalShownCb; modalShownCb = null; f(); }
+    }, 160);
+  }
+  function closeModal(modal, onClosed) {
+    modal.classList.remove('show');
+    // .modal fades over 180ms - let it finish before the page comes back
+    setTimeout(function () { send('win|modal0'); if (onClosed) onClosed(); }, 195);
+  }
+
+  // CPU limit - 10% is the lowest allowed; going under asks first
   (function () {
     var sw = document.getElementById('cpuSw');
     var row = document.getElementById('cpuRow');
@@ -2420,19 +2445,6 @@ host.appendChild(s);
     var modal = document.getElementById('warnModal');
     var on = false;
     var allowedBelow10 = false;
-    // modal lives in the chrome webview, behind the content webview:
-    // Rust hides the content view while it's open so the prompt is on top
-    function showWarn() {
-      modal.classList.add('show');
-      send('win|modal1');
-      var no = document.getElementById('warnNo');
-      if (no) no.focus(); // keyboard lands on the safe choice
-    }
-    function hideWarn() {
-      modal.classList.remove('show');
-      if (modal.contains(document.activeElement)) document.activeElement.blur();
-      send('win|modal0');
-    }
     // clicking the dimmed backdrop cancels, like any dialog (Esc is handled globally)
     modal.addEventListener('click', function (e) { if (e.target === modal) document.getElementById('warnNo').click(); });
     // keep Tab between the two dialog buttons while it is open
@@ -2444,6 +2456,17 @@ host.appendChild(s);
     });
 
     var hint = document.getElementById('cpuHint');
+    function showWarn() {
+      openModal(modal, function () {
+        var no = document.getElementById('warnNo');
+        if (no) no.focus(); // keyboard lands on the safe choice
+      });
+    }
+    function hideWarn() {
+      closeModal(modal, function () {
+        if (modal.contains(document.activeElement)) document.activeElement.blur();
+      });
+    }
     function render() {
       row.classList.toggle('on', on);
       sw.classList.toggle('on', on);
@@ -2513,15 +2536,15 @@ host.appendChild(s);
     var allowedBelow100 = false;
     var hintTimer = 0;
     function showWarn() {
-      modal.classList.add('show');
-      send('win|modal1');
-      var no = document.getElementById('atWarnNo');
-      if (no) no.focus();
+      openModal(modal, function () {
+        var no = document.getElementById('atWarnNo');
+        if (no) no.focus();
+      });
     }
     function hideWarn() {
-      modal.classList.remove('show');
-      if (modal.contains(document.activeElement)) document.activeElement.blur();
-      send('win|modal0');
+      closeModal(modal, function () {
+        if (modal.contains(document.activeElement)) document.activeElement.blur();
+      });
     }
     modal.addEventListener('click', function (e) { if (e.target === modal) document.getElementById('atWarnNo').click(); });
     modal.addEventListener('keydown', function (e) {
