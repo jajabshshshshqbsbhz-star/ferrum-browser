@@ -199,6 +199,10 @@
     .side .item { flex: none; white-space: nowrap; gap: 7px; padding: 7px 11px; font-size: 13px; }
     .side .item svg { width: 15px; height: 15px; }
     .side .item.active { background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03)); box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08); }
+    /* chips clipped at either edge fade softly (classes toggled in JS) */
+    .side.ovf-l { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px); mask-image: linear-gradient(90deg, transparent 0, #000 26px); }
+    .side.ovf-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%); mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%); }
+    .side.ovf-l.ovf-r { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); }
   }
 
   /* ---------- sections + cards ---------- */
@@ -1125,6 +1129,19 @@ host.appendChild(s);
   var links = Array.prototype.slice.call(document.querySelectorAll('.side .item'));
   var secs = links.map(function (a) { return document.getElementById(a.dataset.sec); });
   var sideNav = document.getElementById('nav');
+  // narrow layout: the sidebar turns into a horizontal chip bar - fade clipped edges
+  (function () {
+    function upd() {
+      if (!sideNav) return;
+      var max = sideNav.scrollWidth - sideNav.clientWidth;
+      if (max <= 1) { sideNav.classList.remove('ovf-l', 'ovf-r'); return; }
+      sideNav.classList.toggle('ovf-l', sideNav.scrollLeft > 2);
+      sideNav.classList.toggle('ovf-r', max - sideNav.scrollLeft > 2);
+    }
+    if (sideNav) sideNav.addEventListener('scroll', upd, { passive: true });
+    addEventListener('resize', upd);
+    upd();
+  })();
   var sideInd = document.getElementById('sideInd');
   var sideSheen = sideInd ? sideInd.querySelector('.side-sheen') : null;
   var q = document.getElementById('q');

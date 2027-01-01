@@ -186,6 +186,10 @@
     .side .item { flex: none; width: auto; white-space: nowrap; gap: 8px; padding: 7px 11px; }
     .side .item .dl { flex: none; }
     .side .item .dot { margin: 0 2px 0 0; }
+    /* chips clipped at either edge fade softly (classes toggled in JS) */
+    .side.ovf-l { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px); mask-image: linear-gradient(90deg, transparent 0, #000 26px); }
+    .side.ovf-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%); mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%); }
+    .side.ovf-l.ovf-r { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); }
   }
 
   /* ---------- main ---------- */
@@ -528,6 +532,16 @@ host.appendChild(s);
       e.preventDefault();
     }
   }, { passive: false });
+  // narrow layout: the chip bar fades whichever edge is clipped
+  function updateSideFade() {
+    if (!sideBar) return;
+    var max = sideBar.scrollWidth - sideBar.clientWidth;
+    if (max <= 1) { sideBar.classList.remove('ovf-l', 'ovf-r'); return; }
+    sideBar.classList.toggle('ovf-l', sideBar.scrollLeft > 2);
+    sideBar.classList.toggle('ovf-r', max - sideBar.scrollLeft > 2);
+  }
+  if (sideBar) sideBar.addEventListener('scroll', updateSideFade, { passive: true });
+  addEventListener('resize', updateSideFade);
 
   // Rows are rendered in CHUNKS: the full match list is computed over the
   // in-memory DATA in one fast scan (100,000 pages ≈ a few ms), but only the
@@ -616,6 +630,7 @@ host.appendChild(s);
     clearBtn.style.display = DATA.length ? '' : 'none';
     if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
     rebuildRows();
+    updateSideFade();
   }
 
   // ---- matching + chunked rendering ----
