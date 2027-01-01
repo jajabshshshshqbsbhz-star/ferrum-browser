@@ -235,6 +235,12 @@
   #back:hover svg { transform: translateX(-2px); }
   #fwd:hover svg { transform: translateX(2px); }
   #reload:hover svg { transform: rotate(90deg); }
+  /* while the active page loads, Reload becomes Stop (X) */
+  #reload .st-ico { display: none; }
+  #reload.stop .rl-ico { display: none; }
+  #reload.stop .st-ico { display: inline; }
+  #reload.stop:hover { color: var(--oxide-hi); }
+  #reload.stop:hover svg { transform: scale(1.1); }
   #home:hover svg { transform: translateY(-2px); }
   #gauge:hover svg { transform: rotate(-10deg); }
   .win button svg { transition: transform .34s var(--ease-spring); }
@@ -920,7 +926,7 @@
     <div class="nav">
       <button id="back" title="Back (Alt+Left)" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <button id="fwd" title="Forward (Alt+Right)" aria-label="Forward"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
-      <button id="reload" title="Reload (Ctrl+R)" aria-label="Reload"><svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 10-2.34 5.66M20 11V6m0 5h-5"/></svg></button>
+      <button id="reload" title="Reload (Ctrl+R)" aria-label="Reload"><svg viewBox="0 0 24 24"><path class="rl-ico" d="M20 11a8 8 0 10-2.34 5.66M20 11V6m0 5h-5"/><path class="st-ico" d="M7 7l10 10M17 7L7 17"/></svg></button>
       <button id="home" title="Home" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M3 11.5L12 4l9 7.5"/><path d="M5.5 10v10h4.5v-5.5h4V20h4.5V10"/></svg></button>
     </div>
     <div class="center">
@@ -1141,7 +1147,16 @@ host.appendChild(s);
 
   document.getElementById('back').onclick = function () { send('back|'); };
   document.getElementById('fwd').onclick = function () { send('forward|'); };
-  document.getElementById('reload').onclick = function () { send('reload|'); };
+  document.getElementById('reload').onclick = function () {
+    if (this.classList.contains('stop')) {
+      send('stop|');
+      // clear the visual loading state right away: a stopped page never
+      // fires its DOMContentLoaded load|0
+      if (activeTabId) window.ferrumTabLoad(activeTabId, false);
+      return;
+    }
+    send('reload|');
+  };
   document.getElementById('home').onclick = function () { send('nav|home'); };
   // Fe cell = Settings: opens the Settings sheet over the current page; clicking
   // it again while Settings is showing closes it (back to the page underneath).
@@ -1761,6 +1776,15 @@ host.appendChild(s);
   // per-tab load state straight from the pages (init.js): drives the tile's
   // pulsing bead and — for the tab you're on — the molten-edge pour
   var loadingTabs = {};
+  var reloadBtn = document.getElementById('reload');
+  function updateReloadBtn() {
+    if (!reloadBtn) return;
+    var busy = !!(activeTabId && loadingTabs[activeTabId]);
+    if (reloadBtn.classList.contains('stop') === busy) return;
+    reloadBtn.classList.toggle('stop', busy);
+    reloadBtn.title = busy ? 'Stop loading' : 'Reload (Ctrl+R)';
+    reloadBtn.setAttribute('aria-label', busy ? 'Stop loading' : 'Reload');
+  }
   window.ferrumTabLoad = function (id, on) {
     loadingTabs[id] = !!on;
     var rec = tabEls[id];
@@ -1768,7 +1792,7 @@ host.appendChild(s);
       rec.loading = !!on;
       rec.el.classList.toggle('loading', rec.loading);
     }
-    if (id === activeTabId) showPour(!!on);
+    if (id === activeTabId) { showPour(!!on); updateReloadBtn(); }
   };
   window.ferrumTabs = function (tabs) {
     var keep = {};
@@ -1856,6 +1880,7 @@ host.appendChild(s);
     }
     updateStripFade();
     updateTabInd();
+    updateReloadBtn();
   };
   // the single active-tab underline slides between tabs (compositor-only):
   // x/width come from the active tab's layout slot in the scrolled row

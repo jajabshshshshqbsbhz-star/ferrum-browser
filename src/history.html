@@ -303,6 +303,12 @@
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     transition: color .15s var(--ease);
   }
+  /* search-term highlight inside history rows */
+  .hit .t mark, .hit .s mark {
+    background: rgba(201,107,74,.34); color: #fff;
+    border-radius: 3px; padding: 0 1px;
+    box-shadow: 0 0 8px rgba(201,107,74,.18);
+  }
   .hit:hover .t { color: var(--oxide-hi); }
   .hit .s {
     font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px;
@@ -589,6 +595,21 @@ host.appendChild(s);
     }
   }
 
+  // search-term highlighting inside a row, built with DOM nodes (never
+  // innerHTML - titles and URLs come from pages)
+  function hlText(parent, text, q) {
+    if (!q || !text) { parent.textContent = text || ''; return; }
+    var lower = text.toLowerCase(), from = 0, at;
+    while ((at = lower.indexOf(q, from)) !== -1) {
+      if (at > from) parent.appendChild(document.createTextNode(text.slice(from, at)));
+      var m = document.createElement('mark');
+      m.textContent = text.slice(at, at + q.length);
+      parent.appendChild(m);
+      from = at + q.length;
+    }
+    if (from < text.length) parent.appendChild(document.createTextNode(text.slice(from)));
+  }
+
   function makeRow(e) {
     var row = el('div', 'hit');
     row.tabIndex = 0;
@@ -597,9 +618,14 @@ host.appendChild(s);
     row._u = e.u;
     row.appendChild(favNode(e.h));
     var meta = el('div', 'meta');
-    meta.appendChild(el('div', 't', e.t || e.u));
-    var sub = (e.h || '') + (e.ts ? '  ·  ' + timeStr(e.ts) : '');
-    meta.appendChild(el('div', 's', sub));
+    var qv = state.q.trim().toLowerCase();
+    var tEl = el('div', 't');
+    hlText(tEl, e.t || e.u, qv);
+    meta.appendChild(tEl);
+    var sEl = el('div', 's');
+    hlText(sEl, e.h || '', qv);
+    if (e.ts) sEl.appendChild(document.createTextNode('  ·  ' + timeStr(e.ts)));
+    meta.appendChild(sEl);
     row.appendChild(meta);
     var rm = el('button', 'rm');
     rm.title = 'Remove from history';

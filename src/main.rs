@@ -568,6 +568,16 @@ fn main() -> wry::Result<()> {
                                 reload_active(&tabs_ch, chrome.as_deref());
                             }
                         }
+                        // Stop button (same spot as Reload while the active
+                        // page is still loading)
+                        "stop" => {
+                            if !sheet_ch.borrow().open {
+                                with_active(&tabs_ch, |v| {
+                                    let _ = v
+                                        .evaluate_script("try { window.stop(); } catch (e) {}");
+                                });
+                            }
+                        }
                         // Find bar (chrome layer) drives the visible page's
                         // highlighter - the sheet when it is open, else the tab
                         "find" => {
