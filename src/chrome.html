@@ -1427,7 +1427,10 @@ host.appendChild(s);
   }
   wireDrag(bar, '.nav, .center, .right, .win');
   wireDrag(document.querySelector('.corner'), '.cell');
-  wireDrag(strip, '.tab, button');
+  // the whole tab strip (#tabstrip, not just the inner scroller #tscroll) -
+  // after the + button the strip is empty space, and that has to drag the
+  // window (it stopped working when the scroller shrank to its content)
+  wireDrag(document.getElementById('tabstrip'), '.tab, button');
 
   // address bar: never overwrite what the user is typing; apply the real URL
   // when the field loses focus. Esc cancels the edit.
