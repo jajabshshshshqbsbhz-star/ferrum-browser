@@ -77,8 +77,8 @@
   /* ---------- top bar ---------- */
   .top {
     position: sticky; top: 0; z-index: 10;
-    display: flex; align-items: center; gap: 18px;
-    padding: 18px 36px 16px;
+    display: flex; align-items: center; gap: 16px;
+    padding: 15px 32px 13px;
     /* opaque gradient instead of backdrop-filter — no blur pass on every scroll frame */
     background: linear-gradient(180deg, rgba(16,18,22,.985) 84%, rgba(16,18,22,0));
   }
@@ -122,14 +122,14 @@
   /* ---------- shell ---------- */
   .shell {
     max-width: 1120px; margin: 0 auto;
-    padding: 20px 36px 70px;
-    display: grid; grid-template-columns: 216px 1fr; gap: 34px;
+    padding: 16px 32px 60px;
+    display: grid; grid-template-columns: 216px 1fr; gap: 28px;
     align-items: start;
   }
-  .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
+  .side { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 3px; }
   .side .lbl {
     font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
-    color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
+    color: var(--muted); text-transform: uppercase; padding: 4px 11px 7px;
   }
   /* sliding active marker: one layer that flows between items (no double
      highlight, no gradient snap, no flash). The spring motion lives in JS (it
@@ -137,7 +137,7 @@
      the layer: oxide glass tint, the glowing left bar that travels with it,
      and the "moving" bloom while it is in flight. */
   .side-ind {
-    position: absolute; left: 0; right: 0; top: 0; height: 36px; z-index: 0;
+    position: absolute; left: 0; right: 0; top: 0; height: 34px; z-index: 0;
     border-radius: 9px; pointer-events: none; overflow: hidden;
     background: linear-gradient(90deg, rgba(201,107,74,.23) 0%, rgba(201,107,74,.10) 46%, rgba(201,107,74,.035) 100%);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 0 0 1px rgba(201,107,74,.22), 0 0 18px rgba(201,107,74,.08);
@@ -161,7 +161,7 @@
   .side .item {
     position: relative; overflow: hidden;
     display: flex; align-items: center; gap: 10px;
-    padding: 9px 12px; border-radius: 9px;
+    padding: 8px 11px; border-radius: 9px;
     color: var(--muted); text-decoration: none; font-size: 13.5px;
     background: transparent;
     -webkit-user-drag: none;
@@ -175,7 +175,7 @@
   .side .item.active { color: var(--bone); }
   .side .item.active svg { stroke: var(--oxide-hi); filter: drop-shadow(0 0 5px rgba(201,107,74,.5)); }
   .side-foot {
-    margin-top: 16px; padding: 10px 12px 0; border-top: 1px solid rgba(255,255,255,.06);
+    margin-top: 12px; padding: 8px 11px 0; border-top: 1px solid rgba(255,255,255,.06);
     font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; letter-spacing: .3px;
   }
   /* narrow window: the sidebar becomes one scrollable row of chips above the content
@@ -197,7 +197,7 @@
   /* ---------- sections + cards ---------- */
   .main { min-width: 0; }
   /* page title block */
-  .page-title { margin: 4px 2px 24px; }
+  .page-title { margin: 2px 2px 18px; }
   .pt-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .autosave {
     display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px;
@@ -222,9 +222,9 @@
   .totop:hover { border-color: var(--oxide); color: var(--oxide-hi); box-shadow: 0 10px 26px rgba(0,0,0,.45), var(--glow), var(--bloom-soft); }
   .totop:active { transform: scale(.88); transition-duration: .05s; }
   .page-title h1 { font-size: 26px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
-  .page-title p { font-size: 13px; color: var(--muted); margin-top: 6px; }
-  .sec { margin-bottom: 40px; scroll-margin-top: 86px; } /* clears the sticky top bar */
-  .sec .head { display: flex; align-items: center; gap: 11px; margin: 0 2px 13px; }
+  .page-title p { font-size: 13px; color: var(--muted); margin-top: 5px; }
+  .sec { margin-bottom: 32px; scroll-margin-top: 78px; } /* clears the sticky top bar */
+  .sec .head { display: flex; align-items: center; gap: 11px; margin: 0 2px 11px; }
   .hicon {
     width: 28px; height: 28px; border-radius: 9px; flex: none;
     display: flex; align-items: center; justify-content: center;
@@ -248,7 +248,7 @@
   .card:hover { border-color: rgba(255,255,255,.14); }
   .row {
     display: flex; align-items: center; gap: 20px;
-    padding: 17px 20px;
+    padding: 14px 18px;
     transition: background .16s var(--ease);
   }
   .row + .row { border-top: 1px solid rgba(255,255,255,.06); }
