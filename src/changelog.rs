@@ -467,6 +467,14 @@ pub(crate) const UPDATES: &[(&str, &[(&str, &str)])] = &[
                 "Tabs from the keyboard",
                 "With a tab focused, the arrow keys, Home and End move between tabs, Enter opens one and Delete closes it. Also tidied the wording on empty History and on missing downloads",
             ),
+            (
+                "Fast tab spamming",
+                "Rapid Ctrl+T / Ctrl+W keeps the tab strip instant: the page behind the surviving tab is built once when the burst settles instead of once per tab. The new-tab button no longer sits on top of tabs when the strip is crowded",
+            ),
+            (
+                "Calibrated default zoom",
+                "Pages render 10% larger by default and that size is the new 100%: no zoom chip at rest, Ctrl+0 returns to it. Ctrl + mouse wheel now zooms too, in the same 10% steps",
+            ),
         ],
     ),
 ];

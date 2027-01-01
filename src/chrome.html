@@ -401,9 +401,17 @@
       radial-gradient(300px 46px at 3% 0%, rgba(201,107,74,.055), transparent 72%),
       linear-gradient(180deg, #161a20 0%, #13161b 100%);
     border-bottom: 1px solid var(--line);
+    overflow: hidden;
+  }
+  /* the scrollable tab row itself; the + button lives outside it so a crowded
+     strip scrolls its last tab out of view instead of under the button */
+  .tscroll {
+    flex: 1; min-width: 0;
+    display: flex; align-items: center; gap: 5px;
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */
   }
+  .tscroll::-webkit-scrollbar { display: none; }
   .tabs::-webkit-scrollbar { display: none; }
 
   .tab {
@@ -500,7 +508,6 @@
      opaque fill stops tabs scrolling underneath from bleeding through */
   .newtab {
     flex: none; width: 26px; height: 26px; border-radius: 8px; z-index: 1;
-    position: sticky; right: 0;
     color: var(--muted);
     background: #21262e;
     border: 1px solid rgba(255,255,255,.09);
@@ -823,6 +830,7 @@
   </div>
 
   <div class="tabs" id="tabstrip" role="tablist" aria-label="Tabs">
+    <div class="tscroll" id="tscroll"></div>
     <button class="newtab" id="newtab" title="New tab (Ctrl+T)" aria-label="New tab">
       <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
     </button>
@@ -943,7 +951,7 @@
   var bar = document.getElementById('bar');
   var panel = document.getElementById('panel');
   var gauge = document.getElementById('gauge');
-  var strip = document.getElementById('tabstrip');
+  var strip = document.getElementById('tscroll');
 
   function send(m) {
     try { window.ipc.postMessage(m); }
@@ -1596,20 +1604,31 @@ host.appendChild(s);
         if (el !== ref) strip.insertBefore(el, ref);
         prev = el;
       });
-      // make sure the active tab is fully visible inside the strip, clear of the
-      // sticky + button that sits at the right end of a crowded strip
-      if (activeTabId && tabEls[activeTabId]) {
-        var ae = tabEls[activeTabId].el;
-        var ar = ae.getBoundingClientRect(), sr = strip.getBoundingClientRect();
-        var leftLim = sr.left + 4, rightLim = sr.right - 40;
-        if (ar.left < leftLim) {
-          strip.scrollLeft -= (leftLim - ar.left);
-        } else if (ar.right > rightLim) {
-          strip.scrollLeft += Math.min(ar.right - rightLim, Math.max(0, ar.left - leftLim));
-        }
-      }
+      // make sure the active tab is fully visible inside the strip
+      keepActiveTabVisible();
     }
   };
+  // scroll the active tab fully into view (the + button sits outside the
+  // scrollable row, so only the row's own edges matter)
+  var keepActiveTabVisible = function () {
+    if (tabDrag && tabDrag.started) return;
+    if (!activeTabId || !tabEls[activeTabId]) return;
+    var ae = tabEls[activeTabId].el;
+    var ar = ae.getBoundingClientRect(), sr = strip.getBoundingClientRect();
+    var leftLim = sr.left + 4, rightLim = sr.right - 2;
+    if (ar.left < leftLim) {
+      strip.scrollLeft -= (leftLim - ar.left);
+    } else if (ar.right > rightLim) {
+      strip.scrollLeft += Math.min(ar.right - rightLim, Math.max(0, ar.left - leftLim));
+    }
+  };
+  // a narrower window can leave the active tab scrolled out of view
+  var keepOnResize = false;
+  addEventListener('resize', function () {
+    if (keepOnResize) return;
+    keepOnResize = true;
+    requestAnimationFrame(function () { keepOnResize = false; keepActiveTabVisible(); });
+  });
   // keyboard: arrows / Home / End walk the tabs, Enter or Space opens, Delete closes
   strip.addEventListener('keydown', function (e) {
     var at = e.target;
@@ -1686,7 +1705,7 @@ host.appendChild(s);
       var sr = strip.getBoundingClientRect();
       var max = strip.scrollWidth - strip.clientWidth;
       if (max <= 0) return;
-      var rightLim = sr.right - 38; // the sticky + button lives at the right end
+      var rightLim = sr.right - 2;
       var sp = 0;
       if (d.pointerX < sr.left + 28) sp = -Math.min(14, Math.ceil((sr.left + 28 - d.pointerX) / 2));
       else if (d.pointerX > rightLim - 28) sp = Math.min(14, Math.ceil((d.pointerX - (rightLim - 28)) / 2));
@@ -1703,7 +1722,6 @@ host.appendChild(s);
   function startTabDrag(d) {
     var el = d.el;
     d.started = true;
-    d.nt = document.getElementById('newtab');
     d.grabDX = d.startX - d.rect.left;
     var all = Array.prototype.slice.call(strip.querySelectorAll('.tab:not(.closing)'));
     d.from = Math.max(0, all.indexOf(el));
@@ -1720,7 +1738,8 @@ host.appendChild(s);
     el.style.top = d.rect.top + 'px';
     el.style.width = d.rect.width + 'px';
     el.style.height = d.rect.height + 'px';
-    strip.classList.add('reorder');
+    // the reorder CSS keys off the outer strip container
+    document.getElementById('tabstrip').classList.add('reorder');
     document.body.classList.add('tab-dragging');
     try { el.setPointerCapture(d.pointerId); } catch (err) {}
     // slot geometry of the remaining tabs (placeholder keeps their original
@@ -1739,7 +1758,7 @@ host.appendChild(s);
 
   function tabDragCleanup(d, commit) {
     cancelAnimationFrame(d.raf);
-    strip.classList.remove('reorder');
+    document.getElementById('tabstrip').classList.remove('reorder');
     document.body.classList.remove('tab-dragging');
     var el = d.el;
     var connected = el && el.isConnected;
@@ -1757,7 +1776,7 @@ host.appendChild(s);
       el.style.transform = '';
       el.style.zIndex = '';
       if (commit) {
-        var ref = d.others[d.k] && d.others[d.k].el.isConnected ? d.others[d.k].el : d.nt;
+        var ref = d.others[d.k] && d.others[d.k].el.isConnected ? d.others[d.k].el : null;
         strip.insertBefore(el, ref);
         // commit the index the DOM actually ended up with (always synced with the shell)
         var idx = Array.prototype.indexOf.call(strip.querySelectorAll('.tab:not(.closing)'), el);

@@ -40,8 +40,12 @@ const PANEL_W: u32 = 300;
 const GPU_ARGS: &str = "--force-dark-mode --disk-cache-size=52428800";
 /// 32x32 RGBA taskbar/window icon (Fe tile), generated at build time file.
 const ICON_RGBA: &[u8] = include_bytes!("icon32.rgba");
-// steel #171a1f — pages load on this, so reloads never flash white
+// steel #171a1f - pages load on this, so reloads never flash white
 const PAGE_BG: wry::RGBA = (0x17, 0x1a, 0x1f, 0xff);
+/// Calibrated default zoom: pages render at 110% of raw size, and that IS
+/// "100%" - the zoom UI works in relative steps around it (chip hidden at
+/// rest, Ctrl+0 returns here, Ctrl+wheel / Ctrl+Plus / Ctrl+Minus step it).
+const ZOOM_BASE: f64 = 1.10;
 
 // ---- ghost tabs + memory saver -----------------------------------------
 /// Inactive tabs keep their webview warm for this long (seconds) before they
@@ -59,6 +63,10 @@ const SHEET_IDLE_HEAVY: u64 = 15;
 /// How often the memory saver sweeps; private working set above this is "heavy".
 const MEMCHECK_EVERY: u64 = 5;
 const HEAVY_PRIVATE_BYTES: u64 = 512 * 1024 * 1024;
+/// Tab opens/closes within this gap of the previous one count as a spam burst:
+/// per-event webview builds are deferred, and one deferred build covers the
+/// surviving tab once the burst settles.
+const BURST_QUIET: Duration = Duration::from_millis(400);
 /// Totals published by the 1 Hz stats thread so the memory saver never has to
 /// enumerate processes on the UI thread.
 static TREE_WS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
@@ -97,6 +105,9 @@ enum Msg {
     SheetReady,
     /// Background pre-warm of the spare hidden Home tab for instant new tabs.
     PrewarmTab,
+    /// A spam burst of tab opens/closes went quiet: build the active tab's
+    /// webview (it was deferred so the strip could keep up) and settle focus.
+    Settle,
     /// The chrome document finished loading its script: push the first layout.
     ChromeReady,
     /// The user closed the find bar: give the keyboard back to the page
@@ -138,7 +149,8 @@ struct Tab {
     /// built-in page shown in this tab: "home", "history", "settings",
     /// "downloads" or ""
     internal: String,
-    /// page zoom factor (Ctrl +/-/0) — survives ghosting, applied on materialize
+    /// page zoom factor relative to ZOOM_BASE (Ctrl+/-/0 and Ctrl+wheel) -
+    /// survives ghosting, applied on materialize
     zoom: f64,
     /// when this tab was last the visible one (memory saver discards after idle)
     last_active: std::time::Instant,
@@ -534,8 +546,9 @@ fn main() -> wry::Result<()> {
                                 let _ = proxy_ch.send_event(Msg::FindClosed);
                             }
                         }
-                        // Page zoom: per-tab factor, 10% steps, 25%..300%
-                        // (ignored while a built-in sheet covers the page)
+                        // Page zoom: per-tab factor in 10% steps around the
+                        // ZOOM_BASE default (ignored while a built-in sheet
+                        // covers the page)
                         "zoom" if sheet_ch.borrow().open => {}
                         "zoom" => zoom_active(&tabs_ch, chrome.as_deref(), arg),
                         // Star in the address bar: toggle bookmark for the active tab
@@ -792,6 +805,13 @@ fn main() -> wry::Result<()> {
 
     let panel_open = Rc::new(std::cell::Cell::new(false));
     let tab_pool_pending = Rc::new(std::cell::Cell::new(false));
+    // spam-burst bookkeeping: when the last open/close happened, whether a
+    // settle timer is armed, and whether the eventual build should hand focus
+    // to the page (close burst) or leave it on the chrome layer (open burst)
+    let last_burst: Rc<std::cell::Cell<Option<std::time::Instant>>> =
+        Rc::new(std::cell::Cell::new(None));
+    let settle_pending = Rc::new(std::cell::Cell::new(false));
+    let settle_focus_page = Rc::new(std::cell::Cell::new(true));
     let last_trim: Rc<std::cell::Cell<Option<std::time::Instant>>> =
         Rc::new(std::cell::Cell::new(None));
     // last (maximized, fullscreen) pair sent to the chrome glyph
@@ -800,6 +820,9 @@ fn main() -> wry::Result<()> {
     let sheet_run = sheet.clone();
     let chrome_run = chrome.clone();
     let chrome_slot_run = chrome_slot.clone();
+    let last_burst_run = last_burst.clone();
+    let settle_pending_run = settle_pending.clone();
+    let settle_focus_page_run = settle_focus_page.clone();
     // last foreground state reported by the 1 Hz stats tick
     let mut prev_fg = true;
     event_loop.run(move |event, _, control_flow| {
@@ -1056,11 +1079,21 @@ fn main() -> wry::Result<()> {
                     }
                     sid
                 } else {
-                    // No spare ready (e.g. a burst of new tabs): build the view first,
-                    // then let the single layout below show the tab. With the shared
-                    // WebView2 environment this build is ~40-50 ms.
+                    // No spare ready (e.g. a burst of new tabs). A single new tab
+                    // still builds its webview right away (with the shared
+                    // WebView2 environment that build is ~40-50 ms); during a
+                    // burst the ghost tab only joins the strip - building a
+                    // webview per Ctrl+T is what made spamming new tabs lag -
+                    // and one deferred build covers the survivor at the end.
                     let id = new_ghost_tab(&tabs_run, None);
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, id, &proxy_run, &sheet_run);
+                    let burst = burst_since(&last_burst_run, BURST_QUIET);
+                    last_burst_run.set(Some(std::time::Instant::now()));
+                    settle_focus_page_run.set(false);
+                    if burst {
+                        arm_settle(&proxy_run, &settle_pending_run);
+                    } else {
+                        materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, id, &proxy_run, &sheet_run);
+                    }
                     id
                 };
                 let s = window.inner_size();
@@ -1110,6 +1143,27 @@ fn main() -> wry::Result<()> {
                         }
                         let id = new_spare_home_tab(&tabs_run);
                         materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, id, &proxy_run, &sheet_run);
+                    }
+                }
+            }
+            Event::UserEvent(Msg::Settle) => {
+                settle_pending_run.set(false);
+                // the burst is still running (another open/close arrived since
+                // the timer was armed) - re-arm and try again after the next
+                // quiet window
+                if burst_since(&last_burst_run, BURST_QUIET) {
+                    arm_settle(&proxy_run, &settle_pending_run);
+                } else {
+                    // burst over: the active tab is likely a ghost (no webview was
+                    // built per event) - build it now, show it, and give the page
+                    // the keyboard (a close burst ends on the page; an open burst
+                    // keeps focus on the chrome layer, like a single new tab)
+                    let act = tabs_run.borrow().active;
+                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, act, &proxy_run, &sheet_run);
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                    if settle_focus_page_run.get() {
+                        focus_visible(&chrome_run, &tabs_run, &sheet_run);
                     }
                 }
             }
@@ -1358,17 +1412,36 @@ fn main() -> wry::Result<()> {
                     }
                 }
                 let no_real_tabs = !tabs_run.borrow().tabs.iter().any(|t| !t.spare);
+                // A lone close keeps today's behaviour: the tab that slides into
+                // the closed one's slot is built (or shown) immediately. During a
+                // burst of closes only the strip updates - building and dropping
+                // a webview per close froze the UI thread for seconds - and one
+                // deferred build covers whichever tab survives the burst.
+                let burst = burst_since(&last_burst_run, BURST_QUIET);
+                last_burst_run.set(Some(std::time::Instant::now()));
+                settle_focus_page_run.set(true);
                 if no_real_tabs {
+                    // closing the last tab always opens a fresh Home tab; during a
+                    // burst it stays a ghost (the model entry is cheap - only the
+                    // webview build waits for Settle)
                     let id = new_ghost_tab(&tabs_run, None);
-                    materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, id, &proxy_run, &sheet_run);
-                } else {
+                    if !burst {
+                        materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, id, &proxy_run, &sheet_run);
+                    }
+                } else if !burst {
                     // materialize the newly active tab if it was a ghost
                     let act = tabs_run.borrow().active;
                     materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, act, &proxy_run, &sheet_run);
                 }
                 let s = window.inner_size();
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
-                focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                if burst {
+                    // keyboard stays on the chrome layer so further Ctrl+W stay instant
+                    let _ = chrome_run.focus();
+                    arm_settle(&proxy_run, &settle_pending_run);
+                } else {
+                    focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::Resized(size),
@@ -1395,7 +1468,7 @@ fn main() -> wry::Result<()> {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                save_session(&tabs_run);
+                flush_session(&tabs_run);
                 begin_close(&window);
             }
             _ => {}
@@ -1426,6 +1499,24 @@ fn begin_close(window: &tao::window::Window) {
         std::thread::spawn(|| {
             std::thread::sleep(Duration::from_millis(2500));
             std::process::exit(0);
+        });
+    }
+}
+
+/// True when the last burst-marked tab open/close happened within `quiet`:
+/// the user is spamming tabs, so per-event webview builds should be deferred.
+fn burst_since(last: &std::cell::Cell<Option<std::time::Instant>>, quiet: Duration) -> bool {
+    last.get().is_some_and(|t| t.elapsed() < quiet)
+}
+
+/// Arm the one-shot settle timer (a no-op while one is already armed): when a
+/// tab burst goes quiet, the deferred webview build for the surviving tab runs.
+fn arm_settle(proxy: &tao::event_loop::EventLoopProxy<Msg>, pending: &std::cell::Cell<bool>) {
+    if !pending.replace(true) {
+        let p = proxy.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(BURST_QUIET + Duration::from_millis(30));
+            let _ = p.send_event(Msg::Settle);
         });
     }
 }
@@ -2309,9 +2400,12 @@ fn materialize_tab(
     // the view starts hidden and unfocused without extra COM calls. The layout
     // pass that follows makes the active tab's view visible (and guarantees a
     // spare never flashes / grabs the keyboard over the current page).
-    // restore this tab's zoom (ghosted tabs come back at their last zoom)
-    if (zoom - 1.0).abs() > 0.001 {
-        let _ = view.zoom(zoom);
+    // restore this tab's zoom (ghosted tabs come back at their last zoom);
+    // the stored factor is relative to ZOOM_BASE, so the default "100%" also
+    // goes through here and a raw-1.0 view never slips back in
+    let eff = zoom * ZOOM_BASE;
+    if (eff - 1.0).abs() > 0.001 {
+        let _ = view.zoom(eff);
     }
     let mut ts = tabs.borrow_mut();
     ts.last_view_change = std::time::Instant::now();
@@ -2632,7 +2726,9 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
     }
 }
 
-/// Per-tab zoom (10% steps, 25%..300%), ignored while a built-in sheet covers the page.
+/// Per-tab zoom in 10% steps relative to the ZOOM_BASE default (25%..300%),
+/// ignored while a built-in sheet covers the page. The stored (relative)
+/// factor is what the chip shows; the webview gets it scaled by ZOOM_BASE.
 fn zoom_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>, arg: &str) {
     let active = tabs.borrow().active;
     let cur = tabs
@@ -2649,7 +2745,7 @@ fn zoom_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>, arg: &str) {
     };
     let nz = ((nz * 10.0).round() / 10.0).clamp(0.25, 3.0);
     if let Some(v) = active_view(tabs) {
-        let _ = v.zoom(nz);
+        let _ = v.zoom(nz * ZOOM_BASE);
     }
     if let Some(t) = tabs
         .borrow_mut()
@@ -2913,36 +3009,68 @@ fn session_file() -> Option<std::path::PathBuf> {
 
 static LAST_SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
-/// Persist the open tabs so the next launch can bring them back as ghost tabs.
-/// Skips the disk write when nothing changed (title updates call this a lot).
-fn save_session(tabs: &Shared<TabsState>) {
-    if !SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) {
-        return;
-    }
+/// Session writes are debounced by generation: a burst of opens/closes spawns
+/// one writer per change, but each stands down unless it holds the newest
+/// generation when its timer fires - so the file is written once, ~600 ms
+/// after the last change, off the UI thread.
+static SESSION_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// The session as TSV: one line per visible tab, the active one marked.
+fn session_tsv(tabs: &Shared<TabsState>) -> String {
     let mut out = String::with_capacity(512);
-    {
-        let ts = tabs.borrow();
-        for t in ts.tabs.iter().filter(|t| !t.spare).take(30) {
-            if t.url.is_empty() && t.internal.is_empty() {
-                continue;
-            }
-            out.push_str(if t.id == ts.active { "1\t" } else { "0\t" });
-            push_tsv(&mut out, &t.url);
-            out.push('\t');
-            push_tsv(&mut out, &t.title);
-            out.push('\t');
-            push_tsv(&mut out, &t.internal);
-            out.push('\n');
+    let ts = tabs.borrow();
+    for t in ts.tabs.iter().filter(|t| !t.spare).take(30) {
+        if t.url.is_empty() && t.internal.is_empty() {
+            continue;
         }
+        out.push_str(if t.id == ts.active { "1\t" } else { "0\t" });
+        push_tsv(&mut out, &t.url);
+        out.push('\t');
+        push_tsv(&mut out, &t.title);
+        out.push('\t');
+        push_tsv(&mut out, &t.internal);
+        out.push('\n');
     }
-    let mut last = LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner());
-    if *last == out {
+    out
+}
+
+/// Persist the open tabs so the next launch can bring them back as ghost tabs.
+/// Skips the disk write when nothing changed (title updates call this a lot),
+/// and defers the actual write so tab spam never touches the disk per event.
+fn save_session(tabs: &Shared<TabsState>) {
+    if !SETTING_SESSION.load(Ordering::Relaxed) {
         return;
     }
+    let out = session_tsv(tabs);
+    {
+        let mut last = LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner());
+        if *last == out {
+            return;
+        }
+        *last = out.clone();
+    }
+    let Some(p) = session_file() else { return };
+    let seq = SESSION_GEN.fetch_add(1, Ordering::Relaxed) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(600));
+        if SESSION_GEN.load(Ordering::Relaxed) == seq {
+            write_atomic(&p, out.as_bytes());
+        }
+    });
+}
+
+/// Write the session right now (window close - the debounced writer would die
+/// with the process before its timer fired).
+fn flush_session(tabs: &Shared<TabsState>) {
+    if !SETTING_SESSION.load(Ordering::Relaxed) {
+        return;
+    }
+    let out = session_tsv(tabs);
+    *LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner()) = out.clone();
+    SESSION_GEN.fetch_add(1, Ordering::Relaxed);
     if let Some(p) = session_file() {
         write_atomic(&p, out.as_bytes());
     }
-    *last = out; // move the fresh snapshot into the cache (no clone)
 }
 
 /// First tab at startup: restore the last session's tabs as ghost tabs (only the
@@ -4592,6 +4720,23 @@ mod tests {
         write_atomic(&fresh, b"hello");
         assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "hello");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn burst_detection_sees_only_recent_tab_events() {
+        let c: std::cell::Cell<Option<std::time::Instant>> = std::cell::Cell::new(None);
+        // no tab event yet: never a burst
+        assert!(!burst_since(&c, BURST_QUIET));
+        // a just-marked event is one
+        c.set(Some(std::time::Instant::now()));
+        assert!(burst_since(&c, BURST_QUIET));
+        // an event older than the quiet window is not
+        c.set(Some(
+            std::time::Instant::now()
+                .checked_sub(BURST_QUIET + Duration::from_millis(50))
+                .unwrap(),
+        ));
+        assert!(!burst_since(&c, BURST_QUIET));
     }
 
     #[test]

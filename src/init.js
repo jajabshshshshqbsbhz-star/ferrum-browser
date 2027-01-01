@@ -36,6 +36,17 @@
     post('shortcut|' + name);
   }, true);
 
+  // ---- Ctrl + mouse wheel zoom: same 10% steps as Ctrl+Plus/Minus. Goes
+  // through the page shortcut relay ("shortcut|zoomin") like the keyboard
+  // shortcuts do, so the shell's sheet guard, clamping, zoom chip and
+  // per-tab memory all match. capture + passive:false so a page can't
+  // swallow it and the engine never double-fires. ----
+  window.addEventListener('wheel', function (e) {
+    if (!e.ctrlKey || e.defaultPrevented) return;
+    e.preventDefault();
+    post('shortcut|' + (e.deltaY < 0 ? 'zoomin' : 'zoomout'));
+  }, { passive: false, capture: true });
+
   // ---- find in page (Ctrl+F): CSS Custom Highlight API, no DOM changes ----
   (function () {
     var matches = [], idx = -1, lastQ = null, styled = false;
