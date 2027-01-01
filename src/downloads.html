@@ -195,6 +195,12 @@
   .hit:hover .t { color: var(--oxide-hi); }
   .hit.missing .t { color: var(--muted); }
   .hit .s { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* search-term highlight inside rows (same look as History) */
+  .hit .t mark, .hit .s mark {
+    background: rgba(201,107,74,.34); color: #fff;
+    border-radius: 3px; padding: 0 1px;
+    box-shadow: 0 0 8px rgba(201,107,74,.18);
+  }
   .hit .s .gone { color: var(--warn); }
   .hit .time { flex: none; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; margin-right: 4px; }
   .hit .act {
@@ -354,6 +360,21 @@ host.appendChild(s);
     } catch (e) { return ''; }
   }
 
+  // search-term highlighting, built with DOM nodes (file names/paths can come
+  // from arbitrary downloads - never innerHTML)
+  function hlAppend(parent, text, q) {
+    if (!q || !text) { if (text) parent.appendChild(document.createTextNode(text)); return; }
+    var lower = text.toLowerCase(), from = 0, at;
+    while ((at = lower.indexOf(q, from)) !== -1) {
+      if (at > from) parent.appendChild(document.createTextNode(text.slice(from, at)));
+      var m = document.createElement('mark');
+      m.textContent = text.slice(at, at + q.length);
+      parent.appendChild(m);
+      from = at + q.length;
+    }
+    if (from < text.length) parent.appendChild(document.createTextNode(text.slice(from)));
+  }
+
   function render() {
     list.innerHTML = '';
     var qv = query.trim().toLowerCase();
@@ -394,10 +415,12 @@ host.appendChild(s);
       row.appendChild(ic);
 
       var meta = el('div', 'meta');
-      meta.appendChild(el('div', 't', d.n));
+      var tEl = el('div', 't');
+      hlAppend(tEl, d.n, qv);
+      meta.appendChild(tEl);
       var sub = el('div', 's');
-      if (d.ok) sub.textContent = d.p;
-      else { sub.appendChild(el('span', 'gone', d.p ? 'file missing · ' : 'file missing')); sub.appendChild(document.createTextNode(d.p || '')); }
+      if (d.ok) hlAppend(sub, d.p, qv);
+      else { sub.appendChild(el('span', 'gone', d.p ? 'file missing · ' : 'file missing')); hlAppend(sub, d.p || '', qv); }
       meta.appendChild(sub);
       row.appendChild(meta);
 
