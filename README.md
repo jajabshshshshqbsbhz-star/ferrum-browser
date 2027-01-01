@@ -92,6 +92,10 @@ A thin Rust shell around WebView2:
     <td><a href="https://github.com/deepseek-ai"><img src="https://avatars.githubusercontent.com/u/148330874?s=64&v=4" width="36" height="36" alt="DeepSeek Flash 1214"></a></td>
     <td><b>DeepSeek Flash 1214</b> (<a href="https://github.com/deepseek-ai">deepseek-ai</a>) — code, optimization, debugging</td>
   </tr>
+  <tr>
+    <td><a href="https://github.com/claude"><img src="https://avatars.githubusercontent.com/u/81847?s=64&v=4" width="36" height="36" alt="Claude"></a></td>
+    <td><b>Claude</b> (<a href="https://github.com/claude">claude</a>) — code, review, debugging</td>
+  </tr>
 </table>
 
 ## 📄 License
