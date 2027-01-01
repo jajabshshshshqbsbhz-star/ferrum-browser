@@ -359,10 +359,12 @@ fn main() -> wry::Result<()> {
     let _ = vault();
     load_settings();
     load_version_seen();
-    // keep history.tsv bounded: newest visit per URL, at most the retention
-    // limit (10,000 by default) so the file can never grow forever — off the
-    // UI thread, since the file can be ~15 MB at the 100k cap
-    spawn_compact_history();
+    // history.tsv is owned end to end by one background writer (started
+    // below): the UI thread only posts lines to it. At startup the writer
+    // counts the file once and folds it down if a previous run left it over
+    // the retention limit, so disk use stays bounded without a startup read
+    // on the UI thread.
+    start_history_writer();
     compact_downloads();
 
     let event_loop: EventLoop<Msg> = EventLoopBuilder::<Msg>::with_user_event().build();
@@ -2095,7 +2097,6 @@ fn show_sheet_view(
     proxy: &tao::event_loop::EventLoopProxy<Msg>,
 ) {
     let mut js = String::new();
-    let mut cookie_push = false;
     {
         let mut sh = sheet.borrow_mut();
         match kind {
@@ -2113,9 +2114,8 @@ fn show_sheet_view(
                     ));
                     sh.set_gen = g;
                 }
-                // cookie sites change while you browse: enumerate fresh on
-                // every open (like downloads), not just on generation bumps
-                cookie_push = true;
+                // no cookie push here: enumerating the jar is free until
+                // someone actually opens the panel — the page pulls on demand
             }
             "history" => {
                 let g = HISTORY_GEN.load(Ordering::Relaxed);
@@ -2146,9 +2146,6 @@ fn show_sheet_view(
         kind
     ));
     let _ = view.evaluate_script(&js);
-    if cookie_push {
-        push_cookie_sites(view);
-    }
 }
 
 /// Enumerate the cookie jar (async; runs on the UI thread inside WebView2's
@@ -2238,17 +2235,25 @@ fn ensure_sheet_view(
                                     if let Some(mgr) = cookies::manager_from(&v) {
                                         cookies::delete_all(&mgr);
                                     }
-                                    push_cookie_sites(&v);
+                                    // the jar is empty now — no second
+                                    // enumeration just to prove it
+                                    let _ = v.evaluate_script(
+                                        "window.__feSheetCookies && window.__feSheetCookies([]);",
+                                    );
                                 }
                                 other => {
-                                    // "delsite:<site>" — drops that site's
-                                    // cookies, then refreshes the list
+                                    // "delsite:<site>" — one enumeration
+                                    // deletes the site AND returns the rows
+                                    // that remain
                                     if let Some(site) = other.strip_prefix("delsite:")
                                         && let Some(mgr) = cookies::manager_from(&v)
                                     {
                                         let v2 = v.clone();
-                                        cookies::delete_site(&mgr, site, move || {
-                                            push_cookie_sites(&v2)
+                                        cookies::delete_site(&mgr, site, move |sites| {
+                                            let _ = v2.evaluate_script(&format!(
+                                                "window.__feSheetCookies && window.__feSheetCookies({});",
+                                                cookies::sites_json(&sites)
+                                            ));
                                         });
                                     }
                                 }
@@ -4007,8 +4012,35 @@ fn write_atomic(path: &std::path::Path, bytes: &[u8]) {
     let _ = std::fs::write(path, bytes);
 }
 
-/// Append one visit to history.tsv (the caller dedupes per tab, so title
-/// updates never spam the file).
+// ---- history.tsv writer ---------------------------------------------------
+//
+// ONE background thread owns history.tsv end to end: appends, removals,
+// clears and compaction. The UI thread only ever formats a line and posts
+// it — on a low-end PC (spinning disk + antivirus hooks) an
+// open-append-close per visit could stall input for tens of milliseconds,
+// and a full-file rewrite on a click was far worse. Single ownership also
+// removes every lock and two-writer race, and the writer's row counter lets
+// compaction skip touching the file entirely until the cap is reachable.
+
+enum HistoryOp {
+    Append(String),
+    Remove(String),
+    Clear,
+    Compact,
+}
+
+static HISTORY_TX: std::sync::OnceLock<std::sync::mpsc::Sender<HistoryOp>> =
+    std::sync::OnceLock::new();
+
+/// Post an op to the writer. If the writer is somehow gone the op is just
+/// dropped — the UI must never block on the disk.
+fn history_post(op: HistoryOp) {
+    let _ = HISTORY_TX.get().map(|tx| tx.send(op));
+}
+
+/// Append one visit (the caller dedupes per tab, so title updates never spam
+/// the file). Runs on the UI thread: everything here is one cheap format
+/// plus a channel send.
 fn record_history(url: &str, title: &str) {
     if !SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed) {
         return;
@@ -4017,40 +4049,31 @@ fn record_history(url: &str, title: &str) {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return;
     }
-    if let Some(p) = history_file() {
-        if let Some(parent) = p.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        if let Ok(mut f) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(p)
-        {
-            use std::io::Write;
-            let ts = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_secs())
-                .unwrap_or(0);
-            if writeln!(f, "{}\t{}\t{}", ts, clean_tsv(title), clean_tsv(url)).is_ok() {
-                HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-        // fold duplicates / old rows away every so often so the file stays small
-        static APPENDS: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-        if APPENDS.fetch_add(1, Ordering::Relaxed) % 200 == 199 {
-            spawn_compact_history();
-        }
-    }
+    let ts = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    // push_tsv filters in place: no per-field allocations on the UI thread
+    let mut line = String::with_capacity(url.len() + title.len() + 24);
+    let _ = write!(line, "{ts}\t");
+    push_tsv(&mut line, title);
+    line.push('\t');
+    push_tsv(&mut line, url);
+    line.push('\n');
+    history_post(HistoryOp::Append(line));
 }
 
-/// Rows of a history.tsv body, keeping only real web pages.
-fn parse_history(text: &str) -> Vec<(i64, String, String)> {
+/// Rows of a history.tsv body, keeping only real web pages — borrowed
+/// straight from the file text, so parsing 100k rows allocates one Vec
+/// instead of 200k Strings (this runs on every compaction and every
+/// History-page data build).
+fn parse_history(text: &str) -> Vec<(i64, &str, &str)> {
     let mut out = Vec::new();
     for line in text.lines() {
         let mut it = line.splitn(3, '\t');
         let ts = it.next().unwrap_or("0").parse::<i64>().unwrap_or(0);
-        let title = it.next().unwrap_or("").to_string();
-        let url = it.next().unwrap_or("").to_string();
+        let title = it.next().unwrap_or("");
+        let url = it.next().unwrap_or("");
         if url.starts_with("http://") || url.starts_with("https://") {
             out.push((ts, title, url));
         }
@@ -4058,70 +4081,155 @@ fn parse_history(text: &str) -> Vec<(i64, String, String)> {
     out
 }
 
-/// Newest-first, one row per URL (the newest visit wins), capped at the
-/// configured retention limit — exactly what the History page shows.
-/// `cap` is a parameter so tests can pin it; every caller passes
-/// [`history_limit`].
-fn history_rows_capped(text: &str, cap: usize) -> Vec<(i64, String, String)> {
+/// Newest-first, one row per URL (the newest visit wins), capped at `cap` —
+/// exactly what the History page shows. The dedupe set borrows the URLs, so
+/// there are no clones. `cap` is a parameter so tests can pin it; callers
+/// pass [`history_limit`].
+fn history_rows_capped(text: &str, cap: usize) -> Vec<(i64, &str, &str)> {
     let mut entries = parse_history(text);
     entries.sort_by_key(|e| std::cmp::Reverse(e.0));
     let mut seen = std::collections::HashSet::new();
-    entries.retain(|(_, _, url)| seen.insert(url.clone()));
+    entries.retain(|(_, _, url)| seen.insert(*url));
     entries.truncate(cap);
     entries
 }
 
-fn history_rows(text: &str) -> Vec<(i64, String, String)> {
-    history_rows_capped(text, history_limit())
-}
-
-fn history_text(rows: &[(i64, String, String)]) -> String {
+/// Serialize rows back to TSV. The slices come out of `parse_history`, which
+/// already guarantees no tabs / newlines inside them, so this is a plain
+/// concatenation — zero per-row allocations.
+fn history_text(rows: &[(i64, &str, &str)]) -> String {
     let mut out = String::new();
     for (ts, title, url) in rows {
-        out.push_str(&format!(
-            "{}\t{}\t{}\n",
-            ts,
-            clean_tsv(title),
-            clean_tsv(url)
-        ));
+        let _ = writeln!(out, "{ts}\t{title}\t{url}");
     }
     out
 }
 
-/// Shrink history.tsv to the rows the page actually shows once the file has
-/// grown past the retention limit or collected duplicate visits — disk use
-/// stays bounded. Must run on a worker: at the 100k cap the file is ~15 MB
-/// and parsing + rewriting it would jank the chrome.
-static COMPACTING_HISTORY: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-fn compact_history_blocking() {
-    let Some(p) = history_file() else { return };
-    let Ok(t) = std::fs::read_to_string(&p) else {
+/// Start the history writer (once, at startup). It counts the file a single
+/// time, folds it down if a previous run left it over the cap, then serves
+/// ops forever.
+fn start_history_writer() {
+    if HISTORY_TX.get().is_some() {
         return;
+    }
+    let (tx, rx) = std::sync::mpsc::channel::<HistoryOp>();
+    let _ = HISTORY_TX.set(tx);
+    std::thread::spawn(move || {
+        let mut file = open_history_append();
+        let mut rows = count_history_rows();
+        if rows > history_limit() {
+            (file, rows) = fold_history(file, rows);
+        }
+        while let Ok(op) = rx.recv() {
+            match op {
+                HistoryOp::Append(line) => {
+                    if file.is_none() {
+                        file = open_history_append();
+                    }
+                    let wrote = match &mut file {
+                        // unbuffered write: the History worker's reads always
+                        // see every line that was posted
+                        Some(f) => {
+                            use std::io::Write;
+                            f.write_all(line.as_bytes()).is_ok()
+                        }
+                        None => false,
+                    };
+                    if wrote {
+                        rows += 1;
+                        HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
+                        // over the cap: fold duplicates + oldest rows away
+                        if rows > history_limit() {
+                            (file, rows) = fold_history(file, rows);
+                        }
+                    }
+                }
+                HistoryOp::Remove(url) => {
+                    if let Some(p) = history_file()
+                        && let Ok(t) = std::fs::read_to_string(&p)
+                    {
+                        let kept: Vec<&str> = t
+                            .lines()
+                            .filter(|l| l.splitn(3, '\t').nth(2) != Some(url.as_str()))
+                            .collect();
+                        let dropped = t.lines().count() - kept.len();
+                        if dropped > 0 {
+                            let mut out = kept.join("\n");
+                            if !out.is_empty() {
+                                out.push('\n');
+                            }
+                            drop(file); // the atomic rewrite owns the file alone
+                            write_atomic(&p, out.as_bytes());
+                            rows -= dropped;
+                            file = open_history_append();
+                            HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
+                        }
+                    }
+                }
+                HistoryOp::Clear => {
+                    if let Some(p) = history_file() {
+                        drop(file);
+                        write_atomic(&p, b"");
+                        rows = 0;
+                        file = open_history_append();
+                        HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+                // the row counter makes this free until the cap matters:
+                // no file read at all while the history is under limit
+                HistoryOp::Compact => {
+                    if rows > history_limit() {
+                        (file, rows) = fold_history(file, rows);
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn open_history_append() -> Option<std::fs::File> {
+    let p = history_file()?;
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(p)
+        .ok()
+}
+
+/// One cheap line count at writer start — the only full read the writer does
+/// outside a compaction.
+fn count_history_rows() -> usize {
+    history_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|t| t.lines().count())
+        .unwrap_or(0)
+}
+
+/// Fold history.tsv down to the rows the page actually shows: newest visit
+/// per URL, at most the retention limit. Returns the reopened append handle
+/// plus the new row count.
+fn fold_history(file: Option<std::fs::File>, rows: usize) -> (Option<std::fs::File>, usize) {
+    drop(file); // the atomic rewrite must own the file alone
+    let Some(p) = history_file() else {
+        return (None, rows);
+    };
+    let Ok(t) = std::fs::read_to_string(&p) else {
+        return (open_history_append(), rows);
     };
     let raw_lines = t.lines().count();
     if raw_lines <= history_limit() {
-        return;
+        return (open_history_append(), raw_lines);
     }
-    let rows = history_rows(&t);
-    if rows.len() >= raw_lines {
-        return;
+    let kept = history_rows_capped(&t, history_limit());
+    if kept.len() >= raw_lines {
+        return (open_history_append(), raw_lines);
     }
-    write_atomic(&p, history_text(&rows).as_bytes());
+    write_atomic(&p, history_text(&kept).as_bytes());
     HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
-}
-
-/// Fold history.tsv down on a worker thread (a no-op while one is already
-/// running — the next visit re-arms it).
-fn spawn_compact_history() {
-    if COMPACTING_HISTORY.swap(true, Ordering::Relaxed) {
-        return;
-    }
-    std::thread::spawn(|| {
-        compact_history_blocking();
-        COMPACTING_HISTORY.store(false, Ordering::Relaxed);
-    });
+    (open_history_append(), kept.len())
 }
 
 /// Escape a whole HTML document into a JS string literal (newlines/tabs stay
@@ -4175,30 +4283,15 @@ fn json_str(s: &str) -> String {
     out
 }
 
-/// Remove every history entry pointing at this URL.
+/// Remove every history entry pointing at this URL — posted to the writer so
+/// the UI thread never rewrites the file.
 fn remove_history(url: &str) {
-    if let Some(p) = history_file()
-        && let Ok(t) = std::fs::read_to_string(&p)
-    {
-        let kept: Vec<&str> = t
-            .lines()
-            .filter(|l| l.splitn(3, '\t').nth(2) != Some(url))
-            .collect();
-        let mut out = kept.join("\n");
-        if !out.is_empty() {
-            out.push('\n');
-        }
-        write_atomic(&p, out.as_bytes());
-        HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
-    }
+    history_post(HistoryOp::Remove(url.to_string()));
 }
 
-/// Wipe the whole history file.
+/// Wipe the whole history file — posted to the writer.
 fn clear_history() {
-    if let Some(p) = history_file() {
-        write_atomic(&p, b"");
-    }
-    HISTORY_GEN.fetch_add(1, Ordering::Relaxed);
+    history_post(HistoryOp::Clear);
 }
 
 /// Shared handler for "set|key:value" and "set|clearhistory" (Settings page
@@ -4239,8 +4332,9 @@ fn handle_set(arg: &str) {
                 let n = v.parse::<usize>().unwrap_or(HISTORY_LIMIT_DEFAULT);
                 HISTORY_LIMIT.store(n, std::sync::atomic::Ordering::Relaxed);
                 // a lower cap means rows beyond it are garbage right now —
-                // fold them away off the UI thread (100k rows ≈ 15 MB parse)
-                spawn_compact_history();
+                // fold them away (the writer skips the read entirely while
+                // the history is under the cap)
+                history_post(HistoryOp::Compact);
             }
             _ => {}
         }
@@ -4389,14 +4483,17 @@ fn settings_page_html() -> String {
     )
 }
 
-/// History rows as the JSON array the page embeds / receives via JS.
+/// History rows as the JSON array the page embeds / receives via JS. Runs on
+/// a worker (the sheet prefetch or an open push) — parsing + serialising up
+/// to 100k borrowed rows is a few ms of CPU and never touches the UI thread.
 fn history_data() -> (String, usize) {
     // newest first, newest visit wins for duplicate URLs, capped at the
     // configured retention limit (10,000 by default, 100,000 at the max)
-    let entries = history_file()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .map(|t| history_rows(&t))
-        .unwrap_or_default();
+    let text = history_file().and_then(|p| std::fs::read_to_string(p).ok());
+    let entries = match &text {
+        Some(t) => history_rows_capped(t, history_limit()),
+        None => Vec::new(),
+    };
     let mut data = String::with_capacity(64 + entries.len() * 96);
     data.push('[');
     let mut n = 0usize;
@@ -4404,17 +4501,13 @@ fn history_data() -> (String, usize) {
         if n > 0 {
             data.push(',');
         }
-        let shown = if title.is_empty() {
-            url.as_str()
-        } else {
-            title.as_str()
-        };
+        let shown = if title.is_empty() { url } else { title };
         let _ = write!(data, "{{\"ts\":{},\"t\":\"", ts);
         push_json_str(&mut data, shown);
         data.push_str("\",\"u\":\"");
-        push_json_str(&mut data, &url);
+        push_json_str(&mut data, url);
         data.push_str("\",\"h\":\"");
-        push_json_str(&mut data, host_of(&url).as_deref().unwrap_or(""));
+        push_json_str(&mut data, host_of(url).as_deref().unwrap_or(""));
         data.push_str("\"}");
         n += 1;
     }
@@ -5099,7 +5192,7 @@ mod tests {
         }
         t.push_str("999\tbad\tjavascript:alert(1)\n");
         t.push('\n');
-        let rows = history_rows(&t);
+        let rows = history_rows_capped(&t, HISTORY_LIMIT_MAX);
         assert_eq!(rows.len(), 300);
         // newest visit first, and the newest row is the one that survives per URL
         assert_eq!(rows[0].0, 619);
@@ -5124,6 +5217,21 @@ mod tests {
         // the default retention limit applies when the caller doesn't pin one
         let all = history_rows_capped(&big, HISTORY_LIMIT_MAX);
         assert_eq!(all.len(), 700);
+    }
+
+    #[test]
+    fn history_text_roundtrips_borrowed_rows() {
+        let mut t = String::new();
+        for i in 0..50 {
+            t.push_str(&format!("{}\ttitle {}\thttps://example.com/{}\n", i, i, i));
+        }
+        let rows = history_rows_capped(&t, HISTORY_LIMIT_MAX);
+        let text = history_text(&rows);
+        let back = history_rows_capped(&text, HISTORY_LIMIT_MAX);
+        assert_eq!(back.len(), rows.len());
+        for (a, b) in rows.iter().zip(back.iter()) {
+            assert_eq!(a, b);
+        }
     }
 
     #[test]
