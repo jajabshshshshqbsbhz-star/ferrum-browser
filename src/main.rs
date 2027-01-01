@@ -3640,6 +3640,10 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
                 "Opening Ferrum again right after closing it (or while it is already open) used to start a second engine on the same profile while the old one was still flushing its cookies, leaving an empty black window. Ferrum is now single-instance: launching it again brings the open window to the front, or waits a moment for the closing one to finish exiting before starting cleanly",
             ),
             (
+                "Settings sidebar motion upgraded",
+                "The active pill now glides on a soft spring that keeps its momentum when you hop between sections, stretches a few pixels toward where it is going and settles with a tiny overshoot; clicking a section adds a faint light sweep across the pill and a spring pop on its icon, with a warmer oxide glass tint and a glowing active icon. The scroll spy no longer flickers through sections during a clicked smooth scroll (it unlocks when the scroll actually ends)",
+            ),
+            (
                 "Search placeholder matches your engine",
                 "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
             ),

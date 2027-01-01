@@ -131,21 +131,32 @@
     font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
     color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
   }
-  /* sliding active pill: one layer that glides between items (no double highlight,
-     no gradient snap, no flash); the oxide left bar travels with it */
+  /* sliding active marker: one layer that flows between items (no double
+     highlight, no gradient snap, no flash). The spring motion lives in JS (it
+     keeps its momentum when the target changes mid-flight) - CSS only styles
+     the layer: oxide glass tint, the glowing left bar that travels with it,
+     and the "moving" bloom while it is in flight. */
   .side-ind {
     position: absolute; left: 0; right: 0; top: 0; height: 36px; z-index: 0;
-    border-radius: 9px; pointer-events: none;
-    background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
-    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08);
-    transition: transform .32s var(--ease-dec), height .32s var(--ease-dec);
+    border-radius: 9px; pointer-events: none; overflow: hidden;
+    background: linear-gradient(90deg, rgba(201,107,74,.23) 0%, rgba(201,107,74,.10) 46%, rgba(201,107,74,.035) 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.05), inset 0 0 0 1px rgba(201,107,74,.22), 0 0 18px rgba(201,107,74,.08);
+    transition: box-shadow .24s var(--ease-std);
+    will-change: transform;
   }
-  .side-ind.no-anim { transition: none; }
-  @media (prefers-reduced-motion: reduce) { .side-ind { transition: none; } .side .item { transition: none; } }
+  .side-ind.moving {
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.07), inset 0 0 0 1px rgba(232,151,122,.32), 0 0 24px rgba(201,107,74,.16);
+  }
   .side-ind::before {
     content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
-    border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
-    box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
+    border-radius: 1px; background: linear-gradient(180deg, #ffd0b8 0%, var(--oxide-hi) 34%, var(--oxide) 100%);
+    box-shadow: 0 0 8px rgba(201,107,74,.75), 0 0 16px rgba(201,107,74,.38);
+  }
+  /* faint specular sweep played on click (driven by the Web Animations API) */
+  .side-sheen {
+    position: absolute; top: 0; bottom: 0; left: 0; width: 46%; pointer-events: none;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,224,204,.20) 50%, transparent 100%);
+    transform: translateX(-160%) skewX(-18deg); opacity: 0;
   }
   .side .item {
     position: relative; overflow: hidden;
@@ -156,12 +167,12 @@
     transition: background .18s var(--ease-std), color .18s var(--ease-std), transform .24s var(--ease-spring);
   }
   .side .item > svg, .side .item > span { position: relative; z-index: 2; }
-  .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease); }
+  .side .item svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .18s var(--ease), stroke .16s var(--ease), filter .24s var(--ease-std); }
   .side .item:not(.active):hover { background: var(--steel-hi); color: var(--bone); }
   .side .item:hover svg { transform: translateX(1.5px); }
   .side .item:active { transform: scale(.985); }
   .side .item.active { color: var(--bone); }
-  .side .item.active svg { stroke: var(--oxide-hi); }
+  .side .item.active svg { stroke: var(--oxide-hi); filter: drop-shadow(0 0 5px rgba(201,107,74,.5)); }
   .side-foot {
     margin-top: 16px; padding: 10px 12px 0; border-top: 1px solid rgba(255,255,255,.06);
     font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; letter-spacing: .3px;
@@ -406,7 +417,7 @@
 
 <div class="shell">
   <nav class="side" id="nav" aria-label="Settings sections">
-    <span class="side-ind no-anim" id="sideInd" aria-hidden="true"></span>
+    <span class="side-ind" id="sideInd" aria-hidden="true"><span class="side-sheen"></span></span>
     <div class="lbl">Settings</div>
     <a class="item active" href="#autofill" data-sec="autofill">
       <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>
@@ -807,50 +818,138 @@ host.appendChild(s);
     }, 2000);
   };
 
-  // ---- sidebar: sliding active pill + smooth scroll + active section on scroll ----
+  // ---- sidebar: spring pill, smooth section scroll, scroll spy ----
   var links = Array.prototype.slice.call(document.querySelectorAll('.side .item'));
   var secs = links.map(function (a) { return document.getElementById(a.dataset.sec); });
+  var sideNav = document.getElementById('nav');
   var sideInd = document.getElementById('sideInd');
-  var activeIdx = 0;
+  var sideSheen = sideInd ? sideInd.querySelector('.side-sheen') : null;
+  var q = document.getElementById('q');
+  var mqReduce = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  var mqNarrow = window.matchMedia ? matchMedia('(max-width: 760px)') : { matches: false };
   // narrow layout: a vertical mouse wheel over the horizontal chip bar scrolls it sideways
-  var sideBar = links[0] && links[0].parentNode;
-  if (sideBar) sideBar.addEventListener('wheel', function (e) {
-    if (sideBar.scrollWidth > sideBar.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
-      sideBar.scrollLeft += e.deltaY;
+  if (sideNav) sideNav.addEventListener('wheel', function (e) {
+    if (sideNav.scrollWidth > sideNav.clientWidth + 1 && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      sideNav.scrollLeft += e.deltaY;
       e.preventDefault();
     }
   }, { passive: false });
 
-  // position the pill over the active item (measured on change / resize)
-  function placeIndicator(animate) {
+  // The active pill is a tiny spring (one rAF loop, only while travelling).
+  // Retargeting mid-flight keeps the current velocity, so quick clicks and the
+  // scroll spy flow into each other instead of restarting a transition from a
+  // standstill. While moving, the leading edge stretches a few pixels toward
+  // the destination and the pill glow lifts slightly; both settle back as the
+  // spring comes to rest. Reduced motion snaps straight to the item.
+  var IND_K = 400, IND_C = 28, IND_STRETCH = 0.014, IND_STRETCH_MAX = 7;
+  var ind = { y: 0, h: 36, vy: 0, vh: 0, ty: 0, th: 36, raf: 0, at: 0 };
+  var activeIdx = 0;
+  var sheenAnim = null;
+
+  function indDraw() {
+    // stretch only the leading edge, so the trailing edge stays on the old item
+    var stretch = Math.min(IND_STRETCH_MAX, Math.abs(ind.vy) * IND_STRETCH);
+    var top = ind.vy < 0 ? ind.y - stretch : ind.y;
+    sideInd.style.transform = 'translate3d(0,' + top.toFixed(1) + 'px,0)';
+    sideInd.style.height = (ind.h + stretch).toFixed(1) + 'px';
+  }
+  function indHalt() {
+    if (ind.raf) { cancelAnimationFrame(ind.raf); ind.raf = 0; }
+    ind.at = 0;
+    sideInd.classList.remove('moving');
+  }
+  function indSnap() {
     var a = links[activeIdx];
     if (!sideInd || !a) return;
-    if (!animate) sideInd.classList.add('no-anim');
-    sideInd.style.transform = 'translateY(' + a.offsetTop + 'px)';
-    sideInd.style.height = a.offsetHeight + 'px';
-    if (!animate) { void sideInd.offsetWidth; sideInd.classList.remove('no-anim'); }
+    indHalt();
+    ind.y = ind.ty = a.offsetTop;
+    ind.h = ind.th = a.offsetHeight;
+    ind.vy = ind.vh = 0;
+    indDraw();
   }
-  function setActive(idx) {
+  function indStep(now) {
+    ind.raf = 0;
+    var dt = ind.at ? Math.min(0.032, (now - ind.at) / 1000) : 1 / 60;
+    ind.at = now;
+    // semi-implicit Euler, mass 1: a soft settle with a tiny overshoot on long hops
+    ind.vy += (IND_K * (ind.ty - ind.y) - IND_C * ind.vy) * dt;
+    ind.y += ind.vy * dt;
+    ind.vh += (IND_K * (ind.th - ind.h) - IND_C * ind.vh) * dt;
+    ind.h += ind.vh * dt;
+    if (Math.abs(ind.ty - ind.y) < 0.05 && Math.abs(ind.vy) < 0.8 &&
+        Math.abs(ind.th - ind.h) < 0.05 && Math.abs(ind.vh) < 0.8) {
+      ind.y = ind.ty; ind.h = ind.th; ind.vy = ind.vh = 0;
+      ind.at = 0;
+      sideInd.classList.remove('moving');
+      indDraw();
+      return;
+    }
+    indDraw();
+    ind.raf = requestAnimationFrame(indStep);
+  }
+  function indMoveTo(a, animate) {
+    if (!sideInd || !a) return;
+    var ty = a.offsetTop, th = a.offsetHeight;
+    if (!animate || mqReduce.matches) {
+      indHalt();
+      ind.y = ind.ty = ty; ind.h = ind.th = th; ind.vy = ind.vh = 0;
+      indDraw();
+      return;
+    }
+    ind.ty = ty; ind.th = th;
+    sideInd.classList.add('moving');
+    if (!ind.raf) { ind.at = 0; ind.raf = requestAnimationFrame(indStep); }
+  }
+
+  // Click accent: a faint specular sweep across the pill and a springy pop on
+  // the section icon. Only user clicks play it (scroll-spy hops just glide).
+  function indPulse(a) {
+    if (mqReduce.matches || !a) return;
+    if (sideSheen && sideSheen.animate) {
+      if (sheenAnim) sheenAnim.cancel();
+      sheenAnim = sideSheen.animate([
+        { transform: 'translateX(-160%) skewX(-18deg)', opacity: 0 },
+        { opacity: 1, offset: 0.28 },
+        { transform: 'translateX(340%) skewX(-18deg)', opacity: 0 }
+      ], { duration: 560, easing: 'cubic-bezier(.22,1,.36,1)' });
+    }
+    var ic = a.querySelector('svg');
+    if (ic && ic.animate) {
+      ic.animate([
+        { transform: 'scale(.8)' },
+        { transform: 'scale(1.12)', offset: 0.55 },
+        { transform: 'scale(1)' }
+      ], { duration: 420, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    }
+  }
+
+  function setActive(idx, opts) {
     if (idx === activeIdx) return;
     activeIdx = idx;
-    links.forEach(function (a, i) { a.classList.toggle('active', i === idx); });
-    placeIndicator(true);
+    for (var i = 0; i < links.length; i++) links[i].classList.toggle('active', i === idx);
+    var a = links[idx];
+    indMoveTo(a, !!(opts && opts.animate));
     // narrow layout: the sidebar is a horizontally scrollable chip bar, so keep
     // the newly active chip visible inside it (without scrolling the page)
-    if (window.matchMedia && matchMedia('(max-width: 760px)').matches && links[idx]) {
-      var box = links[idx].parentNode;
-      var cr = links[idx].getBoundingClientRect(), br = box.getBoundingClientRect();
+    if (a && mqNarrow.matches) {
+      var box = a.parentNode;
+      var cr = a.getBoundingClientRect(), br = box.getBoundingClientRect();
       if (cr.left < br.left || cr.right > br.right) {
-        var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-        box.scrollBy({ left: (cr.left + cr.right) / 2 - (br.left + br.right) / 2, behavior: reduce ? 'auto' : 'smooth' });
+        box.scrollBy({ left: (cr.left + cr.right) / 2 - (br.left + br.right) / 2, behavior: mqReduce.matches ? 'auto' : 'smooth' });
       }
     }
   }
-  // clicking an item smooth-scrolls to its section. The spy stays quiet while
-  // that scroll runs and is released as soon as scrolling stops (no scroll event
-  // for 140 ms, hard cap 1600 ms), then resyncs once - no flicker through
-  // sections even on long scrolls.
+
+  // Clicking an item smooth-scrolls to its section. The spy stays quiet while
+  // that scroll runs and resyncs once when it really stops. Where scrollend is
+  // available it is the unlock signal: a stalled frame used to let the 140 ms
+  // quiet timer unlock mid-scroll, so the spy flickered through sections on
+  // the way (pill jumped to an intermediate section and back). The quiet timer
+  // stays as fallback for engines without scrollend, and the hard cap
+  // guarantees the spy can never stay locked.
+  var hasScrollEnd = 'onscrollend' in window;
   var clickScrolling = false, clickScrollTimer = 0, clickScrollMax = 0;
+  var spyTick = false;
   function endClickScroll() {
     if (!clickScrolling) return;
     clickScrolling = false;
@@ -858,28 +957,11 @@ host.appendChild(s);
     clearTimeout(clickScrollMax);
     if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
   }
-  links.forEach(function (a, i) {
-    a.addEventListener('click', function (e) {
-      e.preventDefault();
-      // a search filter may be hiding the section - clear it first
-      if (q.value) { q.value = ''; q.dispatchEvent(new Event('input')); }
-      setActive(i);
-      clickScrolling = true;
-      clearTimeout(clickScrollTimer);
-      clearTimeout(clickScrollMax);
-      clickScrollTimer = setTimeout(endClickScroll, 140);
-      clickScrollMax = setTimeout(endClickScroll, 1600);
-      var reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-      if (secs[i]) secs[i].scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' });
-    });
-  });
-  // rAF-throttled scroll spy + back-to-top visibility (one layout read per frame max)
-  var spyTick = false;
+  if (hasScrollEnd) addEventListener('scrollend', endClickScroll, { passive: true });
   function spy() {
     spyTick = false;
     if (clickScrolling) return;
-    var best = 0;
-    var lastVisible = 0;
+    var best = 0, lastVisible = 0;
     for (var i = 0; i < secs.length; i++) {
       if (!secs[i] || secs[i].offsetParent === null) continue; // skip sections hidden by search
       lastVisible = i;
@@ -887,26 +969,55 @@ host.appendChild(s);
     }
     // at the very bottom the last section may never reach the top — light it up
     if (innerHeight + scrollY >= document.documentElement.scrollHeight - 2) best = lastVisible;
-    setActive(best);
+    setActive(best, { animate: true });
   }
+  function goToSection(idx) {
+    // a search filter may be hiding the section - clear it first
+    if (q.value) { q.value = ''; q.dispatchEvent(new Event('input')); }
+    var changed = idx !== activeIdx;
+    setActive(idx, { animate: true });
+    if (changed) indPulse(links[idx]);
+    clickScrolling = true;
+    clearTimeout(clickScrollTimer);
+    clearTimeout(clickScrollMax);
+    if (!hasScrollEnd) clickScrollTimer = setTimeout(endClickScroll, 140);
+    clickScrollMax = setTimeout(endClickScroll, 1600);
+    if (secs[idx]) secs[idx].scrollIntoView({ behavior: mqReduce.matches ? 'auto' : 'smooth', block: 'start' });
+  }
+  // one delegated listener for the whole sidebar
+  if (sideNav) sideNav.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('.item') : null;
+    if (!a || !sideNav.contains(a)) return;
+    e.preventDefault();
+    var idx = links.indexOf(a);
+    if (idx >= 0) goToSection(idx);
+  });
+
+  // rAF-throttled scroll spy + back-to-top visibility (one layout read per frame max)
   var toTop = document.getElementById('toTop');
+  var toTopShown = false;
   addEventListener('scroll', function () {
-    if (toTop) toTop.classList.toggle('show', scrollY > 320);
+    var show = scrollY > 320;
+    if (toTop && show !== toTopShown) { toTopShown = show; toTop.classList.toggle('show', show); }
     if (clickScrolling) {
       // keep the spy locked until the smooth scroll really stops
-      clearTimeout(clickScrollTimer);
-      clickScrollTimer = setTimeout(endClickScroll, 140);
+      if (!hasScrollEnd) {
+        clearTimeout(clickScrollTimer);
+        clickScrollTimer = setTimeout(endClickScroll, 140);
+      }
       return;
     }
     if (!spyTick) { spyTick = true; requestAnimationFrame(spy); }
   }, { passive: true });
-  if (toTop) toTop.onclick = function () { scrollTo({ top: 0, behavior: 'smooth' }); };
-  placeIndicator(false);
-  addEventListener('resize', function () { placeIndicator(false); });
-  addEventListener('load', function () { placeIndicator(false); });
+  if (toTop) toTop.onclick = function () { scrollTo({ top: 0, behavior: mqReduce.matches ? 'auto' : 'smooth' }); };
+
+  // start on whichever item the markup marks active (Autofill)
+  for (var ai = 0; ai < links.length; ai++) if (links[ai].classList.contains('active')) { activeIdx = ai; break; }
+  indSnap();
+  addEventListener('resize', indSnap);
+  addEventListener('load', indSnap);
 
   // ---- search settings: filter rows ----
-  var q = document.getElementById('q');
   // whole search pill is clickable (padding, icon, "/" hint all focus the field)
   var searchBox = document.querySelector('.search');
   if (searchBox) searchBox.addEventListener('pointerdown', function (e) {
