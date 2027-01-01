@@ -403,6 +403,22 @@
   }
   .tab:hover { background: rgba(255,255,255,.048); box-shadow: inset 0 0 0 1px rgba(255,255,255,.055); color: var(--bone); }
   .tab:active { transform: scale(.96); transition-duration: .05s; }
+  /* ---------- draggable tabs (Chrome-style reorder) ---------- */
+  /* while a tab is being dragged the neighbours slide quickly to open a gap */
+  .tabs.reorder .tab { transition: transform .18s var(--ease-dec), background .18s var(--ease-std), box-shadow .18s var(--ease-std), color .18s var(--ease-std); }
+  /* ...and don't light up as the floating tab passes over them */
+  .tabs.reorder .tab:not(.active):not(.dragging):hover { background: transparent; box-shadow: inset 0 0 0 1px transparent; }
+  .tabs.reorder .tab:not(.active):not(.dragging):hover .t-title { color: var(--muted); }
+  .tab.dragging {
+    position: fixed; z-index: 80; margin: 0; flex: none;
+    pointer-events: none; transition: none !important; animation: none !important;
+    background: linear-gradient(180deg, #303844 0%, #262d37 58%, #20252d 100%);
+    box-shadow: 0 12px 26px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.15), inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .tab.dragging.active { background: linear-gradient(180deg, #353e4b 0%, #2a323d 55%, #232932 100%); }
+  .tab.dragging .t-title { color: var(--bone); }
+  .tab.dragging .t-x { opacity: .85; }
+  body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
   .tab .t-title {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 12px; color: var(--muted);
@@ -1405,6 +1421,7 @@
         el.appendChild(title);
         el.appendChild(x);
         el.addEventListener('click', function (e) {
+          if (tabSuppressClick) { e.preventDefault(); e.stopPropagation(); return; }
           if (e.target.closest('.t-x')) send('tab|close:' + t.id);
           else if (!rec.active || sheetOpen) send('tab|switch:' + t.id);
         });
@@ -1429,6 +1446,7 @@
       if (!keep[id]) {
         // animate the closed tab out, then drop it from the DOM
         var gone = tabEls[id].el;
+        if (tabDrag && tabDrag.el === gone) cancelTabDrag();
         delete tabEls[id];
         gone.classList.add('closing');
         setTimeout(function () { gone.remove(); }, 190);
@@ -1458,6 +1476,186 @@
       e.preventDefault();
     }
   }, { passive: false });
+
+  // ---------- draggable tabs: reorder by dragging left / right (Chrome-style) ----------
+  // The dragged tab floats above the strip and follows the pointer; the other
+  // tabs slide sideways to open a gap at the drop slot; on release the tab
+  // drops into the gap and the new order goes to the shell (tab|move:id:index).
+  var tabDrag = null;
+  var tabSuppressClick = false;
+
+  function updateTabGap(d) {
+    var sr = strip.getBoundingClientRect();
+    var contentX = d.pointerX - sr.left + strip.scrollLeft;
+    var k = 0;
+    for (var i = 0; i < d.others.length; i++) {
+      if (contentX > d.others[i].center) k = i + 1; else break;
+    }
+    if (k === d.k) return;
+    d.k = k;
+    var shift = d.rect.width + d.gap;
+    for (var j = 0; j < d.others.length; j++) {
+      d.others[j].el.style.transform = j >= k ? 'translateX(' + shift + 'px)' : '';
+    }
+  }
+
+  function autoScrollTabs(d) {
+    if (d.raf) return;
+    function step() {
+      d.raf = 0;
+      if (tabDrag !== d) return;
+      var sr = strip.getBoundingClientRect();
+      var max = strip.scrollWidth - strip.clientWidth;
+      if (max <= 0) return;
+      var rightLim = sr.right - 38; // the sticky + button lives at the right end
+      var sp = 0;
+      if (d.pointerX < sr.left + 28) sp = -Math.min(14, Math.ceil((sr.left + 28 - d.pointerX) / 2));
+      else if (d.pointerX > rightLim - 28) sp = Math.min(14, Math.ceil((d.pointerX - (rightLim - 28)) / 2));
+      if (!sp) return;
+      var next = Math.max(0, Math.min(max, strip.scrollLeft + sp));
+      if (next === strip.scrollLeft) return;
+      strip.scrollLeft = next;
+      updateTabGap(d);
+      d.raf = requestAnimationFrame(step);
+    }
+    d.raf = requestAnimationFrame(step);
+  }
+
+  function startTabDrag(d) {
+    var el = d.el;
+    d.started = true;
+    d.nt = document.getElementById('newtab');
+    d.grabDX = d.startX - d.rect.left;
+    var all = Array.prototype.slice.call(strip.querySelectorAll('.tab:not(.closing)'));
+    d.from = Math.max(0, all.indexOf(el));
+    el.classList.add('dragging');
+    el.style.left = d.rect.left + 'px';
+    el.style.top = d.rect.top + 'px';
+    el.style.width = d.rect.width + 'px';
+    el.style.height = d.rect.height + 'px';
+    strip.classList.add('reorder');
+    document.body.classList.add('tab-dragging');
+    try { el.setPointerCapture(d.pointerId); } catch (err) {}
+    // remaining tabs measure themselves in the collapsed layout (dragged tab
+    // is out of flow now) - these are the slots the gap opens between
+    var rest = all.filter(function (t) { return t !== el; });
+    var sr = strip.getBoundingClientRect();
+    var sl = strip.scrollLeft;
+    d.others = rest.map(function (t) {
+      var r = t.getBoundingClientRect();
+      return { el: t, left: r.left - sr.left + sl, width: r.width, center: r.left - sr.left + sl + r.width / 2 };
+    });
+    var g = 5;
+    if (d.others.length >= 2) {
+      g = Math.max(0, Math.round(d.others[1].left - (d.others[0].left + d.others[0].width)));
+    }
+    d.gap = g;
+    d.k = -1;
+    updateTabGap(d);
+  }
+
+  function tabDragCleanup(d, commit) {
+    cancelAnimationFrame(d.raf);
+    strip.classList.remove('reorder');
+    document.body.classList.remove('tab-dragging');
+    var el = d.el;
+    var connected = el && el.isConnected;
+    // freeze layout: no transitions while transforms are cleared + DOM order changes,
+    // so every tab's visual position is identical before and after (no jump)
+    d.others.forEach(function (o) { o.el.style.transition = 'none'; o.el.style.transform = ''; });
+    if (connected) {
+      el.style.transition = 'none';
+      el.classList.remove('dragging');
+      el.style.left = el.style.top = el.style.width = el.style.height = '';
+      el.style.transform = '';
+      el.style.zIndex = '';
+      if (commit) {
+        var ref = d.others[d.k] && d.others[d.k].el.isConnected ? d.others[d.k].el : d.nt;
+        strip.insertBefore(el, ref);
+        // commit the index the DOM actually ended up with (always synced with the shell)
+        var idx = Array.prototype.indexOf.call(strip.querySelectorAll('.tab:not(.closing)'), el);
+        send('tab|move:' + d.id + ':' + idx);
+      }
+      void el.offsetWidth; // flush with transitions off
+    }
+    requestAnimationFrame(function () {
+      d.others.forEach(function (o) { o.el.style.transition = ''; });
+      if (!connected) return;
+      el.style.transition = '';
+      // glide the dropped tab from where it was released into its slot
+      if (commit) {
+        var r = el.getBoundingClientRect();
+        var dx = d.pointerX - (r.left + r.width / 2);
+        if (Math.abs(dx) > 1.5) {
+          el.style.transition = 'none';
+          el.style.transform = 'translateX(' + dx + 'px)';
+          void el.offsetWidth;
+          el.style.transition = 'transform .18s var(--ease-dec)';
+          el.style.transform = '';
+          setTimeout(function () { el.style.transition = ''; el.style.transform = ''; }, 220);
+        }
+      }
+    });
+  }
+
+  function endTabDrag(e, commit) {
+    var d = tabDrag;
+    if (!d || (e && e.pointerId !== d.pointerId)) return;
+    tabDrag = null;
+    if (d.started) {
+      tabDragCleanup(d, commit);
+      tabSuppressClick = true;
+      if (commit) {
+        // swallow the click that follows this pointerup; a fresh press re-enables clicks
+        setTimeout(function () { tabSuppressClick = false; }, 80);
+      }
+    }
+  }
+
+  function cancelTabDrag() {
+    var d = tabDrag;
+    if (!d) return;
+    tabDrag = null;
+    if (d.started) tabDragCleanup(d, false);
+  }
+
+  strip.addEventListener('pointerdown', function (e) {
+    tabSuppressClick = false; // a fresh press always re-enables normal clicks
+    if (e.button !== 0 || tabDrag) return;
+    var tabEl = e.target && e.target.closest ? e.target.closest('.tab') : null;
+    if (!tabEl || tabEl.classList.contains('closing')) return;
+    if (e.target.closest('.t-x')) return; // the close button stays a plain button
+    var r = tabEl.getBoundingClientRect();
+    tabDrag = {
+      el: tabEl, id: Number(tabEl.dataset.id), pointerId: e.pointerId,
+      startX: e.clientX, startY: e.clientY, pointerX: e.clientX,
+      rect: r, started: false, k: 0, from: 0, gap: 5, raf: 0, others: []
+    };
+  });
+
+  window.addEventListener('pointermove', function (e) {
+    var d = tabDrag;
+    if (!d || e.pointerId !== d.pointerId) return;
+    if (!d.started) {
+      // horizontal intent only - a vertical wiggle must never start a tab drag
+      if (Math.abs(e.clientX - d.startX) < 5) return;
+      if (!d.el.isConnected) { tabDrag = null; return; }
+      e.preventDefault();
+      startTabDrag(d);
+    }
+    e.preventDefault();
+    d.pointerX = e.clientX;
+    var sr = strip.getBoundingClientRect();
+    var left = d.pointerX - d.grabDX;
+    left = Math.max(sr.left + 2, Math.min(sr.right - d.rect.width - 2, left));
+    d.el.style.transform = 'translate3d(' + (left - d.rect.left) + 'px,0,0) scale(1.03)';
+    updateTabGap(d);
+    autoScrollTabs(d);
+  }, { passive: false });
+
+  window.addEventListener('pointerup', function (e) { endTabDrag(e, true); });
+  window.addEventListener('pointercancel', function (e) { endTabDrag(e, false); });
+  window.addEventListener('blur', function () { endTabDrag(null, false); });
 
   // leading address-bar icon tells you what you're looking at: lock for https,
   // globe for http, magnifier when the bar is empty / a search is typed

@@ -126,6 +126,7 @@ optional, and Ferrum runs fine with the system runtime.
 - [x] Multiple search engines (Google, DuckDuckGo, Bing)
 - [x] Session restore, F11 fullscreen, reopen closed tab (Ctrl+Shift+T), duplicate tab (Ctrl+Shift+D)
 - [x] Settings, History & Downloads as an overlay sheet (no extra tabs), Ctrl+Tab cycling, Find in page
+- [x] Drag tabs to reorder them (Chrome-style: floating tab, sliding neighbours, edge auto-scroll)
 - [x] Unified dark arrow-less scrollbars and a full What's-new changelog dialog
 - [ ] Per-site dark mode toggle
 - [ ] Custom speed-dial tiles

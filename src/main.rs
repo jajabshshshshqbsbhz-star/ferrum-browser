@@ -72,6 +72,8 @@ enum Msg {
     /// Ctrl+Shift+T — reopen the last closed tab
     ReopenClosed,
     TabSwitch(u64),
+    /// drag-reorder from the tab strip: move tab <id> to index <to> (0-based)
+    TabMove(u64, usize),
     TabClose(u64),
     Trimmed(u64),
     /// periodic memory-saver tick
@@ -408,6 +410,12 @@ fn main() -> wry::Result<()> {
                                 let msg = match what {
                                     "switch" => val.parse::<u64>().ok().map(Msg::TabSwitch),
                                     "close" => val.parse::<u64>().ok().map(Msg::TabClose),
+                                    "move" => val.split_once(':').and_then(|(id, to)| {
+                                        Some(Msg::TabMove(
+                                            id.parse::<u64>().ok()?,
+                                            to.parse::<usize>().ok()?,
+                                        ))
+                                    }),
                                     _ => None,
                                 };
                                 match msg {
@@ -821,6 +829,20 @@ fn main() -> wry::Result<()> {
                         layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                     }
                 }
+            }
+            Event::UserEvent(Msg::TabMove(id, to)) => {
+                // drag-reorder: the chrome strip already shows the new order;
+                // reorder the model (and session) to match
+                {
+                    let mut ts = tabs_run.borrow_mut();
+                    if let Some(from) = ts.tabs.iter().position(|t| t.id == id) {
+                        let tab = ts.tabs.remove(from);
+                        let to = to.min(ts.tabs.len());
+                        ts.tabs.insert(to, tab);
+                    }
+                }
+                push_tabs(&chrome_slot_run, &tabs_run);
+                save_session(&tabs_run);
             }
             Event::UserEvent(Msg::MemCheck) => {
                 // memory saver: only while Ferrum is NOT the foreground window —
