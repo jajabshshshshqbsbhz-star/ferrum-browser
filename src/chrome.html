@@ -92,23 +92,34 @@
     background: linear-gradient(90deg, #6e3220, var(--oxide) 25%, var(--oxide-hi) 50%, var(--oxide) 75%, #6e3220);
     /* a touch of bloom under the molten edge */
     box-shadow: 0 0 8px rgba(201,107,74,.40), 0 0 22px rgba(201,107,74,.22), 0 3px 26px rgba(201,107,74,.10);
-    overflow: hidden;
+  }
+  /* travelling glint: a comet-shaped highlight inside the 2px line (long soft tail,
+     bright leading core) plus a warm glow spilling softly under it. Both layers are
+     the same width and share one transform-only animation, so they stay locked
+     together on the compositor; the off-screen ends are clipped by the viewport. */
+  .edge::before, .edge::after {
+    content: ''; position: absolute; top: 0; left: 0; width: 30%;
+    will-change: transform;
+    animation: edgesweep 6.4s cubic-bezier(.4,.05,.25,1) infinite;
+  }
+  .edge::before {
+    height: 16px;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,170,120,.08) 30%, rgba(255,184,140,.26) 72%, rgba(255,214,184,.40) 88%, transparent 100%);
   }
   .edge::after {
-    content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 30%;
-    background: linear-gradient(90deg, transparent, rgba(255,210,180,.85), transparent);
-    animation: edgesweep 6s linear infinite;
-    will-change: transform;
+    bottom: 0;
+    background: linear-gradient(90deg, transparent 0%, rgba(255,196,150,.10) 26%, rgba(255,216,188,.55) 62%, rgba(255,245,232,.96) 84%, transparent 100%);
   }
   @keyframes edgesweep { from { transform: translateX(-100%); } to { transform: translateX(433%); } }
   /* when Ferrum is not the foreground window, freeze all always-on compositor
      animations too (the shader pauses via ferrumFocus; these were still
      burning GPU at 60fps: measured gpu-process 13.8% of a core while idle) */
-  body.paused .edge::after { animation-play-state: paused; }
+  body.paused .edge::before, body.paused .edge::after { animation-play-state: paused; }
 
   /* ---------- fullscreen toggle transition ---------- */
   /* one fast bright sweep over the molten edge + a short bloom, then back to the normal sweep */
-  body.fs-enter .edge::after, body.fs-exit .edge::after { animation: fsSweep .8s var(--ease-dec); }
+  body.fs-enter .edge::before, body.fs-enter .edge::after,
+  body.fs-exit .edge::before, body.fs-exit .edge::after { animation: fsSweep .8s var(--ease-dec); }
   @keyframes fsSweep {
     0% { transform: translateX(-110%); opacity: 0; }
     14% { opacity: 1; }
