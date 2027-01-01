@@ -3536,6 +3536,12 @@ fn run_shortcut(
                 let _ = proxy.send_event(Msg::TabClose(active));
             }
         }
+        "history" => {
+            let _ = proxy.send_event(Msg::Sheet("history".to_string()));
+        }
+        "downloads" => {
+            let _ = proxy.send_event(Msg::Sheet("downloads".to_string()));
+        }
         "reload" => {
             if sheet.borrow().open {
                 let _ = proxy.send_event(Msg::SheetReload);

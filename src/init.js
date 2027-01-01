@@ -53,6 +53,8 @@
     else if (mod && !e.shiftKey && k === 'l') name = 'locate';
     else if (mod && !e.shiftKey && k === 'r') name = 'reload';
     else if (mod && !e.shiftKey && k === 'f') name = 'find';
+    else if (mod && !e.shiftKey && k === 'h') name = 'history';
+    else if (mod && !e.shiftKey && k === 'j') name = 'downloads';
     else if (mod && (k === '=' || k === '+' || code === 'NumpadAdd')) name = 'zoomin';
     else if (mod && (k === '-' || k === '_' || code === 'NumpadSubtract')) name = 'zoomout';
     else if (mod && (k === '0' || code === 'Numpad0')) name = 'zoomreset';
