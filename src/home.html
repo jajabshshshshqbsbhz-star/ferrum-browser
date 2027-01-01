@@ -111,6 +111,19 @@
     position: relative; overflow: hidden;
     transition: transform .34s var(--ease-spring), border-color .2s var(--ease-std), box-shadow .26s var(--ease-std), background .2s var(--ease-std);
   }
+  /* a soft diagonal sheen sweeps across the tile on hover (transform only) */
+  .tile::after {
+    content: ''; position: absolute; top: -30%; bottom: -30%; left: 0; width: 42%;
+    background: linear-gradient(100deg, transparent 10%, rgba(255,255,255,.12) 50%, transparent 90%);
+    transform: translateX(-180%) skewX(-18deg);
+    opacity: 0; pointer-events: none;
+  }
+  .tile:hover::after { animation: tileSheen .75s var(--ease-dec); }
+  @keyframes tileSheen {
+    0% { transform: translateX(-180%) skewX(-18deg); opacity: 0; }
+    18% { opacity: 1; }
+    100% { transform: translateX(330%) skewX(-18deg); opacity: 0; }
+  }
   .tile:hover { transform: translateY(-4px) scale(1.025); border-color: var(--oxide); background: var(--sheen), rgba(31,36,43,.65); box-shadow: 0 12px 28px rgba(0,0,0,.44), 0 0 24px var(--glow, rgba(201,107,74,.30)); }
   .tile:active { transform: translateY(-1px) scale(.95); transition-duration: .06s; }
 
@@ -216,7 +229,9 @@
   .upd-x { width: 30px; height: 30px; border-radius: 9px; background: transparent; position: relative; overflow: hidden; flex: none;
     border: 1px solid var(--line); color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
     transition: transform .28s var(--ease-spring), color .16s var(--ease-std), border-color .16s var(--ease-std), background .16s var(--ease-std); }
+  .upd-x svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; transition: transform .34s var(--ease-spring); }
   .upd-x:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.25); }
+  .upd-x:hover svg { transform: rotate(90deg); }
   .upd-x:active { transform: scale(.86); transition-duration: .05s; }
 
   /* scrolling body */
@@ -402,7 +417,7 @@
         <b>What's new</b>
         <span class="upd-lbl" id="updSub"></span>
       </div>
-      <button class="upd-x" id="updClose" title="Close (Esc)" aria-label="Close">✕</button>
+      <button class="upd-x" id="updClose" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     </div>
     <div class="upd-body" id="updBody"></div>
     <div class="upd-foot">
