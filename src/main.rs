@@ -141,6 +141,49 @@ fn close_sheet(sheet: &SharedSheet) {
     }
 }
 
+/// Enter or leave borderless fullscreen: resize the window, run the chrome
+/// transition, sync the restore/maximize glyph and show/hide the in-page
+/// "Fullscreen · F11 to exit" toast on whichever view is visible.
+/// F11, Esc and the top-bar maximize/restore button all funnel through here.
+fn apply_fullscreen(
+    window: &tao::window::Window,
+    chrome: &WebView,
+    tabs: &Shared<TabsState>,
+    sheet: &SharedSheet,
+    on: bool,
+) {
+    if on {
+        window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
+    } else {
+        window.set_fullscreen(None);
+    }
+    let fs = window.fullscreen().is_some();
+    let _ = chrome.evaluate_script(&format!(
+        "window.ferrumFullscreen && window.ferrumFullscreen({})",
+        fs
+    ));
+    let _ = chrome.evaluate_script(&format!(
+        "window.ferrumMax && window.ferrumMax({}, {})",
+        window.is_maximized(),
+        fs
+    ));
+    // The toast lives inside the visible page (the sheet when one is open, else
+    // the active tab) so it renders just under the chrome bar, above any
+    // website content — the chrome layer itself sits behind the content webview.
+    let target = {
+        let sh = sheet.borrow();
+        if sh.open {
+            sh.view.clone()
+        } else {
+            drop(sh);
+            active_view(tabs)
+        }
+    };
+    if let Some(v) = target {
+        let _ = v.evaluate_script(&format!("window.__feFsToast && window.__feFsToast({})", fs));
+    }
+}
+
 fn main() -> wry::Result<()> {
     // NOTE: no SetCurrentProcessExplicitAppUserModelID here — a custom AUMID
     // without a Start-menu shortcut made Task Manager's app-icon lookup fall
@@ -596,7 +639,8 @@ fn main() -> wry::Result<()> {
     let panel_open = Rc::new(std::cell::Cell::new(false));
     let last_trim: Rc<std::cell::Cell<Option<std::time::Instant>>> =
         Rc::new(std::cell::Cell::new(None));
-    let last_max: Rc<std::cell::Cell<Option<bool>>> = Rc::new(std::cell::Cell::new(None));
+    // last (maximized, fullscreen) pair sent to the chrome glyph
+    let last_max: Rc<std::cell::Cell<Option<(bool, bool)>>> = Rc::new(std::cell::Cell::new(None));
     let tabs_run = tabs.clone();
     let sheet_run = sheet.clone();
     let chrome_run = chrome.clone();
@@ -639,42 +683,25 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(Msg::WinMin) => window.set_minimized(true),
             Event::UserEvent(Msg::WinMax) => {
-                let m = !window.is_maximized();
-                window.set_maximized(m);
-                last_max.set(Some(m));
-                let _ = chrome_run
-                    .evaluate_script(&format!("window.ferrumMax && window.ferrumMax({})", m));
-            }
-            Event::UserEvent(Msg::Fullscreen) => {
                 if window.fullscreen().is_some() {
-                    window.set_fullscreen(None);
+                    // in fullscreen the maximize/restore button leaves fullscreen
+                    // (exactly like F11 / Esc), restoring the previous window size
+                    apply_fullscreen(&window, &chrome_run, &tabs_run, &sheet_run, false);
+                    last_max.set(Some((window.is_maximized(), false)));
                 } else {
-                    window.set_fullscreen(Some(tao::window::Fullscreen::Borderless(None)));
-                }
-                let fs = window.fullscreen().is_some();
-                let _ = chrome_run.evaluate_script(&format!(
-                    "window.ferrumFullscreen && window.ferrumFullscreen({})",
-                    fs
-                ));
-                // The "Fullscreen · F11 to exit" toast lives inside the visible page
-                // (the sheet when one is open, else the active tab) so it renders just
-                // under the chrome bar, above any website content — the chrome layer
-                // itself sits behind the content webview.
-                let target = {
-                    let sh = sheet_run.borrow();
-                    if sh.open {
-                        sh.view.clone()
-                    } else {
-                        drop(sh);
-                        active_view(&tabs_run)
-                    }
-                };
-                if let Some(v) = target {
-                    let _ = v.evaluate_script(&format!(
-                        "window.__feFsToast && window.__feFsToast({})",
-                        fs
+                    let m = !window.is_maximized();
+                    window.set_maximized(m);
+                    last_max.set(Some((m, false)));
+                    let _ = chrome_run.evaluate_script(&format!(
+                        "window.ferrumMax && window.ferrumMax({}, false)",
+                        m
                     ));
                 }
+            }
+            Event::UserEvent(Msg::Fullscreen) => {
+                let on = window.fullscreen().is_none();
+                apply_fullscreen(&window, &chrome_run, &tabs_run, &sheet_run, on);
+                last_max.set(Some((window.is_maximized(), window.fullscreen().is_some())));
             }
             Event::UserEvent(Msg::WinClose) => {
                 save_session(&tabs_run);
@@ -994,11 +1021,12 @@ fn main() -> wry::Result<()> {
                 // bounds only - no chrome JS / tab-list / session churn per resize event
                 resize_layout(&tabs_run, &sheet_run, size.width, size.height, panel_open.get());
                 let maximized = window.is_maximized();
-                if last_max.get() != Some(maximized) {
-                    last_max.set(Some(maximized));
+                let fs = window.fullscreen().is_some();
+                if last_max.get() != Some((maximized, fs)) {
+                    last_max.set(Some((maximized, fs)));
                     let _ = chrome_run.evaluate_script(&format!(
-                        "window.ferrumMax && window.ferrumMax({})",
-                        maximized
+                        "window.ferrumMax && window.ferrumMax({}, {})",
+                        maximized, fs
                     ));
                 }
             }

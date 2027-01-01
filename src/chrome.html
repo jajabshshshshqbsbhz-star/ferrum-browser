@@ -1783,11 +1783,15 @@ host.appendChild(s);
     if (ram.classList.contains('calm') !== calm) ram.classList.toggle('calm', calm);
     ram.title = 'Ferrum working set: ' + mb + ' MB';
   };
-  window.ferrumMax = function (isMax) {
-    document.getElementById('wmaxicon').innerHTML = isMax
+  window.ferrumMax = function (isMax, fs) {
+    // in fullscreen the button leaves fullscreen (shows the restore glyph too)
+    var restore = !!isMax || !!fs;
+    document.getElementById('wmaxicon').innerHTML = restore
       ? '<rect x="5.5" y="8.5" width="9" height="9" rx="1"/><path d="M9 8.5V6.5a1 1 0 011-1h8a1 1 0 011 1v8a1 1 0 01-1 1h-2"/>'
       : '<rect x="7" y="7" width="10" height="10" rx="1"/>';
-    document.getElementById('wmax').title = isMax ? 'Restore' : 'Maximize';
+    var btn = document.getElementById('wmax');
+    btn.title = fs ? 'Exit fullscreen' : (isMax ? 'Restore' : 'Maximize');
+    btn.setAttribute('aria-label', btn.title);
   };
 
   // ---------- bookmarks (star in the address bar) ----------
