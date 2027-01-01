@@ -3812,9 +3812,10 @@ fn set_ram_limit(job: HANDLE, mb: Option<u64>) -> bool {
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
         if let Some(mb) = mb {
-            // 1.5 GB floor: anything lower starves the engine's commit and the
-            // renderer dies with Chromium error 39 (out of memory).
-            let mb = mb.max(1536);
+            // 0.6 GB floor (was 1.5 GB): below that the engine's commit
+            // starves and renderers die with Chromium error 39 (out of
+            // memory) - allowed now because the slider goes down to 0.6 GB.
+            let mb = mb.max(600);
             info.JobMemoryLimit = mb as usize * 1024 * 1024;
             info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
         }

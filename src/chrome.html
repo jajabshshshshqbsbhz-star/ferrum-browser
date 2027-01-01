@@ -913,11 +913,11 @@
     <div class="limiter">
       <div class="head"><span class="name">RAM ceiling</span><span class="switch" id="ramSw" role="switch" aria-checked="false" tabindex="0" aria-label="RAM ceiling"></span></div>
       <div class="slider-row" id="ramRow">
-        <input type="range" id="ramSlider" min="1536" max="6144" value="2048" step="256" aria-label="RAM ceiling in megabytes">
+        <input type="range" id="ramSlider" min="614" max="6144" value="2046" step="128" aria-label="RAM ceiling in megabytes">
         <span class="slider-val" id="ramOut">2.0 GB</span>
       </div>
-      <div class="scale"><span>1.5 GB min</span><span>6 GB</span></div>
-      <div class="hint"><b>Hard cap:</b> below 1.5 GB pages crash with out-of-memory errors, so 1.5 GB is the floor.</div>
+      <div class="scale"><span>0.6 GB min</span><span>6 GB</span></div>
+      <div class="hint"><b>Hard cap:</b> the OS holds this line for the whole process tree. Below 1.5 GB, heavy pages may run out of memory.</div>
     </div>
 
     <div class="divider"></div>

@@ -28,7 +28,7 @@ Most browsers treat RAM like an all-you-can-eat buffet. Ferrum is a small, fast,
 ## Features
 
 - **👻 Ghost tabs** — a tab you aren't looking at is just state: no engine process exists. Leave it and the engine exits in ~5 s (2 s in the background); click it and it wakes up.
-- **🎛️ Fe Control** — live CPU/RAM meters, one-click **Trim RAM**, and real **CPU/RAM limiters** enforced by Windows Job Objects (say, 10% CPU or 1.5 GB).
+- **🎛️ Fe Control** — live CPU/RAM meters, one-click **Trim RAM**, and real **CPU/RAM limiters** enforced by Windows Job Objects (say, 10% CPU or 0.6 GB).
 - **🍪 Cookie manager** — see every site's cookies, delete one site or all of them, and optionally wipe cookies on exit. Sign-ins survive restarts.
 - **🕘 History, up to 100,000 pages** — searchable and grouped by day. 10,000 kept by default, up to 100k in Settings; opens instantly and renders as you scroll.
 - **🔒 Password vault** — import Chrome's password export (CSV); stored **DPAPI-encrypted**, autofilled on sign-in pages. Optional.
