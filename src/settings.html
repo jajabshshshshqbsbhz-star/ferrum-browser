@@ -274,6 +274,8 @@
     transition: background .16s var(--ease);
   }
   .row + .row { border-top: 1px solid rgba(255,255,255,.06); }
+  /* search-term highlight inside settings rows (same oxide mark as History / Downloads) */
+  .row mark.fe-hit { background: rgba(201,107,74,.34); color: #fff; border-radius: 3px; padding: 0 1px; box-shadow: 0 0 8px rgba(201,107,74,.18); }
   .row:hover { background: rgba(255,255,255,.022); }
   .row .txt { flex: 1; min-width: 0; }
   .row .t { font-size: 14px; font-weight: 500; color: var(--bone); transition: color .16s var(--ease); }
@@ -1501,15 +1503,60 @@ host.appendChild(s);
   var hlShown = hlSec ? hlSec.style.display !== 'none' : true;
   var ckRow = cookieBtn && cookieBtn.closest ? cookieBtn.closest('.row') : null;
   var noMatchShown = false;
+  // search-term highlighting inside a row's .t / .s text nodes only (never
+  // innerHTML - rows hold switches and buttons); marks are unwrapped again on
+  // the next keystroke / when the search is cleared
+  function clearMarks(root) {
+    var marks = root.querySelectorAll('mark.fe-hit');
+    for (var mi = 0; mi < marks.length; mi++) {
+      var mk = marks[mi];
+      var par = mk.parentNode;
+      if (!par) continue;
+      par.replaceChild(document.createTextNode(mk.textContent), mk);
+      par.normalize();
+    }
+  }
+  function markText(el, qv) {
+    if (!el || !qv) return;
+    var walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT, null);
+    var nodes = [], n;
+    while ((n = walker.nextNode())) nodes.push(n);
+    for (var ni = 0; ni < nodes.length; ni++) {
+      var node = nodes[ni];
+      var text = node.nodeValue;
+      var lower = text.toLowerCase();
+      if (lower.indexOf(qv) === -1) continue;
+      var frag = document.createDocumentFragment(), from = 0, at;
+      while ((at = lower.indexOf(qv, from)) !== -1) {
+        if (at > from) frag.appendChild(document.createTextNode(text.slice(from, at)));
+        var mk = document.createElement('mark');
+        mk.className = 'fe-hit';
+        mk.textContent = text.slice(at, at + qv.length);
+        frag.appendChild(mk);
+        from = at + qv.length;
+      }
+      if (from < text.length) frag.appendChild(document.createTextNode(text.slice(from)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    }
+  }
   q.addEventListener('input', function () {
     var s = q.value.trim().toLowerCase();
     var anyRow = false;
     var i, j;
+    for (i = 0; i < allRows.length; i++) clearMarks(allRows[i]);
     for (i = 0; i < allRows.length; i++) {
       var row = allRows[i];
       var hit = !s || row._txt.indexOf(s) !== -1;
       if (row._hit !== hit) { row._hit = hit; row.style.display = hit ? '' : 'none'; }
-      if (hit) anyRow = true;
+      if (hit) {
+        anyRow = true;
+        if (s) {
+          var tEl = row.querySelector('.t');
+          var sEl = row.querySelector('.s');
+          if (tEl) markText(tEl, s);
+          if (sEl) markText(sEl, s);
+        }
+      }
     }
     for (j = 0; j < allSecs.length; j++) {
       var rows = secRows[j];
