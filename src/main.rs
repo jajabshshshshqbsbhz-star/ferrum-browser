@@ -76,8 +76,12 @@ const BURST_QUIET: Duration = Duration::from_millis(400);
 static TREE_WS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static TREE_PRIVATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// Auto trim (Fe Control): when the browser's RAM stays above this many MB
-/// for 4 seconds, a trim runs automatically. 0 = off.
+/// for AUTO_TRIM_DELAY_MS milliseconds, a trim runs automatically. 0 = off.
 static AUTO_TRIM_MB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Auto trim delay in milliseconds (Fe Control dropdown: 0.1 s / 2 s / 4 s /
+/// 8 s). A delay under the 1 Hz meter tick (0.1 s) fires on the first
+/// over-limit reading, i.e. as soon as RAM is over the limit.
+static AUTO_TRIM_DELAY_MS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(100);
 
 #[derive(Debug)]
 enum Msg {
@@ -715,10 +719,15 @@ fn main() -> wry::Result<()> {
                                     }
                                     "autotrim" => {
                                         // "off" = 0, otherwise the limit in MB
-                                        // (the 4s delay itself lives in the
-                                        // stats tick handler)
+                                        // (the delay itself lives in the stats
+                                        // tick handler, see AUTO_TRIM_DELAY_MS)
                                         let mb = val.parse::<u64>().unwrap_or(0);
                                         AUTO_TRIM_MB.store(mb, Ordering::Relaxed);
+                                    }
+                                    "atdelay" => {
+                                        // auto trim delay in milliseconds
+                                        let ms = val.parse::<u64>().unwrap_or(100);
+                                        AUTO_TRIM_DELAY_MS.store(ms, Ordering::Relaxed);
                                     }
                                     _ => {}
                                 }
@@ -842,7 +851,7 @@ fn main() -> wry::Result<()> {
     let last_trim: Rc<std::cell::Cell<Option<std::time::Instant>>> =
         Rc::new(std::cell::Cell::new(None));
     // auto trim: when the RAM reading was first seen above the Auto trim
-    // limit (the 4 s delay starts here; None = currently below the limit)
+    // limit (the chosen delay starts here; None = currently below the limit)
     let auto_trim_since: Rc<std::cell::Cell<Option<std::time::Instant>>> =
         Rc::new(std::cell::Cell::new(None));
     // last (maximized, fullscreen) pair sent to the chrome glyph
@@ -888,22 +897,29 @@ fn main() -> wry::Result<()> {
                         });
                     }
                 }
-                // ---- Auto trim: RAM above the limit for 4 s -> trim ----
-                // (the limit is set from Fe Control's Auto trim limiter; the
-                // reading is the same private working set the RAM meter shows)
+                // ---- Auto trim: RAM above the limit for the chosen delay -> trim ----
+                // (the limit and delay are set from Fe Control's Auto trim
+                // limiter; the reading is the same private working set the RAM
+                // meter shows. Delays at or under the 1 Hz meter tick fire on
+                // the first over-limit reading, i.e. immediately.)
                 {
                     let limit_mb = AUTO_TRIM_MB.load(Ordering::Relaxed);
+                    let delay_ms = AUTO_TRIM_DELAY_MS.load(Ordering::Relaxed);
                     let over = limit_mb > 0 && ram > limit_mb * 1024 * 1024;
                     if over {
-                        let due = match auto_trim_since_run.get() {
-                            Some(t) => t.elapsed() >= Duration::from_secs(4),
-                            None => {
-                                auto_trim_since_run.set(Some(std::time::Instant::now()));
-                                false
+                        let due = if delay_ms <= 1000 {
+                            true
+                        } else {
+                            match auto_trim_since_run.get() {
+                                Some(t) => t.elapsed() >= Duration::from_millis(delay_ms),
+                                None => {
+                                    auto_trim_since_run.set(Some(std::time::Instant::now()));
+                                    false
+                                }
                             }
                         };
                         if due {
-                            // re-arm: the next auto trim waits another 4 s
+                            // re-arm: the next auto trim waits the chosen delay
                             auto_trim_since_run.set(Some(std::time::Instant::now()));
                             let p = proxy_run.clone();
                             std::thread::spawn(move || {
