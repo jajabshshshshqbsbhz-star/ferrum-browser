@@ -328,7 +328,7 @@ host.appendChild(s);
       meta.appendChild(el('div', 't', d.n));
       var sub = el('div', 's');
       if (d.ok) sub.textContent = d.p;
-      else { sub.appendChild(el('span', 'gone', 'file missing · ')); sub.appendChild(document.createTextNode(d.p || '')); }
+      else { sub.appendChild(el('span', 'gone', d.p ? 'file missing · ' : 'file missing')); sub.appendChild(document.createTextNode(d.p || '')); }
       meta.appendChild(sub);
       row.appendChild(meta);
 

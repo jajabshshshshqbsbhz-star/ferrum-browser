@@ -463,6 +463,10 @@ pub(crate) const UPDATES: &[(&str, &[(&str, &str)])] = &[
                 "Cleaner empty states",
                 "History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere",
             ),
+            (
+                "Tabs from the keyboard",
+                "With a tab focused, the arrow keys, Home and End move between tabs, Enter opens one and Delete closes it. Also tidied the wording on empty History and on missing downloads",
+            ),
         ],
     ),
 ];
