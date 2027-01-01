@@ -277,8 +277,8 @@ impl Drop for InstanceGuard {
 
 /// One Ferrum at a time. WebView2 cannot bring up a second engine on the same
 /// profile folder: launching again while the previous instance was still in
-/// its 2.5 s closing flush left a black window with no webview process at all.
-/// The mutex stays held until the process exits; a second launch either
+/// its closing engine-settle left a black window with no webview process at
+/// all. The mutex stays held until the process exits; a second launch either
 /// focuses the window that is already showing (then quits), or - when that
 /// window is hidden because it is closing - waits for it to finish exiting and
 /// then starts normally with a clean engine.
@@ -417,8 +417,9 @@ fn main() -> wry::Result<()> {
     }));
 
     // ---- Job Object: kill-children-on-exit + real CPU/RAM limiters ----
-    // The handle stays open for the life of the process (the OS closes it at
-    // exit, and KILL_ON_JOB_CLOSE then takes the engine tree down with us).
+    // The handle stays open for the life of the process. KILL_ON_JOB_CLOSE
+    // guards against crash orphans; a normal close disarms it first
+    // (begin_close) so the engine can shut down gracefully instead.
     let mut job_armed = false;
     let job: Rc<HANDLE> = {
         let j = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
@@ -652,31 +653,24 @@ fn main() -> wry::Result<()> {
                         // Home page listens, so don't burn IPC evaluating it on
                         // YouTube / other sites
                         "glow" => {
-                            let active = tabs_ch.borrow().active;
-                            let is_home = tabs_ch
-                                .borrow()
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == active)
-                                .map(|t| t.internal == "home")
-                                .unwrap_or(false);
-                            if is_home
+                            // one borrow + one scan: this fires on every pointer
+                            // move over the chrome layer
+                            let view = {
+                                let ts = tabs_ch.borrow();
+                                ts.tabs
+                                    .iter()
+                                    .find(|t| t.id == ts.active && t.internal == "home")
+                                    .and_then(|t| t.view.clone())
+                            };
+                            if let Some(v) = view
                                 && let Some((xs, ys)) = arg.split_once(',')
-                                    && let (Ok(x), Ok(y)) = (xs.parse::<f64>(), ys.parse::<f64>())
-                                    {
-                                        let view = tabs_ch
-                                            .borrow()
-                                            .tabs
-                                            .iter()
-                                            .find(|t| t.id == active)
-                                            .and_then(|t| t.view.clone());
-                                        if let Some(v) = view {
-                                            let _ = v.evaluate_script(&format!(
-                                                "window.ferrumGlow && window.ferrumGlow({:.4},{:.4})",
-                                                x, y
-                                            ));
-                                        }
-                                    }
+                                && let (Ok(x), Ok(y)) = (xs.parse::<f64>(), ys.parse::<f64>())
+                            {
+                                let _ = v.evaluate_script(&format!(
+                                    "window.ferrumGlow && window.ferrumGlow({:.4},{:.4})",
+                                    x, y
+                                ));
+                            }
                         }
                         // feature switches (Fe Control panel + Settings page)
                         "set" => {
@@ -1102,19 +1096,21 @@ fn main() -> wry::Result<()> {
                     .map(|t| t.id);
                 if let Some(sid) = spare_id {
                     let view = {
+                        // one borrow, one find_mut: adopt the spare in a
+                        // single pass instead of three scans
                         let mut ts = tabs_run.borrow_mut();
                         set_active_tab(&mut ts, sid);
-                        if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == sid) {
-                            t.spare = false;
-                            t.title = "Home".to_string();
-                            t.url.clear();
-                            t.internal = "home".to_string();
-                            t.is_home = true;
+                        match ts.tabs.iter_mut().find(|t| t.id == sid) {
+                            Some(t) => {
+                                t.spare = false;
+                                t.title = "Home".to_string();
+                                t.url.clear();
+                                t.internal = "home".to_string();
+                                t.is_home = true;
+                                t.view.clone()
+                            }
+                            None => None,
                         }
-                        ts.tabs
-                            .iter()
-                            .find(|t| t.id == sid)
-                            .and_then(|t| t.view.clone())
                     };
                     if let Some(v) = view {
                         let seen = version_is_seen();
@@ -1253,11 +1249,13 @@ fn main() -> wry::Result<()> {
                 }
             }
             Event::UserEvent(Msg::TabSwitch(id)) => {
-                let (exists, is_active, has_view) = {
+                // one scan captures everything the arm needs, including the
+                // view (switches are the hottest user action in the browser)
+                let (exists, is_active, view, is_home) = {
                     let ts = tabs_run.borrow();
                     match ts.tabs.iter().find(|t| t.id == id && !t.spare) {
-                        Some(t) => (true, ts.active == id, t.view.is_some()),
-                        None => (false, false, false),
+                        Some(t) => (true, ts.active == id, t.view.clone(), t.internal == "home"),
+                        None => (false, false, None, false),
                     }
                 };
                 if exists {
@@ -1268,7 +1266,7 @@ fn main() -> wry::Result<()> {
                     // A ghost tab can already be the active one (the rail's newnav and
                     // duplicate register the tab as active before asking to switch):
                     // it still needs its webview built and the strip laid out.
-                    if !is_active || !has_view {
+                    if !is_active || view.is_none() {
                         if !is_active {
                             reset_find(&chrome_run, &tabs_run, &sheet_run);
                             set_active_tab(&mut tabs_run.borrow_mut(), id);
@@ -1290,21 +1288,14 @@ fn main() -> wry::Result<()> {
                         // added/removed from other tabs) - refresh it whenever an already
                         // running Home tab is brought back to the front (a freshly built
                         // Home page asks for bookmarks by itself)
-                        let is_home = has_view
-                            && !is_active
-                            && tabs_run
-                                .borrow()
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == id)
-                                .map(|t| t.internal == "home")
-                                .unwrap_or(false);
                         if is_home
-                            && let Some(v) = active_view(&tabs_run) {
-                                let _ = v.evaluate_script(
-                                    "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
-                                );
-                            }
+                            && view.is_some()
+                            && let Some(v) = &view
+                        {
+                            let _ = v.evaluate_script(
+                                "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
+                            );
+                        }
                         let s = window.inner_size();
                         layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                         focus_visible(&chrome_run, &tabs_run, &sheet_run);
@@ -2498,24 +2489,28 @@ fn materialize_tab(
                             save_session(&tabs_cl);
                             if active == id
                                 && let Some(c) = &chrome {
-                                    let url = tabs_cl
+                                    // one scan + ONE evaluate for the whole sync
+                                    // (url, star, page mode) instead of three
+                                    // ExecuteScript round-trips per navigation
+                                    let (url, internal) = tabs_cl
                                         .borrow()
                                         .tabs
                                         .iter()
                                         .find(|t| t.id == id)
-                                        .map(|t| t.url.clone())
+                                        .map(|t| (t.url.clone(), t.internal.clone()))
                                         .unwrap_or_default();
+                                    let sheet_open = sheet_cl.borrow().open;
+                                    let mode = if !sheet_open && internal == "home" {
+                                        "home"
+                                    } else {
+                                        "web"
+                                    };
                                     let _ = c.evaluate_script(&format!(
-                                        "window.ferrumUrl && window.ferrumUrl(\"{}\")",
-                                        js_str(&url)
+                                        "window.ferrumUrl && window.ferrumUrl(\"{}\");window.ferrumBookmarkState && window.ferrumBookmarkState({});window.ferrumPage && window.ferrumPage(\"{}\");",
+                                        js_str(&url),
+                                        is_bookmarked(&url),
+                                        mode
                                     ));
-                                    // star in the address bar: is this page saved?
-                                    let _ = c.evaluate_script(&format!(
-                                        "window.ferrumBookmarkState && window.ferrumBookmarkState({})",
-                                        is_bookmarked(&url)
-                                    ));
-                                    // normal web page -> shader off (ambient only)
-                                    push_page_mode(c, &tabs_cl, &sheet_cl);
                                 }
                         }
                     }
@@ -2525,8 +2520,10 @@ fn materialize_tab(
                             let mut ts = tabs_cl.borrow_mut();
                             if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id)
                                 && !arg.is_empty() {
-                                    let mut s = arg.chars().take(46).collect::<String>();
-                                    if arg.chars().count() > 46 {
+                                    // one pass over the title: truncate + ellipsis
+                                    let mut it = arg.chars();
+                                    let mut s: String = it.by_ref().take(46).collect();
+                                    if it.next().is_some() {
                                         s.push('…');
                                     }
                                     t.title = s;
@@ -2879,10 +2876,12 @@ fn layout_tabs(
     {
         let ts = tabs.borrow();
         let sh = sheet.borrow();
+        // one scan for both the meta block and the home/web mode
+        let active = ts.tabs.iter().find(|t| t.id == ts.active);
         if sh.open {
             // built-in sheet: blank address bar / no star / no zoom chip
             js.push_str("window.ferrumMeta&&window.ferrumMeta(\"\",1.0,false);");
-        } else if let Some(active) = ts.tabs.iter().find(|t| t.id == ts.active) {
+        } else if let Some(active) = active {
             js.push_str("window.ferrumMeta&&window.ferrumMeta(\"");
             push_js_str(&mut js, &active.url);
             let _ = write!(
@@ -2897,20 +2896,12 @@ fn layout_tabs(
             push_json_str(&mut js, &sh.kind);
         }
         js.push_str("\");");
-        let mode = if !sh.open
-            && ts
-                .tabs
-                .iter()
-                .find(|t| t.id == ts.active)
+        let is_home = !sh.open
+            && active
                 .map(|t| t.internal == "home")
-                .unwrap_or(true)
-        {
-            "home"
-        } else {
-            "web"
-        };
+                .unwrap_or(true);
         js.push_str("window.ferrumPage&&window.ferrumPage(\"");
-        js.push_str(mode);
+        js.push_str(if is_home { "home" } else { "web" });
         js.push_str("\");");
     }
     js.push_str("window.ferrumTabs&&window.ferrumTabs(");
@@ -2924,22 +2915,22 @@ fn layout_tabs(
 /// runs on the Home page; every other page / built-in sheet gets a near-free
 /// CSS ambient instead.
 fn push_page_mode(chrome: &WebView, tabs: &Shared<TabsState>, sheet: &SharedSheet) {
-    let sh = sheet.borrow();
-    let is_home = if sh.open {
-        false
-    } else {
-        drop(sh);
-        let ts = tabs.borrow();
-        ts.tabs
-            .iter()
-            .find(|t| t.id == ts.active)
-            .map(|t| t.internal == "home")
-            .unwrap_or(true)
+    let is_home = {
+        let sh = sheet.borrow();
+        if sh.open {
+            false
+        } else {
+            let ts = tabs.borrow();
+            ts.tabs
+                .iter()
+                .find(|t| t.id == ts.active)
+                .map(|t| t.internal == "home")
+                .unwrap_or(true)
+        }
     };
     let mode = if is_home { "home" } else { "web" };
     let _ = chrome.evaluate_script(&format!(
-        "window.ferrumPage && window.ferrumPage(\"{}\")",
-        mode
+        "window.ferrumPage && window.ferrumPage(\"{mode}\")"
     ));
 }
 
@@ -3120,21 +3111,23 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
 /// ignored while a built-in sheet covers the page. The stored (relative)
 /// factor is what the chip shows; the webview gets it scaled by ZOOM_BASE.
 fn zoom_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>, arg: &str) {
-    let active = tabs.borrow().active;
-    let cur = tabs
-        .borrow()
-        .tabs
-        .iter()
-        .find(|t| t.id == active)
-        .map(|t| t.zoom)
-        .unwrap_or(1.0);
+    // Ctrl+wheel fires per wheel notch: one borrow + one scan for the
+    // current factor and the view together
+    let (active, cur, view) = {
+        let ts = tabs.borrow();
+        ts.tabs
+            .iter()
+            .find(|t| t.id == ts.active)
+            .map(|t| (ts.active, t.zoom, t.view.clone()))
+            .unwrap_or((ts.active, 1.0, None))
+    };
     let nz = match arg {
         "in" | "zoomin" => cur + 0.1,
         "out" | "zoomout" => cur - 0.1,
         _ => 1.0,
     };
     let nz = ((nz * 10.0).round() / 10.0).clamp(0.25, 3.0);
-    if let Some(v) = active_view(tabs) {
+    if let Some(v) = view {
         let _ = v.zoom(nz * ZOOM_BASE);
     }
     if let Some(t) = tabs
@@ -3278,9 +3271,9 @@ fn do_nav(view: &WebView, arg: &str, chrome: Option<&WebView>) {
     } else {
         let url = normalize_input(arg);
         let _ = view.load_url(&url);
-        if let Some(c) = chrome {
-            let _ = c.evaluate_script("window.ferrumProgress && window.ferrumProgress(true)");
-        }
+        // no manual pour here: the page's own load|1 (init.js) starts the
+        // molten edge the moment the document begins and stops it at
+        // DOMContentLoaded - a manual start here would double-trigger it
     }
 }
 
@@ -3364,13 +3357,14 @@ fn normalize_input(s: &str) -> String {
             if b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-') {
                 q.push(b as char);
             } else {
-                q.push_str(&format!("%{:02X}", b));
+                // no per-byte temporary: write the escape straight into q
+                let _ = write!(q, "%{b:02X}");
             }
         }
         match SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed) {
-            1 => format!("https://duckduckgo.com/?q={}", q),
-            2 => format!("https://www.bing.com/search?q={}", q),
-            _ => format!("https://www.google.com/search?q={}", q),
+            1 => format!("https://duckduckgo.com/?q={q}"),
+            2 => format!("https://www.bing.com/search?q={q}"),
+            _ => format!("https://www.google.com/search?q={q}"),
         }
     }
 }
