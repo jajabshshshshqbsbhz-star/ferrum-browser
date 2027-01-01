@@ -382,9 +382,6 @@ fn main() -> wry::Result<()> {
         // (Cache was 113 MB, Code Cache 63 MB on this PC).
         clean_webview_caches(dir);
     }
-    // Load the password vault (imports Chrome's exported CSV on first run,
-    // stored DPAPI-encrypted at %APPDATA%\ferrum\vault.bin).
-    let _ = vault();
     load_settings();
     load_version_seen();
     // history.tsv is owned end to end by one background writer (started
@@ -394,6 +391,12 @@ fn main() -> wry::Result<()> {
     // on the UI thread.
     start_history_writer();
     compact_downloads();
+    // Warm the password vault (DPAPI decrypt + first-run Chrome CSV import)
+    // on a worker thread: it overlaps window/webview setup and never blocks
+    // launch on the UI thread.
+    std::thread::spawn(|| {
+        let _ = vault().len();
+    });
 
     let event_loop: EventLoop<Msg> = EventLoopBuilder::<Msg>::with_user_event().build();
     let proxy = event_loop.create_proxy();
@@ -780,13 +783,6 @@ fn main() -> wry::Result<()> {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1600));
         let _ = proxy_pt.send_event(Msg::PrewarmTab);
-    });
-
-    // Warm the password vault off the UI thread: the first DPAPI decrypt /
-    // Chrome CSV import used to happen inside the first stats tick or the
-    // first Settings open, stalling the event loop for that moment.
-    std::thread::spawn(|| {
-        let _ = vault().len();
     });
 
     // ---------------- stats thread (1 Hz) --------------------------------
