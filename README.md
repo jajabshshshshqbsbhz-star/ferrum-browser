@@ -117,6 +117,7 @@ Ferrum is a thin, sharp Rust shell around the WebView2 engine:
 | **Resource caps** | Windows **Job Objects** (`SetInformationJobObject`) enforce the CPU rate and RAM ceiling |
 | **RAM accounting** | PDH *private working set* counters, matched to the browser's process tree by PID |
 | **Vault** | Windows **DPAPI** (`CryptProtectData`) — encrypted at rest, decrypted only for your user |
+| **Assets** | Every page and script is embedded in the exe with `include_str!` — `chrome.html`, `home/settings/history/downloads.html`, the injected page hook in `src/init.js`, release notes in `src/changelog.rs` |
 
 There's also `wv2patch` (`src/bin/wv2patch.rs`, built alongside `ferrum.exe`
 as `wv2patch.exe`), a small Rust helper that patches a copy of the
