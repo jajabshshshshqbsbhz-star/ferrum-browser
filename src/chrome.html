@@ -965,7 +965,8 @@
     s.style.width = s.style.height = size + 'px';
     s.style.left = (e.clientX - r.left) + 'px';
     s.style.top = (e.clientY - r.top) + 'px';
-    host.appendChild(s);
+        Array.prototype.forEach.call(host.querySelectorAll('.rip'), function (x) { x.remove(); }); // one ripple at a time (no bright pile-up when spamming)
+host.appendChild(s);
     s.addEventListener('animationend', function () { s.remove(); });
     setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
@@ -1222,6 +1223,23 @@
     }
 
     addEventListener('resize', function () { if (onHome) resize(); });
+    // Pulse spam guard: one ripple ring at a time. A new press only restarts the
+    // ring once the current one is past its first flash (0.55 s), so hammering a
+    // button keeps one smooth pulse instead of strobing it back to the centre;
+    // the glow burst builds up smoothly instead of hard-resetting to full.
+    var RIPPLE_RESTART_AFTER = 0.55;
+    function rippleAt(xn, yn, glow) {
+      var now = performance.now();
+      lastInteract = now;
+      if (glow) flash = Math.min(1, Math.max(flash, 0.55) + 0.3);
+      var tNow = (now - start) / 1000;
+      var age = tNow - ripStart;
+      if (age < 0 || age > RIPPLE_RESTART_AFTER) {
+        ripX = xn; ripY = yn;
+        ripStart = tNow;
+      }
+      kick();
+    }
     addEventListener('pointerdown', function (e) {
       var cx = e.clientX, cy = e.clientY;
       var btn = e.target && e.target.closest ? e.target.closest('button') : null;
@@ -1229,20 +1247,11 @@
         var r = btn.getBoundingClientRect();
         cx = r.left + r.width / 2;
         cy = r.bottom; // ripple from the button's bottom edge so it shows in the shader area
-        flash = 1;
       }
-      ripX = cx / innerWidth;
-      ripY = 1.0 - cy / innerHeight;
-      ripStart = (performance.now() - start) / 1000;
-      lastInteract = performance.now();
-      kick();
+      rippleAt(cx / innerWidth, 1.0 - cy / innerHeight, !!btn);
     });
     window.ferrumRipple = function (x, yTop) {
-      ripX = x; ripY = 1.0 - yTop;
-      ripStart = (performance.now() - start) / 1000;
-      flash = 1;
-      lastInteract = performance.now();
-      kick();
+      rippleAt(x, 1.0 - yTop, true);
     };
     window.ferrumTouch = function () { lastInteract = performance.now(); kick(); };
     document.addEventListener('visibilitychange', function () {
@@ -1915,10 +1924,16 @@
   // entering fullscreen pops a short "Fullscreen - F11 to exit" toast
   var isFullscreen = false;
   var fsToast = document.getElementById('fsToast');
-  var fsToastTimer = 0, fsPulseTimer = 0;
+  var fsToastTimer = 0, fsPulseTimer = 0, fsPulseAt = 0;
   function fsPulse(cls) {
+    // spamming F11: play the edge sweep + bars settle at most once per second, so
+    // rapid toggles don't restart the animation over and over (state and toast
+    // still update instantly)
+    var now = performance.now();
+    if (now - fsPulseAt < 950) return;
+    fsPulseAt = now;
     document.body.classList.remove('fs-enter', 'fs-exit');
-    void document.body.offsetWidth; // restart the animations even on rapid toggles
+    void document.body.offsetWidth;
     document.body.classList.add(cls);
     clearTimeout(fsPulseTimer);
     fsPulseTimer = setTimeout(function () { document.body.classList.remove(cls); }, 950);
@@ -1930,9 +1945,11 @@
     fsPulse(on ? 'fs-enter' : 'fs-exit');
     clearTimeout(fsToastTimer);
     if (on) {
-      fsToast.classList.remove('show');
-      void fsToast.offsetWidth;
-      fsToast.classList.add('show');
+      if (!fsToast.classList.contains('show')) {
+        fsToast.classList.remove('show');
+        void fsToast.offsetWidth;
+        fsToast.classList.add('show');
+      }
       fsToastTimer = setTimeout(function () { fsToast.classList.remove('show'); }, 2600);
     } else {
       fsToast.classList.remove('show');
