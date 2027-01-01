@@ -239,6 +239,9 @@
 (function () {
   var DATA = {{DATA}};
   function send(m) {
+    try {
+      if (window.parent && window.parent !== window && window.parent.ipc) { window.parent.ipc.postMessage(m); return; }
+    } catch (e0) {}
     try { window.ipc.postMessage(m); }
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
@@ -380,6 +383,26 @@ host.appendChild(s);
   var sheetClose = document.getElementById('sheetClose');
   if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
+
+  // ---- embedded sheet-shell hooks: data refresh, reset, entrance replay ----
+  window.__fePageSetData = function (arr) {
+    DATA = arr || [];
+    restoreClear();
+    clearBtn.disabled = false;
+    render();
+  };
+  window.__fePageReset = function () {
+    restoreClear();
+    clearBtn.disabled = false;
+  };
+  window.__fePageEnter = function () {
+    var els = document.querySelectorAll('.shell, .top');
+    for (var i = 0; i < els.length; i++) {
+      els[i].style.animation = 'none';
+      void els[i].offsetWidth;
+      els[i].style.animation = '';
+    }
+  };
   render();
 })();
 </script>

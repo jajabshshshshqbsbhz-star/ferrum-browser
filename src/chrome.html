@@ -1140,12 +1140,13 @@ host.appendChild(s);
     var flash = 0; // glow burst on button presses
     var lastDraw = -1000, lastInteract = -10000;
     var onHome = true;      // set by shaderApi.setPage (Rust -> ferrumPage)
-    var running = false, blurred = false, rafId = 0, timerId = 0;
-    // rAF pacing: measure the display's real vsync gap while active and draw
-    // every 1..n frames so we land close to ~60+ fps without judder on high-Hz
-    // monitors (144 Hz: every 2nd frame = 72 fps instead of the old uneven 48)
-    var rafGap = 16.7, prevFrameAt = 0, drawGap = 16;
-    var gapRing = [], GAP_RING = 9;
+    var running = false, blurred = false, timerId = 0, activeMode = false;
+    // Timer-driven pacing (72 fps while interacting, ~8 fps idle). A continuous
+    // requestAnimationFrame loop starved WebView2's host ExecuteScript calls
+    // (chrome UI updates took 200-900 ms while the pointer was active); timers
+    // keep the same draw cadence without monopolising the frame scheduler.
+    var ACTIVE_MS = 1000 / 72;
+    var nextAt = 0;
     // animation clock keeps running across pause/resume without jumping ahead
     var stoppedAt = 0;
 
@@ -1176,80 +1177,54 @@ host.appendChild(s);
       gl.uniform3f(uRipple, ripX, ripY, ripStart);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    // PERF: while the pointer / ripples / flash are active we follow vsync with
-    // rAF exactly like before (60 fps). Once idle, rAF stops completely and a
-    // single setTimeout drives the ~8 fps idle cadence — no 60 Hz wakeups, no
-    // frames requested between draws. Looks and fps are unchanged.
-    function frame(now) {
-      rafId = 0;
-      if (!shouldRun()) { running = false; return; }
-      if (prevFrameAt) {
-        var gap = now - prevFrameAt;
-        // learn the real vsync gap from a median of recent frames: one-off hitches
-        // (resize, GC, page swap) must not drag the draw pacing down for a second
-        if (gap > 1 && gap < 50) {
-          gapRing.push(gap);
-          if (gapRing.length > GAP_RING) gapRing.shift();
-          if (gapRing.length >= 5) {
-            var sorted = gapRing.slice().sort(function (a, b) { return a - b; });
-            var med = sorted[sorted.length >> 1];
-            if (Math.abs(med - rafGap) > 0.25) {
-              rafGap += (med - rafGap) * 0.5;
-              var stride = Math.max(1, Math.round(16.7 / rafGap));
-              drawGap = Math.max(8, rafGap * stride - 1.5);
-            }
-          }
-        }
+    function activeTick() {
+      timerId = 0;
+      if (!shouldRun()) { running = false; activeMode = false; return; }
+      var now = performance.now();
+      if (!isActive(now)) {
+        activeMode = false;
+        timerId = setTimeout(idleTick, Math.max(8, 125 - (now - lastDraw)));
+        return;
       }
-      prevFrameAt = now;
-      var active = isActive(now);
-      if (now - lastDraw >= (active ? drawGap : 125)) {
-        lastDraw = now;
-        draw(now);
-        if (reduced) { running = false; return; } // one static frame is enough
-      }
-      if (active) {
-        rafId = requestAnimationFrame(frame);
-      } else {
-        running = false;
-        scheduleIdle(now);
-      }
+      lastDraw = now;
+      draw(now);
+      if (reduced) { running = false; activeMode = false; return; }
+      nextAt += ACTIVE_MS;
+      if (nextAt < now) nextAt = now + ACTIVE_MS; // never spiral after a hitch
+      timerId = setTimeout(activeTick, Math.max(1, nextAt - performance.now()));
     }
-    function scheduleIdle(now) {
-      if (!shouldRun() || timerId) return;
-      var wait = Math.max(8, 125 - (now - lastDraw));
-      timerId = setTimeout(function () {
-        timerId = 0;
-        if (!shouldRun()) { running = false; return; }
-        var t = performance.now();
-        if (isActive(t)) { kick(); return; } // interaction started meanwhile
-        lastDraw = t;
-        draw(t);
-        if (reduced) { running = false; return; }
-        running = false;
-        scheduleIdle(t);
-      }, wait);
+    function idleTick() {
+      timerId = 0;
+      if (!shouldRun()) { running = false; activeMode = false; return; }
+      var now = performance.now();
+      if (isActive(now)) { kick(); return; } // interaction started meanwhile
+      lastDraw = now;
+      draw(now);
+      if (reduced) { running = false; activeMode = false; return; }
+      timerId = setTimeout(idleTick, 125);
     }
-    // start / resume / interaction: go straight back onto rAF (next vsync)
+    // start / resume / interaction: draw right away, then follow ACTIVE_MS
     function kick() {
       if (!shouldRun()) return;
       if (!initGL()) return;
+      if (activeMode) return; // already in the fast cadence
       if (timerId) { clearTimeout(timerId); timerId = 0; }
-      if (rafId) return;
+      var now = performance.now();
       if (stoppedAt) {
         // resume exactly where the animation paused (no visible time jump)
-        start += performance.now() - stoppedAt;
+        start += now - stoppedAt;
         stoppedAt = 0;
         ripStart = -10;
       }
-      prevFrameAt = 0; // first frame after idle/resume never samples a stale gap
+      activeMode = true;
       running = true;
-      rafId = requestAnimationFrame(frame);
+      nextAt = now;
+      activeTick();
     }
     function stop() {
       running = false;
+      activeMode = false;
       if (!stoppedAt) stoppedAt = performance.now();
-      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
       if (timerId) { clearTimeout(timerId); timerId = 0; }
     }
 
@@ -1294,7 +1269,7 @@ host.appendChild(s);
 
     return {
       setPage: function (home) {
-        if (home === onHome && (home === false || running || rafId || timerId)) return;
+        if (home === onHome && (home === false || running || timerId)) return;
         onHome = home;
         if (home) {
           document.body.classList.remove('offhome');
@@ -1336,7 +1311,10 @@ host.appendChild(s);
     }
     gauge.classList.toggle('active', open);
     gauge.setAttribute('aria-pressed', open ? 'true' : 'false');
-    send('win|panel' + (open ? '1' : '0'));
+    // Only tell the shell when the panel really changed state: the Fe cell
+    // calls togglePanel(false) before opening Settings, and the old
+    // unconditional send made every Settings click run a second full layout.
+    if (open !== was) send('win|panel' + (open ? '1' : '0'));
     // first open: show the latest numbers + sparklines right away
     if (open && !was && typeof cpuSpark !== 'undefined') {
       if (lastStats) applyStats(lastStats);

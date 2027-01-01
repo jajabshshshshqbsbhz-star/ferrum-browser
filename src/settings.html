@@ -677,6 +677,9 @@
 <script>
 (function () {
   function send(m) {
+    try {
+      if (window.parent && window.parent !== window && window.parent.ipc) { window.parent.ipc.postMessage(m); return; }
+    } catch (e0) {}
     try { window.ipc.postMessage(m); }
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
@@ -951,6 +954,32 @@ host.appendChild(s);
     noMatch.classList.toggle('show', !anyRow);
     moveSeg(); // the engine control may have just been hidden or shown again
   });
+
+  // ---- embedded sheet-shell hooks: settings sync, reset, entrance replay ----
+  window.__fePageSync = function (o) {
+    if (!o) return;
+    window.ferrumApplySetting('autofill', !!o.autofill);
+    window.ferrumApplySetting('history', !!o.history);
+    window.ferrumApplySetting('session', !!o.session);
+    var eng = ['google', 'ddg', 'bing'][o.engine | 0] || 'google';
+    segBtns.forEach(function (b) { b.classList.toggle('on', b.dataset.engine === eng); });
+    moveSeg();
+  };
+  window.__fePageReset = function () {
+    disarmClear();
+    if (q.value) {
+      q.value = '';
+      q.dispatchEvent(new Event('input'));
+    }
+  };
+  window.__fePageEnter = function () {
+    var els = document.querySelectorAll('.shell, .top');
+    for (var i = 0; i < els.length; i++) {
+      els[i].style.animation = 'none';
+      void els[i].offsetWidth;
+      els[i].style.animation = '';
+    }
+  };
 })();
 </script>
 </body>

@@ -662,6 +662,15 @@ host.appendChild(s);
   document.addEventListener('visibilitychange', function () {
     if (!document.hidden) send('bookmarks|get');
   });
+  // replay the Home entrance animations when a pre-warmed spare Home tab is
+  // adopted as a fresh new tab
+  window.__feHomeEnter = function () {
+    try { window.scrollTo(0, 0); } catch (e) {}
+    var els = document.querySelectorAll('.brand, .search, .tile, .foot, .bm, .bm-chip');
+    for (var i = 0; i < els.length; i++) els[i].style.animation = 'none';
+    void document.body.offsetWidth;
+    for (var i = 0; i < els.length; i++) els[i].style.animation = '';
+  };
 })();
 </script>
 </body>

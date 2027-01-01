@@ -365,6 +365,9 @@
   var DATA = {{DATA}};
 
   function send(m) {
+    try {
+      if (window.parent && window.parent !== window && window.parent.ipc) { window.parent.ipc.postMessage(m); return; }
+    } catch (e0) {}
     try { window.ipc.postMessage(m); }
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
@@ -751,6 +754,28 @@ host.appendChild(s);
     clearBtn.disabled = true;
     clearBtn.textContent = 'History cleared';
     setTimeout(restoreClear, 1800);
+  };
+
+  // ---- embedded sheet-shell hooks: data refresh, reset, entrance replay ----
+  window.__fePageSetData = function (arr) {
+    DATA = arr || [];
+    buildAll();
+  };
+  window.__fePageReset = function () {
+    clearTimeout(clearArm);
+    restoreClear();
+    state.q = '';
+    state.day = 'all';
+    q.value = '';
+    applyFilter();
+  };
+  window.__fePageEnter = function () {
+    var els = document.querySelectorAll('.shell, .top');
+    for (var i = 0; i < els.length; i++) {
+      els[i].style.animation = 'none';
+      void els[i].offsetWidth;
+      els[i].style.animation = '';
+    }
   };
 
   buildAll();
