@@ -430,6 +430,7 @@
   /* tiny site tile: built-in glyph (Home / Settings / History / Downloads) or
      a coloured host letter for web tabs */
   .tab .t-fav {
+    position: relative;
     flex: none; width: 16px; height: 16px; border-radius: 5px;
     display: flex; align-items: center; justify-content: center;
     font: 700 9px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
@@ -440,6 +441,19 @@
   .tab .t-fav svg { width: 11px; height: 11px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .tab:hover .t-fav, .tab.active .t-fav { opacity: 1; }
   .tab.active .t-fav { box-shadow: inset 0 0 0 1px rgba(255,255,255,.13), 0 0 10px rgba(201,107,74,.2); transform: scale(1.06); }
+  /* loading bead: pulses on the tile while the page loads — visible on
+     background tabs too, so you can tell WHICH tab is still working */
+  .tab.loading .t-fav::after {
+    content: ''; position: absolute; right: -3px; bottom: -3px;
+    width: 6px; height: 6px; border-radius: 99px;
+    background: var(--oxide-hi);
+    box-shadow: 0 0 0 1.5px var(--steel-lo), 0 0 8px rgba(201,107,74,.55);
+    animation: tabLoadDot 1s ease-in-out infinite;
+  }
+  @keyframes tabLoadDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: .4; transform: scale(.7); }
+  }
   @keyframes tabIn {
     from { opacity: 0; transform: translateY(-7px) scale(.86); }
     to { opacity: 1; transform: none; }
@@ -1439,7 +1453,8 @@ host.appendChild(s);
       if (!v) { send('nav|home'); addr.blur(); showPour(false); return; }
       send('nav|' + v);
       addr.blur();
-      showPour(true);
+      // no manual pour here: the page's own load|1 (init.js) starts it the
+      // moment the navigation begins — and stops it when it finishes
     } else if (e.key === 'Escape') {
       addrDirty = false; addrPending = null;
       addr.value = lastUrl; // Esc always puts the current URL back
@@ -1535,6 +1550,18 @@ host.appendChild(s);
   // hover, and titles are text (no HTML injection from page titles).
   var activeTabId = 0;
   var tabEls = {};
+  // per-tab load state straight from the pages (init.js): drives the tile's
+  // pulsing bead and — for the tab you're on — the molten-edge pour
+  var loadingTabs = {};
+  window.ferrumTabLoad = function (id, on) {
+    loadingTabs[id] = !!on;
+    var rec = tabEls[id];
+    if (rec && rec.loading !== !!on) {
+      rec.loading = !!on;
+      rec.el.classList.toggle('loading', rec.loading);
+    }
+    if (id === activeTabId) showPour(!!on);
+  };
   window.ferrumTabs = function (tabs) {
     var keep = {};
     activeTabId = 0;
@@ -1567,9 +1594,14 @@ host.appendChild(s);
         el.addEventListener('auxclick', function (e) {
           if (e.button === 1) send('tab|close:' + t.id); // middle-click closes
         });
-        rec = tabEls[t.id] = { el: el, fav: fav, title: title, text: null, active: null, favKey: null };
+        rec = tabEls[t.id] = { el: el, fav: fav, title: title, text: null, active: null, favKey: null, loading: null };
       }
       tabFav(rec, t);
+      var wantLoad = !!loadingTabs[t.id];
+      if (rec.loading !== wantLoad) {
+        rec.loading = wantLoad;
+        rec.el.classList.toggle('loading', wantLoad);
+      }
       if (rec.text !== t.title) {
         rec.text = t.title;
         rec.title.textContent = t.title;
@@ -1580,6 +1612,8 @@ host.appendChild(s);
         rec.el.classList.toggle('active', rec.active);
         rec.el.setAttribute('aria-selected', rec.active ? 'true' : 'false');
         rec.el.tabIndex = rec.active ? 0 : -1;
+        // switching tabs re-syncs the molten edge to the tab you're on now
+        if (rec.active) showPour(!!loadingTabs[t.id]);
       }
     });
     Object.keys(tabEls).forEach(function (id) {
@@ -1588,6 +1622,7 @@ host.appendChild(s);
         var gone = tabEls[id].el;
         if (tabDrag && tabDrag.el === gone) cancelTabDrag();
         delete tabEls[id];
+        delete loadingTabs[id];
         gone.classList.add('closing');
         setTimeout(function () { gone.remove(); }, 190);
       }

@@ -2448,6 +2448,26 @@ fn materialize_tab(
             let body = request.body().clone();
             if let Some((cmd, arg)) = body.split_once('|') {
                 match cmd {
+                    // a page's load state: drives the tab's loading dot and
+                    // (for the tab you're on) the molten-edge pour. Built-in
+                    // pages load from memory — no indication wanted.
+                    "load" => {
+                        let internal = tabs_cl
+                            .borrow()
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == id)
+                            .map(|t| !t.internal.is_empty())
+                            .unwrap_or(false);
+                        if !internal
+                            && let Some(c) = ch_cl.borrow().clone()
+                        {
+                            let _ = c.evaluate_script(&format!(
+                                "window.ferrumTabLoad && window.ferrumTabLoad({id}, {})",
+                                arg == "1"
+                            ));
+                        }
+                    }
                     // pages report URL and title changes
                     "url" => {
                         // Built-in pages (home / history / settings) live on a
