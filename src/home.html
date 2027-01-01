@@ -128,7 +128,8 @@
   /* ---- bookmarks strip (filled by Rust via window.ferrumBookmarks) ---- */
   .bm { width: min(600px, 88vw); margin-top: 24px; animation: rise .45s .42s var(--ease) backwards; }
   .bm[hidden] { display: none; }
-  .bm-head { font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: 0 4px 9px; }
+  .bm-head { font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: 0 4px 9px; display: flex; align-items: center; gap: 9px; }
+  .bm-head::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.09), transparent); }
   .bm-row { display: flex; flex-wrap: wrap; gap: 8px; }
   .bm-chip {
     display: flex; align-items: center; gap: 8px; max-width: 200px;
@@ -420,6 +421,9 @@
       var size = Math.max(r.width, r.height) * 2.4;
       var s = document.createElement('span');
       s.className = 'rip';
+      // tiles carry their brand colour in --brand: tint the press ripple with it
+      var brand = host.style && host.style.getPropertyValue('--brand');
+      if (brand) s.style.color = brand;
       s.style.width = s.style.height = size + 'px';
       s.style.left = (e.clientX - r.left) + 'px';
       s.style.top = (e.clientY - r.top) + 'px';
@@ -494,6 +498,7 @@ host.appendChild(s);
     a.className = 'tile';
     a.href = s[2];
     a.style.setProperty('--glow', 'rgba(' + s[3] + ',.34)');
+    a.style.setProperty('--brand', 'rgb(' + s[3] + ')');
     var inner = s[1]
       ? '<span class="glyph">' + s[1] + '</span>'
       : '<span class="glyph txt" style="background:#101418;font-weight:700">W</span>';

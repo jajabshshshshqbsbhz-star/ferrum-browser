@@ -285,6 +285,7 @@
   .ram .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8), 0 0 14px rgba(201,107,74,.45); transition: background .3s ease; flex: none; }
   .ram b { font-weight: 600; color: var(--bone); }
   .ram.calm .dot { background: var(--good); box-shadow: 0 0 6px rgba(127,174,122,.8), 0 0 12px rgba(127,174,122,.35); }
+  .ram:hover { border-color: #333b45; }
 
   /* ---------- bookmark star (inside the address pill) ---------- */
   .pill .star {
@@ -651,30 +652,39 @@
   .panel.opening.open > *:nth-child(5) { animation-delay: .12s; }
   .panel.opening.open > *:nth-child(n+6) { animation-delay: .14s; }
 
-  .phead { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px; }
+  .phead { display: flex; align-items: flex-start; gap: 8px; padding: 0 2px 7px; position: relative; margin-bottom: 2px; }
+  .phead::after {
+    content: ''; position: absolute; left: 2px; right: 2px; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, rgba(201,107,74,.4), rgba(255,255,255,.07) 42%, transparent);
+  }
   .ptitle { flex: 1; min-width: 0; }
   .panel h2 { font-size: 15px; font-weight: 700; letter-spacing: .2px; display: flex; align-items: center; gap: 8px; color: var(--bone); }
   .panel h2 .live { width: 7px; height: 7px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.9), 0 0 20px rgba(201,107,74,.45); flex: none; }
   .panel.open h2 .live { animation: pulse 2s ease-in-out infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
-  .panel .sub { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); margin-top: 3px; }
-  .panel .sub b { color: var(--oxide-hi); font-weight: 600; }
+  .panel .sub { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); margin-top: 4px; }
+  .panel .sub b { color: var(--oxide-hi); font-weight: 600; padding: 0 5px; border: 1px solid rgba(201,107,74,.28); border-radius: 5px; background: rgba(201,107,74,.08); }
   .pclose { width: 26px; height: 26px; border-radius: 8px; flex: none; color: var(--muted); background: rgba(20,23,27,.5); border: 1px solid var(--line); padding: 0; }
   .pclose svg { width: 11px; height: 11px; stroke-width: 2.2; }
   .pclose:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3); }
 
   .pcard {
-    background: rgba(11,14,17,.55);
-    border: 1px solid rgba(255,255,255,.065);
+    background: linear-gradient(180deg, rgba(255,255,255,.032), rgba(255,255,255,0) 46%), rgba(11,14,17,.55);
+    border: 1px solid rgba(255,255,255,.07);
     border-radius: 12px;
     padding: 7px 12px 6px;
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.05);
+    transition: border-color .22s var(--ease-std), box-shadow .24s var(--ease-std);
     display: flex; flex-direction: column; gap: 6px;
+  }
+  .pcard:hover {
+    border-color: rgba(201,107,74,.24);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 0 18px rgba(201,107,74,.08);
   }
   .meter { display: flex; flex-direction: column; gap: 5px; }
   .meter .row { display: flex; justify-content: space-between; align-items: baseline; }
   .meter .label { font-family: Consolas, "Cascadia Mono", monospace; font-size: 10px; color: var(--muted); letter-spacing: 1.1px; text-transform: uppercase; }
-  .meter .val { font-family: Consolas, "Cascadia Mono", monospace; font-size: 20px; font-weight: 600; letter-spacing: -.2px; }
+  .meter .val { font-family: Consolas, "Cascadia Mono", monospace; font-size: 20px; font-weight: 600; letter-spacing: -.2px; font-variant-numeric: tabular-nums; text-shadow: 0 0 16px rgba(232,151,122,.14); }
   .meter .val small { font-size: 11px; color: var(--muted); font-weight: 400; letter-spacing: .4px; }
   .track { height: 6px; border-radius: 3px; background: #0a0d10; overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.03); }
   .track .fill { height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(90deg, var(--oxide-dim), var(--oxide), var(--oxide-hi)); box-shadow: 0 0 8px rgba(201,107,74,.55), 0 0 20px rgba(201,107,74,.22); transition: width .5s var(--ease-dec); }
@@ -773,8 +783,8 @@
   }
   input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #ffe9de, var(--oxide) 62%, var(--oxide-dim)); border: 2px solid #14171b; cursor: pointer; box-shadow: 0 0 10px rgba(201,107,74,.65), 0 1px 3px rgba(0,0,0,.5); transition: transform .12s var(--ease); }
   input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.1); }
-  .slider-val { flex: none; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 600; color: var(--bone); min-width: 56px; text-align: center; padding: 3px 6px; border-radius: 8px; background: rgba(11,14,17,.6); border: 1px solid var(--line); letter-spacing: .2px; }
-  .scale { display: flex; justify-content: space-between; padding-right: 66px; margin-top: -5px; font: 9.5px Consolas, monospace; color: #6a737e; letter-spacing: .3px; }
+  .slider-val { flex: none; font-family: Consolas, monospace; font-size: 11.5px; font-weight: 600; color: var(--bone); min-width: 56px; text-align: center; padding: 3px 6px; border-radius: 8px; background: rgba(11,14,17,.6); border: 1px solid var(--line); letter-spacing: .2px; box-shadow: inset 0 1px 0 rgba(255,255,255,.045); }
+  .scale { display: flex; justify-content: space-between; padding-right: 66px; margin-top: -5px; font: 9.5px Consolas, monospace; color: #7a838e; letter-spacing: .3px; }
   /* Auto trim delay: a small pill dropdown with a tiny chevron, styled like
      the slider value pill next to it */
   .at-right { display: flex; align-items: center; gap: 8px; }
@@ -787,16 +797,17 @@
     background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5' viewBox='0 0 8 5'%3E%3Cpath d='M1 1l3 3 3-3' fill='none' stroke='%239aa3ad' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
     background-repeat: no-repeat; background-position: right 7px center;
     border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.045);
     transition: border-color .18s var(--ease), box-shadow .18s var(--ease), color .18s var(--ease);
   }
-  .delay-pick:hover { border-color: var(--oxide-dim); color: #fff; box-shadow: 0 0 10px rgba(201,107,74,.16); }
+  .delay-pick:hover { border-color: var(--oxide-dim); color: #fff; box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 0 10px rgba(201,107,74,.16); }
   .delay-pick:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   .delay-pick option { background: #14171b; color: var(--bone); font-family: Consolas, monospace; }
 
   .hint { font-size: 10.5px; color: var(--muted); line-height: 1.45; padding: 0 2px; }
   .hint b { color: var(--warn); font-weight: 600; }
-  .badge { display: inline-block; font-family: Consolas, monospace; font-size: 9.5px; color: var(--good); border: 1px solid rgba(127,174,122,.4); border-radius: 5px; padding: 1px 6px; white-space: nowrap; flex: none; }
-  .badge.off { color: var(--muted); border-color: var(--line); }
+  .badge { display: inline-block; font-family: Consolas, monospace; font-size: 9.5px; color: var(--good); background: rgba(127,174,122,.08); border: 1px solid rgba(127,174,122,.4); border-radius: 5px; padding: 1px 6px; white-space: nowrap; flex: none; }
+  .badge.off { color: var(--muted); background: rgba(255,255,255,.025); border-color: var(--line); }
   .pfoot { display: flex; align-items: center; gap: 8px; padding: 2px; }
   .pfoot-note { flex: 1; min-width: 0; font: 9.5px Consolas, monospace; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
@@ -1006,7 +1017,7 @@
     <div class="limiter">
       <div class="head"><span class="name">Browsing history</span><span class="switch on" id="histSw" role="switch" aria-checked="true" tabindex="0" aria-label="Browsing history"></span></div>
     </div>
-    <button class="trim ghost" id="histBtn">Open history</button>
+    <button class="trim ghost" id="histBtn"><svg class="trim-ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg><span>Open history</span></button>
 
     <div class="pfoot">
       <span class="badge off" id="jobBadge">limiter off</span>
