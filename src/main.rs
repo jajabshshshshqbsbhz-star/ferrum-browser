@@ -74,6 +74,9 @@ const BURST_QUIET: Duration = Duration::from_millis(400);
 /// enumerate processes on the UI thread.
 static TREE_WS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 static TREE_PRIVATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// Auto trim (Fe Control): when the browser's RAM stays above this many MB
+/// for 4 seconds, a trim runs automatically. 0 = off.
+static AUTO_TRIM_MB: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 #[derive(Debug)]
 enum Msg {
@@ -125,6 +128,8 @@ enum Msg {
     TabMove(u64, usize),
     TabClose(u64),
     Trimmed(u64),
+    /// auto trim fired (Fe Control "Auto trim"): bytes freed
+    AutoTrimmed(u64),
     /// periodic memory-saver tick
     MemCheck,
     /// history.tsv parsed + serialised on a worker: push it into the sheet
@@ -691,6 +696,13 @@ fn main() -> wry::Result<()> {
                                             set_ram_limit(*job_ch, Some(mb));
                                         }
                                     }
+                                    "autotrim" => {
+                                        // "off" = 0, otherwise the limit in MB
+                                        // (the 4s delay itself lives in the
+                                        // stats tick handler)
+                                        let mb = val.parse::<u64>().unwrap_or(0);
+                                        AUTO_TRIM_MB.store(mb, Ordering::Relaxed);
+                                    }
                                     _ => {}
                                 }
                             }
@@ -805,6 +817,10 @@ fn main() -> wry::Result<()> {
     let settle_focus_page = Rc::new(std::cell::Cell::new(true));
     let last_trim: Rc<std::cell::Cell<Option<std::time::Instant>>> =
         Rc::new(std::cell::Cell::new(None));
+    // auto trim: when the RAM reading was first seen above the Auto trim
+    // limit (the 4 s delay starts here; None = currently below the limit)
+    let auto_trim_since: Rc<std::cell::Cell<Option<std::time::Instant>>> =
+        Rc::new(std::cell::Cell::new(None));
     // last (maximized, fullscreen) pair sent to the chrome glyph
     let last_max: Rc<std::cell::Cell<Option<(bool, bool)>>> = Rc::new(std::cell::Cell::new(None));
     let tabs_run = tabs.clone();
@@ -815,6 +831,7 @@ fn main() -> wry::Result<()> {
     let last_burst_run = last_burst.clone();
     let settle_pending_run = settle_pending.clone();
     let settle_focus_page_run = settle_focus_page.clone();
+    let auto_trim_since_run = auto_trim_since.clone();
     // last foreground state reported by the 1 Hz stats tick
     let mut prev_fg = true;
     event_loop.run(move |event, _, control_flow| {
@@ -844,6 +861,33 @@ fn main() -> wry::Result<()> {
                         });
                     }
                 }
+                // ---- Auto trim: RAM above the limit for 4 s -> trim ----
+                // (the limit is set from Fe Control's Auto trim limiter; the
+                // reading is the same private working set the RAM meter shows)
+                {
+                    let limit_mb = AUTO_TRIM_MB.load(Ordering::Relaxed);
+                    let over = limit_mb > 0 && ram > limit_mb * 1024 * 1024;
+                    if over {
+                        let due = match auto_trim_since_run.get() {
+                            Some(t) => t.elapsed() >= Duration::from_secs(4),
+                            None => {
+                                auto_trim_since_run.set(Some(std::time::Instant::now()));
+                                false
+                            }
+                        };
+                        if due {
+                            // re-arm: the next auto trim waits another 4 s
+                            auto_trim_since_run.set(Some(std::time::Instant::now()));
+                            let p = proxy_run.clone();
+                            std::thread::spawn(move || {
+                                let freed = trim_tree();
+                                let _ = p.send_event(Msg::AutoTrimmed(freed));
+                            });
+                        }
+                    } else if auto_trim_since_run.get().is_some() {
+                        auto_trim_since_run.set(None);
+                    }
+                }
                 // one WebView2 evaluate per tick instead of three: the chrome
                 // layer's ferrumTick() fans out to stats + RAM pill + focus.
                 let stats = format!(
@@ -868,6 +912,12 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(Msg::Trimmed(freed)) => {
                 let _ = chrome_run.evaluate_script(&format!(
                     "window.ferrumTrim && window.ferrumTrim({})",
+                    freed
+                ));
+            }
+            Event::UserEvent(Msg::AutoTrimmed(freed)) => {
+                let _ = chrome_run.evaluate_script(&format!(
+                    "window.ferrumAutoTrim && window.ferrumAutoTrim({})",
                     freed
                 ));
             }
