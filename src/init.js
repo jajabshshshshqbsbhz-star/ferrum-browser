@@ -7,6 +7,16 @@
     catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
   }
 
+  // ---- load state -> the tab's dot + the molten edge --------------------
+  // Fires once per real page load (SPA route changes don't refire it).
+  // DOMContentLoaded is the "done" signal: the page is on screen by then.
+  post('load|1');
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', function () { post('load|0'); }, { once: true });
+  } else {
+    post('load|0');
+  }
+
   // ---- browser shortcuts: work while a page has keyboard focus ----------
   // The chrome layer (ferrumShortcut) decides what each one does: Ctrl+T/W/L/
   // R/F, Ctrl+Shift+T (reopen), Ctrl +/-/0 (zoom), Alt+Left/Right, F5.
