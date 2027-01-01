@@ -419,9 +419,21 @@ host.appendChild(s);
   var state = { q: '', day: 'all' };
 
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  // local-midnight bucket: prepData calls dayKey once per row and rows come
+  // time-sorted, so one Date construction per DAY covers a whole run of
+  // rows (thousands) instead of one allocation per row. Correct for any
+  // call order too — a miss just recomputes the bucket.
+  var dayLo = -1, dayHi = -1, dayKeyStr = '';
   function dayKey(ts) {
+    if (ts >= dayLo && ts <= dayHi) return dayKeyStr;
     var d = new Date(ts * 1000);
-    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+    var y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
+    // [local midnight, next local midnight) — month/day rollover and DST
+    // are both handled by the Date constructor math
+    dayLo = new Date(y, m, dd).getTime() / 1000;
+    dayHi = new Date(y, m, dd + 1).getTime() / 1000 - 1;
+    dayKeyStr = y + '-' + pad2(m + 1) + '-' + pad2(dd);
+    return dayKeyStr;
   }
   function sameDay(a, b) {
     return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
