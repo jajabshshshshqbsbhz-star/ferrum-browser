@@ -155,12 +155,21 @@
   .bm-chip .bx svg { width: 9px; height: 9px; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; }
 
   .foot {
-    margin-top: auto; align-self: flex-end; padding: 22px 20px 16px;
+    margin-top: auto; align-self: stretch; padding: 20px 24px 16px;
     font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
     letter-spacing: .3px;
-    display: flex; align-items: center; gap: 7px;
+    display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   }
-  .foot::before {
+  /* quiet keyboard hints on the left balance the version on the right */
+  .foot-hints { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: 10px; color: #6f7883; letter-spacing: .25px; }
+  .foot-hints span { display: inline-flex; align-items: center; gap: 5px; }
+  .foot-hints b {
+    font-weight: 600; color: #98a0a8;
+    border: 1px solid rgba(255,255,255,.09); border-radius: 4px;
+    background: rgba(11,14,17,.5); padding: 0 4px; line-height: 1.5;
+  }
+  .foot-ver { display: flex; align-items: center; gap: 7px; margin-left: auto; }
+  .foot-ver::before {
     content: ''; width: 5px; height: 5px; border-radius: 50%;
     background: var(--oxide); box-shadow: 0 0 7px rgba(201,107,74,.8); opacity: .75;
   }
@@ -374,7 +383,15 @@
     <div class="bm-row" id="bmRow"></div>
   </div>
 
-  <div class="foot" id="foot"></div>
+  <div class="foot" id="foot">
+    <div class="foot-hints">
+      <span><b>Ctrl+T</b> new tab</span>
+      <span><b>Ctrl+L</b> address bar</span>
+      <span><b>Ctrl+F</b> find</span>
+      <span><b>/</b> search</span>
+    </div>
+    <span class="foot-ver" id="footVer"></span>
+  </div>
 </div>
 
 <div class="upd" id="upd" role="dialog" aria-modal="true" aria-label="What's new">
@@ -561,7 +578,8 @@ host.appendChild(s);
 
   // version in the bottom-right corner (no clock/timer any more)
   if (window.__FE_UPDATE__) {
-    document.getElementById('foot').textContent = 'v' + window.__FE_UPDATE__.ver;
+    var footVer = document.getElementById('footVer');
+    if (footVer) footVer.textContent = 'v' + window.__FE_UPDATE__.ver;
   }
 
   // ---- what's-new dialog: newest release up front, older ones fold away ----

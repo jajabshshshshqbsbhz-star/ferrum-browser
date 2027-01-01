@@ -638,7 +638,7 @@
     border-top: 1px solid rgba(201,107,74,.25);
     box-shadow: -14px 0 38px rgba(0,0,0,.5), -2px 0 22px rgba(201,107,74,.07);
     padding: 8px 8px 8px 14px;
-    display: flex; flex-direction: column; gap: 4px;
+    display: flex; flex-direction: column; gap: 3px;
     transform: translateX(100%);
     visibility: hidden; /* keeps the blurred shadow off the compositor while closed */
     transition: transform .22s var(--ease-acc), visibility 0s linear .22s;
@@ -768,6 +768,13 @@
   .trim.ghost:hover:not(:disabled) { background: var(--steel-hi); border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); filter: none; }
 
   .divider { height: 1px; background: linear-gradient(90deg, transparent, var(--line) 12%, var(--line) 88%, transparent); margin: 1px 0; }
+  /* tiny uppercase group caption with a hairline running to the right */
+  .psec {
+    display: flex; align-items: center; gap: 8px; padding: 1px 2px 0; margin-top: 2px;
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 9px; font-weight: 600;
+    letter-spacing: 1.3px; text-transform: uppercase; color: var(--muted);
+  }
+  .psec::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(255,255,255,.10), transparent); }
 
   .limiter { display: flex; flex-direction: column; gap: 4px; padding: 0 2px; }
   .limiter .head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
@@ -979,7 +986,7 @@
     </button>
     <div class="hint">Like Task Manager. Trim drops idle pages instantly.</div>
 
-    <div class="divider"></div>
+    <div class="psec">Limits</div>
 
     <div class="limiter">
       <div class="head"><span class="name">CPU limit</span><span class="switch" id="cpuSw" role="switch" aria-checked="false" tabindex="0" aria-label="CPU limit"></span></div>
@@ -1022,7 +1029,7 @@
       <div class="hint" id="atHint">Stays above this for 0.1 s: Trim RAM runs on its own.</div>
     </div>
 
-    <div class="divider"></div>
+    <div class="psec">Features</div>
 
     <div class="limiter">
       <div class="head"><span class="name">Password autofill</span><span class="switch on" id="autofillSw" role="switch" aria-checked="true" tabindex="0" aria-label="Password autofill"></span></div>
