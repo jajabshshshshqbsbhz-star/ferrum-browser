@@ -1847,7 +1847,7 @@ host.appendChild(s);
     showPour(false);
     if (document.activeElement === addr && addrDirty) { addrPending = u; return; }
     lastUrl = u;
-    addr.value = u;
+    if (addr.value !== u) addr.value = u;
     addrDirty = false; addrPending = null;
     starEnable(u);
     paintAddrIcon(u);
@@ -1892,12 +1892,12 @@ host.appendChild(s);
   var starOn = false;
   function starEnable(u) {
     var ok = /^https?:\/\//.test(u || '');
-    star.disabled = !ok;
+    if (star.disabled !== !ok) star.disabled = !ok;
     if (!ok) {
       star.classList.remove('on');
       starOn = false;
-      star.setAttribute('aria-pressed', 'false');
-      star.title = 'Bookmark this page';
+      if (star.getAttribute('aria-pressed') !== 'false') star.setAttribute('aria-pressed', 'false');
+      if (star.title !== 'Bookmark this page') star.title = 'Bookmark this page';
     }
   }
   window.ferrumBookmarkState = function (on) {
@@ -2106,15 +2106,18 @@ host.appendChild(s);
     sheetOpen = !!kind;
     sheetKind = kind || '';
     cellEl.classList.toggle('active', kind === 'settings');
-    cellEl.title = kind === 'settings' ? 'Close settings' : 'Ferrum settings';
+    var ct = kind === 'settings' ? 'Close settings' : 'Ferrum settings';
+    if (cellEl.title !== ct) cellEl.title = ct;
     cellEl.setAttribute('aria-pressed', kind === 'settings' ? 'true' : 'false');
     dlBtn.classList.toggle('on', kind === 'downloads');
     dlBtn.setAttribute('aria-pressed', kind === 'downloads' ? 'true' : 'false');
-    dlBtn.title = kind === 'downloads' ? 'Close Downloads' : 'Downloads';
-    addr.placeholder = kind === 'settings' ? 'Ferrum Settings'
+    var dt = kind === 'downloads' ? 'Close Downloads' : 'Downloads';
+    if (dlBtn.title !== dt) dlBtn.title = dt;
+    var ph = kind === 'settings' ? 'Ferrum Settings'
       : kind === 'history' ? 'Ferrum History'
       : kind === 'downloads' ? 'Ferrum Downloads'
       : searchPlaceholder;
+    if (addr.placeholder !== ph) addr.placeholder = ph;
   };
 
   function Spark(canvasId) {

@@ -14,6 +14,7 @@ mod changelog;
 use changelog::UPDATES;
 
 use std::cell::RefCell;
+use std::fmt::Write as _;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -2398,18 +2399,20 @@ fn layout_tabs(
             // built-in sheet: blank address bar / no star / no zoom chip
             js.push_str("window.ferrumMeta&&window.ferrumMeta(\"\",1.0,false);");
         } else if let Some(active) = ts.tabs.iter().find(|t| t.id == ts.active) {
-            js.push_str(&format!(
-                "window.ferrumMeta&&window.ferrumMeta(\"{}\",{:.2},{});",
-                js_str(&active.url),
+            js.push_str("window.ferrumMeta&&window.ferrumMeta(\"");
+            push_js_str(&mut js, &active.url);
+            let _ = write!(
+                js,
+                "\",{:.2},{});",
                 active.zoom,
                 is_bookmarked(&active.url)
-            ));
+            );
         }
-        let sheet_kind: &str = if sh.open { sh.kind.as_str() } else { "" };
-        js.push_str(&format!(
-            "window.ferrumSheet&&window.ferrumSheet(\"{}\");",
-            json_str(sheet_kind)
-        ));
+        js.push_str("window.ferrumSheet&&window.ferrumSheet(\"");
+        if sh.open {
+            push_json_str(&mut js, &sh.kind);
+        }
+        js.push_str("\");");
         let mode = if !sh.open
             && ts
                 .tabs
@@ -2422,12 +2425,12 @@ fn layout_tabs(
         } else {
             "web"
         };
-        js.push_str(&format!(
-            "window.ferrumPage&&window.ferrumPage(\"{mode}\");"
-        ));
+        js.push_str("window.ferrumPage&&window.ferrumPage(\"");
+        js.push_str(mode);
+        js.push_str("\");");
     }
     js.push_str("window.ferrumTabs&&window.ferrumTabs(");
-    js.push_str(&tabs_array_json(tabs));
+    push_tabs_json(&mut js, tabs);
     js.push_str(");");
     let _ = chrome.evaluate_script(&js);
     save_session(tabs);
@@ -2456,25 +2459,28 @@ fn push_page_mode(chrome: &WebView, tabs: &Shared<TabsState>, sheet: &SharedShee
     ));
 }
 
-/// JSON array of the visible tabs (spare pre-warmed tabs are never listed).
-fn tabs_array_json(tabs: &Shared<TabsState>) -> String {
+/// Append the JSON array of the visible tabs (spare pre-warmed tabs are never
+/// listed) straight into `out`, with no temporary per-tab strings.
+fn push_tabs_json(out: &mut String, tabs: &Shared<TabsState>) {
     let ts = tabs.borrow();
-    let arr: Vec<String> = ts
-        .tabs
-        .iter()
-        .filter(|t| !t.spare)
-        .map(|t| {
-            format!(
-                "{{\"id\":{},\"title\":\"{}\",\"active\":{},\"url\":\"{}\",\"internal\":\"{}\"}}",
-                t.id,
-                json_str(&t.title),
-                t.id == ts.active,
-                json_str(&t.url),
-                json_str(&t.internal)
-            )
-        })
-        .collect();
-    format!("[{}]", arr.join(","))
+    out.push('[');
+    let mut first = true;
+    for t in ts.tabs.iter().filter(|t| !t.spare) {
+        if !first {
+            out.push(',');
+        }
+        first = false;
+        let _ = write!(out, "{{\"id\":{},\"title\":\"", t.id);
+        push_json_str(out, &t.title);
+        out.push_str("\",\"active\":");
+        out.push_str(if t.id == ts.active { "true" } else { "false" });
+        out.push_str(",\"url\":\"");
+        push_json_str(out, &t.url);
+        out.push_str("\",\"internal\":\"");
+        push_json_str(out, &t.internal);
+        out.push_str("\"}");
+    }
+    out.push(']');
 }
 
 /// Push the full tab list to the chrome tab strip.
@@ -2490,10 +2496,11 @@ fn push_tabs_slot(chrome: &Rc<WebView>, tabs: &Shared<TabsState>) {
 }
 
 fn push_tabs_to(chrome: &WebView, tabs: &Shared<TabsState>) {
-    let _ = chrome.evaluate_script(&format!(
-        "window.ferrumTabs && window.ferrumTabs({})",
-        tabs_array_json(tabs)
-    ));
+    let mut js = String::with_capacity(256);
+    js.push_str("window.ferrumTabs && window.ferrumTabs(");
+    push_tabs_json(&mut js, tabs);
+    js.push(')');
+    let _ = chrome.evaluate_script(&js);
 }
 
 /// Run a closure with the active tab's webview, if it exists.
@@ -2809,27 +2816,36 @@ fn host_of(url: &str) -> Option<String> {
 /// Escape a string for a double-quoted JS string literal inside evaluate_script.
 /// Astral characters (emoji in URLs / passwords / titles) become surrogate
 /// pairs; control characters are escaped too so nothing can break out.
-fn js_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 8);
+fn push_js_str(out: &mut String, s: &str) {
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' => out.push(' '),
             '\r' => {}
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
             c if (c as u32) > 0xFFFF => {
                 let v = c as u32 - 0x10000;
-                out.push_str(&format!(
+                let _ = write!(
+                    out,
                     "\\u{:04x}\\u{:04x}",
                     0xD800 + (v >> 10),
                     0xDC00 + (v & 0x3FF)
-                ));
+                );
             }
             c if (c as u32) < 128 || c.is_alphanumeric() => out.push(c),
-            c => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
         }
     }
+}
+
+fn js_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    push_js_str(&mut out, s);
     out
 }
 
@@ -2875,12 +2891,24 @@ fn normalize_input(s: &str) -> String {
 
 // ---- session restore (%APPDATA%\ferrum\session.tsv: active \t url \t title) ----
 
-fn session_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| {
-        std::path::PathBuf::from(d)
-            .join("ferrum")
-            .join("session.tsv")
+/// `%APPDATA%\ferrum` — resolved once so repeated state-file access never hits
+/// the environment block again.
+fn data_dir() -> Option<&'static std::path::Path> {
+    static DIR: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        std::env::var("APPDATA")
+            .ok()
+            .map(|d| std::path::PathBuf::from(d).join("ferrum"))
     })
+    .as_deref()
+}
+
+fn data_file(name: &str) -> Option<std::path::PathBuf> {
+    data_dir().map(|d| d.join(name))
+}
+
+fn session_file() -> Option<std::path::PathBuf> {
+    data_file("session.tsv")
 }
 
 static LAST_SESSION: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
@@ -2891,7 +2919,7 @@ fn save_session(tabs: &Shared<TabsState>) {
     if !SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed) {
         return;
     }
-    let mut out = String::new();
+    let mut out = String::with_capacity(512);
     {
         let ts = tabs.borrow();
         for t in ts.tabs.iter().filter(|t| !t.spare).take(30) {
@@ -2899,24 +2927,22 @@ fn save_session(tabs: &Shared<TabsState>) {
                 continue;
             }
             out.push_str(if t.id == ts.active { "1\t" } else { "0\t" });
-            out.push_str(&clean_tsv(&t.url));
+            push_tsv(&mut out, &t.url);
             out.push('\t');
-            out.push_str(&clean_tsv(&t.title));
+            push_tsv(&mut out, &t.title);
             out.push('\t');
-            out.push_str(&clean_tsv(&t.internal));
+            push_tsv(&mut out, &t.internal);
             out.push('\n');
         }
     }
-    {
-        let mut last = LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner());
-        if *last == out {
-            return;
-        }
-        *last = out.clone();
+    let mut last = LAST_SESSION.lock().unwrap_or_else(|e| e.into_inner());
+    if *last == out {
+        return;
     }
     if let Some(p) = session_file() {
         write_atomic(&p, out.as_bytes());
     }
+    *last = out; // move the fresh snapshot into the cache (no clone)
 }
 
 /// First tab at startup: restore the last session's tabs as ghost tabs (only the
@@ -3340,11 +3366,7 @@ fn version_is_seen() -> bool {
 }
 
 fn version_seen_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| {
-        std::path::PathBuf::from(d)
-            .join("ferrum")
-            .join("seen-version.txt")
-    })
+    data_file("seen-version.txt")
 }
 
 /// Injected at document start: window.__FE_UPDATE__ = { show, ver, entries }.
@@ -3379,11 +3401,7 @@ static SETTING_SESSION: std::sync::atomic::AtomicBool = std::sync::atomic::Atomi
 static SEARCH_ENGINE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 fn settings_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| {
-        std::path::PathBuf::from(d)
-            .join("ferrum")
-            .join("settings.txt")
-    })
+    data_file("settings.txt")
 }
 
 fn load_settings() {
@@ -3439,15 +3457,21 @@ fn save_settings() {
 // ---- browsing history (%APPDATA%\ferrum\history.tsv: unix \t title \t url) ----
 
 fn history_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| {
-        std::path::PathBuf::from(d)
-            .join("ferrum")
-            .join("history.tsv")
-    })
+    data_file("history.tsv")
+}
+
+/// Append `s` with TSV-breaking characters turned into spaces, without
+/// allocating an intermediate string.
+fn push_tsv(out: &mut String, s: &str) {
+    for c in s.chars() {
+        out.push(if matches!(c, '\t' | '\n' | '\r') { ' ' } else { c });
+    }
 }
 
 fn clean_tsv(s: &str) -> String {
-    s.replace(['\t', '\n', '\r'], " ")
+    let mut out = String::with_capacity(s.len());
+    push_tsv(&mut out, s);
+    out
 }
 
 /// Write a file without ever leaving a half-written one behind: write a sibling
@@ -3587,14 +3611,15 @@ fn js_html_str(s: &str) -> String {
 }
 
 /// JSON string escaping for embedding data in a <script> block.
-fn json_str(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 8);
+fn push_json_str(out: &mut String, s: &str) {
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
             '\\' => out.push_str("\\\\"),
             '\n' | '\r' | '\t' => out.push(' '),
-            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c if (c as u32) < 0x20 => {
+                let _ = write!(out, "\\u{:04x}", c as u32);
+            }
             '<' => out.push_str("\\u003c"),
             '>' => out.push_str("\\u003e"),
             '&' => out.push_str("\\u0026"),
@@ -3603,6 +3628,11 @@ fn json_str(s: &str) -> String {
             _ => out.push(c),
         }
     }
+}
+
+fn json_str(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    push_json_str(&mut out, s);
     out
 }
 
@@ -3809,7 +3839,8 @@ fn history_data() -> (String, usize) {
         .and_then(|p| std::fs::read_to_string(p).ok())
         .map(|t| history_rows(&t))
         .unwrap_or_default();
-    let mut data = String::from("[");
+    let mut data = String::with_capacity(64 + entries.len() * 96);
+    data.push('[');
     let mut n = 0usize;
     for (ts, title, url) in entries {
         if n > 0 {
@@ -3820,13 +3851,13 @@ fn history_data() -> (String, usize) {
         } else {
             title.as_str()
         };
-        data.push_str(&format!(
-            "{{\"ts\":{},\"t\":\"{}\",\"u\":\"{}\",\"h\":\"{}\"}}",
-            ts,
-            json_str(shown),
-            json_str(&url),
-            json_str(&host_of(&url).unwrap_or_default())
-        ));
+        let _ = write!(data, "{{\"ts\":{},\"t\":\"", ts);
+        push_json_str(&mut data, shown);
+        data.push_str("\",\"u\":\"");
+        push_json_str(&mut data, &url);
+        data.push_str("\",\"h\":\"");
+        push_json_str(&mut data, host_of(&url).as_deref().unwrap_or(""));
+        data.push_str("\"}");
         n += 1;
     }
     data.push(']');
@@ -3850,11 +3881,7 @@ static BOOKMARKS: std::sync::OnceLock<std::sync::Mutex<Vec<(String, String)>>> =
     std::sync::OnceLock::new();
 
 fn bookmarks_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| {
-        std::path::PathBuf::from(d)
-            .join("ferrum")
-            .join("bookmarks.tsv")
-    })
+    data_file("bookmarks.tsv")
 }
 
 fn bookmarks() -> &'static std::sync::Mutex<Vec<(String, String)>> {
@@ -3926,17 +3953,19 @@ fn remove_bookmark(url: &str) {
 /// JSON for the Home page bookmark strip.
 fn bookmarks_json() -> String {
     let v = bookmarks().lock().unwrap_or_else(|e| e.into_inner());
-    let mut out = String::from("[");
+    let mut out = String::with_capacity(2 + v.len() * 64);
+    out.push('[');
     for (i, (u, t)) in v.iter().enumerate() {
         if i > 0 {
             out.push(',');
         }
-        out.push_str(&format!(
-            "{{\"u\":\"{}\",\"t\":\"{}\",\"h\":\"{}\"}}",
-            json_str(u),
-            json_str(t),
-            json_str(&host_of(u).unwrap_or_default())
-        ));
+        out.push_str("{\"u\":\"");
+        push_json_str(&mut out, u);
+        out.push_str("\",\"t\":\"");
+        push_json_str(&mut out, t);
+        out.push_str("\",\"h\":\"");
+        push_json_str(&mut out, host_of(u).as_deref().unwrap_or(""));
+        out.push_str("\"}");
     }
     out.push(']');
     out
@@ -3944,17 +3973,20 @@ fn bookmarks_json() -> String {
 
 // ---- downloads: saved to %USERPROFILE%\Downloads, logged to downloads.tsv ----
 
-fn downloads_dir() -> std::path::PathBuf {
-    std::env::var("USERPROFILE")
-        .map(|h| std::path::PathBuf::from(h).join("Downloads"))
-        .unwrap_or_else(|_| std::path::PathBuf::from("."))
+fn downloads_dir() -> &'static std::path::Path {
+    static DIR: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        std::env::var("USERPROFILE")
+            .map(|h| std::path::PathBuf::from(h).join("Downloads"))
+            .unwrap_or_else(|_| std::path::PathBuf::from("."))
+    })
 }
 
 /// Downloads\<name>, or "name (1).ext", "name (2).ext", ... if it exists.
 fn unique_download_path(name: &str) -> std::path::PathBuf {
     let dir = downloads_dir();
     // a fresh/redirected Windows profile may not have the folder yet
-    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::create_dir_all(dir);
     let first = dir.join(name);
     if !first.exists() {
         return first;
@@ -4016,11 +4048,7 @@ fn dl_tabs() -> &'static std::sync::Mutex<std::collections::HashMap<u64, u32>> {
 }
 
 fn downloads_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA").ok().map(|d| {
-        std::path::PathBuf::from(d)
-            .join("ferrum")
-            .join("downloads.tsv")
-    })
+    data_file("downloads.tsv")
 }
 
 fn record_download(name: &str, path: &str, url: &str) {
@@ -4088,21 +4116,23 @@ fn downloads_data() -> (String, usize) {
         }
     }
     entries.reverse(); // newest last in the file → newest first on the page
-    let mut data = String::from("[");
+    let mut data = String::with_capacity(2 + entries.len().min(200) * 96);
+    data.push('[');
     let mut n = 0usize;
     for (ts, name, path, url) in entries.into_iter().take(200) {
         if n > 0 {
             data.push(',');
         }
         let exists = !path.is_empty() && std::path::Path::new(&path).exists();
-        data.push_str(&format!(
-            "{{\"ts\":{},\"n\":\"{}\",\"p\":\"{}\",\"u\":\"{}\",\"ok\":{}}}",
-            ts,
-            json_str(&name),
-            json_str(&path),
-            json_str(&url),
-            exists
-        ));
+        let _ = write!(data, "{{\"ts\":{},\"n\":\"", ts);
+        push_json_str(&mut data, &name);
+        data.push_str("\",\"p\":\"");
+        push_json_str(&mut data, &path);
+        data.push_str("\",\"u\":\"");
+        push_json_str(&mut data, &url);
+        data.push_str("\",\"ok\":");
+        data.push_str(if exists { "true" } else { "false" });
+        data.push('}');
         n += 1;
     }
     data.push(']');
@@ -4134,9 +4164,7 @@ fn vault() -> &'static Vec<Cred> {
 }
 
 fn vault_file() -> Option<std::path::PathBuf> {
-    std::env::var("APPDATA")
-        .ok()
-        .map(|d| std::path::PathBuf::from(d).join("ferrum").join("vault.bin"))
+    data_file("vault.bin")
 }
 
 /// Windows DPAPI: encrypts with the current user's credentials (only this
@@ -4564,6 +4592,35 @@ mod tests {
         write_atomic(&fresh, b"hello");
         assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "hello");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tabs_json_matches_legacy_format() {
+        let old = std::time::Instant::now();
+        let mut ts = TabsState {
+            tabs: vec![test_tab(1, old), test_tab(2, old), test_tab(3, old)],
+            active: 2,
+            next_id: 4,
+            win: (1280, 860),
+            modal_open: false,
+            closed: Vec::new(),
+            last_view_change: old,
+        };
+        ts.tabs[0].title = "a\"b\\c".into();
+        ts.tabs[0].url = "https://example.com/".into();
+        ts.tabs[0].internal = "home".into();
+        ts.tabs[1].title = "Home".into();
+        ts.tabs[2].spare = true; // spare tabs are never listed
+        let shared = Rc::new(RefCell::new(ts));
+        let mut out = String::new();
+        push_tabs_json(&mut out, &shared);
+        assert_eq!(
+            out,
+            "[{\"id\":1,\"title\":\"a\\\"b\\\\c\",\"active\":false,\"url\":\"https://example.com/\",\"internal\":\"home\"},{\"id\":2,\"title\":\"Home\",\"active\":true,\"url\":\"\",\"internal\":\"\"}]"
+        );
+        assert_eq!(clean_tsv("a\tb\nc\rd"), "a b c d");
+        assert_eq!(js_str("x\u{1F600}"), "x\\ud83d\\ude00");
+        assert_eq!(json_str("</script>"), "\\u003c/script\\u003e");
     }
 
     #[test]

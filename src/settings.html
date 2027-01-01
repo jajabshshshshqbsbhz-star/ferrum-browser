@@ -774,6 +774,18 @@ host.appendChild(s);
       send('set|engine:' + b.dataset.engine);
     });
   });
+  // radio-group keyboard manners: arrows move the selection
+  seg.addEventListener('keydown', function (e) {
+    var dir = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1
+      : (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 0;
+    if (!dir) return;
+    var i = segBtns.indexOf(document.activeElement);
+    if (i < 0) return;
+    e.preventDefault();
+    var next = segBtns[(i + dir + segBtns.length) % segBtns.length];
+    next.focus();
+    next.click();
+  });
   moveSeg();
   addEventListener('resize', moveSeg);
   addEventListener('load', moveSeg);

@@ -706,7 +706,7 @@ host.appendChild(s);
   // the shell asks for a refresh when this Home tab is brought back to front
   window.ferrumBookmarksRefresh = function () { send('bookmarks|get'); };
   // search engine changed in Settings: keep the search placeholder in sync
-  window.ferrumEngine = function (ph) { if (ph) document.getElementById('q').placeholder = ph; };
+  window.ferrumEngine = function (ph) { if (ph && homeQ.placeholder !== ph) homeQ.placeholder = ph; };
   // also refresh whenever this document is shown again (Back / Forward / restore)
   window.addEventListener('pageshow', function () { send('bookmarks|get'); });
   document.addEventListener('visibilitychange', function () {
