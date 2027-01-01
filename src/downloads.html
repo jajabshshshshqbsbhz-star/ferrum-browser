@@ -124,7 +124,8 @@
     transition: background .15s var(--ease-std);
   }
   .hit + .hit { border-top: 1px solid rgba(255,255,255,.055); }
-  .hit:hover { background: rgba(255,255,255,.03); }
+  .hit:hover, .hit:focus-visible { background: rgba(255,255,255,.03); }
+  .hit:focus-visible { outline: 1px solid var(--oxide); outline-offset: -1px; }
   .hit:active { background: rgba(255,255,255,.06); transition-duration: .05s; }
   /* oxide accent bar grows out from the middle of the row on hover */
   .hit::before {
@@ -337,7 +338,17 @@ host.appendChild(s);
       row.appendChild(btn);
 
       if (d.ok) {
+        // rows whose file still exists open like links - reachable by keyboard too
+        row.tabIndex = 0;
+        row.setAttribute('role', 'link');
+        row.setAttribute('aria-label', 'Open ' + d.n);
         row.onclick = function () { send('dlfile|open\t' + d.p); };
+        row.onkeydown = function (ev) {
+          if ((ev.key === 'Enter' || ev.key === ' ') && !(ev.target && ev.target.closest && ev.target.closest('.act'))) {
+            ev.preventDefault();
+            send('dlfile|open\t' + d.p);
+          }
+        };
       }
       card.appendChild(row);
     });
@@ -352,12 +363,13 @@ host.appendChild(s);
     clearBtn.classList.remove('armed');
     clearBtn.dataset.armed = '';
     clearBtn.disabled = false;
+    clearBtn.style.display = DATA.length ? '' : 'none';
   }
   clearBtn.onclick = function () {
     if (!DATA.length) {
       clearTimeout(clearArm);
       clearBtn.textContent = 'Already empty';
-      setTimeout(restoreClear, 1400);
+      clearArm = setTimeout(restoreClear, 1400);
       return;
     }
     if (!clearBtn.dataset.armed) {
@@ -376,7 +388,8 @@ host.appendChild(s);
     render();
     clearBtn.disabled = true;
     clearBtn.textContent = 'List cleared';
-    setTimeout(restoreClear, 1600);
+    clearBtn.style.display = ''; // keep the confirmation visible while the list is empty
+    clearArm = setTimeout(restoreClear, 1600);
   };
 
   // close this sheet (button or Esc) - back to the page underneath

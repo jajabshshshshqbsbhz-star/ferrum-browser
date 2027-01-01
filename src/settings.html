@@ -164,6 +164,7 @@
     padding: 9px 12px; border-radius: 9px;
     color: var(--muted); text-decoration: none; font-size: 13.5px;
     background: transparent;
+    -webkit-user-drag: none;
     transition: background .18s var(--ease-std), color .18s var(--ease-std), transform .24s var(--ease-spring);
   }
   .side .item > svg, .side .item > span { position: relative; z-index: 2; }
@@ -560,7 +561,7 @@
         <div class="row">
           <div class="txt">
             <div class="t">Memory saver</div>
-            <div class="s">Background tabs idle for more than 60 seconds are put to sleep while Ferrum isn't in front, and wake up when you click them.</div>
+            <div class="s">Tabs you aren't looking at turn back into ghosts — their page sleeps and the tab frees its RAM after about 15 seconds in the foreground, or within a few seconds once Ferrum is in the background. Click the tab to wake it up again.</div>
           </div>
           <div class="ctl"><span class="pillstat good"><b>On</b> automatic</span></div>
         </div>
@@ -790,7 +791,15 @@ host.appendChild(s);
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   var clearBtn = document.getElementById('clearHistory');
-  var clearArm = 0; // auto-disarm the two-step confirm so it never stays stuck armed
+  var clearArm = 0; // single timer for arm / "History cleared" states (never stuck)
+  function resetClearBtn() {
+    clearTimeout(clearArm);
+    clearArm = 0;
+    clearBtn.dataset.armed = '';
+    clearBtn.classList.remove('armed');
+    clearBtn.disabled = false;
+    clearBtn.textContent = 'Clear history';
+  }
   function disarmClear() {
     clearTimeout(clearArm);
     clearBtn.dataset.armed = '';
@@ -812,10 +821,7 @@ host.appendChild(s);
     clearBtn.textContent = 'History cleared';
     clearBtn.disabled = true;
     send('set|clearhistory');
-    setTimeout(function () {
-      clearBtn.textContent = 'Clear history';
-      clearBtn.disabled = false;
-    }, 2000);
+    clearArm = setTimeout(resetClearBtn, 2000);
   };
 
   // ---- sidebar: spring pill, smooth section scroll, scroll spy ----
@@ -1030,7 +1036,7 @@ host.appendChild(s);
   var noMatch = document.getElementById('noMatch');
   // "/" jumps to the search field (like the hint in the pill)
   addEventListener('keydown', function (e) {
-    if (e.key !== '/' || document.activeElement === q) return;
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.activeElement === q) return;
     var tag = document.activeElement && document.activeElement.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     e.preventDefault();
@@ -1077,7 +1083,7 @@ host.appendChild(s);
     moveSeg();
   };
   window.__fePageReset = function () {
-    disarmClear();
+    resetClearBtn();
     if (q.value) {
       q.value = '';
       q.dispatchEvent(new Event('input'));

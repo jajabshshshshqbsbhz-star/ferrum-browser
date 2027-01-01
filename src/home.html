@@ -28,6 +28,9 @@
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
   a.tile:focus-visible, .search:focus-within { outline: none; }
   a.tile:focus-visible { border-color: var(--oxide); box-shadow: 0 0 0 2px rgba(201,107,74,.35), 0 8px 22px rgba(0,0,0,.4); }
+  a.tile, .bm-chip { -webkit-user-drag: none; } /* no ghost link-drag image when grabbing a tile */
+  button:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
+  .upd-x:focus-visible, .upd-ok:focus-visible, .upd-all:focus-visible { outline-offset: 2px; }
   /* small windows: tighten the vertical rhythm so the grid never clips */
   @media (max-height: 560px) {
     .wrap { padding-top: 5vh; }
@@ -465,16 +468,34 @@ host.appendChild(s);
       homeQ.value = '';
     }
   });
-  // "/" jumps back into the search bar from anywhere on Home (like Settings / History)
+  // "/" jumps back into the search bar from anywhere on Home (like Settings / History),
+  // and any printable key typed with nothing focused starts a search right away.
   addEventListener('keydown', function (e) {
-    if (e.key !== '/' || document.activeElement === homeQ) return;
-    var tag = document.activeElement && document.activeElement.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     if (document.getElementById('upd').classList.contains('show')) return;
-    e.preventDefault();
-    homeQ.focus();
-    homeQ.select();
+    var ae = document.activeElement;
+    var tag = ae && ae.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (ae && ae.isContentEditable)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === '/') {
+      e.preventDefault();
+      homeQ.focus();
+      homeQ.select();
+      return;
+    }
+    if (e.key && e.key.length === 1 && e.key !== ' ' && !e.defaultPrevented) {
+      e.preventDefault();
+      homeQ.focus();
+      homeQ.value += e.key;
+    }
   });
+  // the shell hands us the first key typed while keyboard focus was still on the
+  // chrome layer (fresh tab) after focusing this view
+  window.__feHomeKey = function (ch) {
+    if (document.getElementById('upd').classList.contains('show')) return;
+    homeQ.focus();
+    if (ch === '/' && !homeQ.value) { homeQ.select(); return; }
+    homeQ.value += ch;
+  };
 
   // version in the bottom-right corner (no clock/timer any more)
   if (window.__FE_UPDATE__) {
@@ -489,6 +510,7 @@ host.appendChild(s);
     if (!data) return;
     var body = document.getElementById('updBody');
     var box = document.getElementById('upd');
+    var card = box.querySelector('.upd-card');
     var entries = (data.entries || []).map(function (e) {
       // entries are [version, [[headline, details], ...]] (plain strings tolerated)
       var items = (e[1] || []).map(function (c) {
@@ -520,14 +542,14 @@ host.appendChild(s);
       sub.textContent = 'Ferrum v' + now.v + '  ·  ';
       sub.appendChild(el('b', null, plural(now.items.length) + ' in this update'));
       // newest release: highlighted card, numbered changes
-      var card = el('div', 'rel-now');
+      var relCard = el('div', 'rel-now');
       var top = el('div', 'rel-top');
       top.appendChild(el('span', 'rel-ver', 'v' + now.v));
       top.appendChild(el('span', 'rel-tag', 'latest'));
       top.appendChild(el('span', 'rel-cnt', plural(now.items.length)));
-      card.appendChild(top);
-      now.items.forEach(function (c, i) { card.appendChild(chgNode(c, i, true)); });
-      body.appendChild(card);
+      relCard.appendChild(top);
+      now.items.forEach(function (c, i) { relCard.appendChild(chgNode(c, i, true)); });
+      body.appendChild(relCard);
     }
     // older releases: compact rows, closed by default
     var older = entries.slice(0, -1).reverse();
@@ -569,14 +591,16 @@ host.appendChild(s);
     function close() {
       if (!box.classList.contains('show')) return;
       box.classList.remove('show');
+      if (box.contains(document.activeElement)) document.activeElement.blur();
       if (!seen) { seen = true; send('update|seen'); }
     }
     window.ferrumUpdate = function (show) {
       box.classList.toggle('show', !!show);
       if (show) {
         body.scrollTop = 0;
-        var cardEl = box.querySelector('.upd-card');
-        if (cardEl) cardEl.focus({ preventScroll: true });
+        if (card) card.focus({ preventScroll: true });
+      } else if (box.contains(document.activeElement)) {
+        document.activeElement.blur();
       }
     };
     document.getElementById('updClose').onclick = close;
@@ -584,13 +608,28 @@ host.appendChild(s);
     // clicking the dimmed backdrop must NEVER dismiss the update dialog - only
     // its buttons (X / Got it) or Esc close it; an outside click just nudges the card
     box.addEventListener('click', function (e) {
-      if (e.target !== box) return; // clicks inside the card keep working as usual
-      var card = box.querySelector('.upd-card');
-      if (!card) return;
+      if (e.target !== box || !card) return; // clicks inside the card keep working as usual
       card.classList.remove('nudge');
       void card.offsetWidth; // restart the nudge if clicked repeatedly
       card.classList.add('nudge');
       setTimeout(function () { card.classList.remove('nudge'); }, 340);
+    });
+    // keep Tab cycling inside the dialog while it is open
+    box.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab' || !card) return;
+      var items = Array.prototype.filter.call(
+        card.querySelectorAll('button, summary, [tabindex]:not([tabindex="-1"])'),
+        function (n) { return !n.disabled && n.offsetParent !== null; }
+      );
+      if (!items.length) return;
+      var first = items[0], last = items[items.length - 1];
+      if (e.shiftKey && (document.activeElement === first || document.activeElement === card)) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     });
     addEventListener('keydown', function (e) {
       if (e.key === 'Escape' && box.classList.contains('show')) { e.preventDefault(); close(); }

@@ -1232,22 +1232,71 @@ host.appendChild(s);
     }
 
     addEventListener('resize', function () { if (onHome) resize(); });
-    // Pulse spam guard: one ripple ring at a time. A new press only restarts the
-    // ring once the current one is past its first flash (0.55 s), so hammering a
-    // button keeps one smooth pulse instead of strobing it back to the centre;
-    // the glow burst builds up smoothly instead of hard-resetting to full.
-    var RIPPLE_RESTART_AFTER = 0.55;
+    // ---- ripple anti-spam ------------------------------------------------
+    // A click on the bare Home background gets one ripple: a light ring from
+    // the click point plus a short glow burst (`flash`). Mashing the background
+    // must never strobe the shader or pump the glow brighter than one click,
+    // so every request passes through this gate:
+    //   - RIPPLE_MIN_GAP    : a ring only restarts once the previous one has
+    //                         faded enough that cutting it off is not a flash;
+    //   - RIPPLE_FLASH_PEAK : the glow burst caps at one click's peak (0.85)
+    //                         and only an accepted ripple may set it;
+    //   - RIPPLE_BURST_MAX  : at most 3 accepted ripples per 4 s; the next one
+    //                         locks ripples until the clicking stops;
+    //   - RIPPLE_REJECT_MAX : clicks swallowed by the min gap also trigger the
+    //                         lock, so drumming the mouse locks right after the
+    //                         very first ripple instead of firing one per gap.
+    // Every click while locked pushes the unlock out again, so continuous
+    // hammering stays completely still; normal spaced clicks are untouched.
+    var RIPPLE_MIN_GAP = 0.9;        // s: minimum ring age before a restart
+    var RIPPLE_FLASH_PEAK = 0.85;    // glow burst of a single click
+    var RIPPLE_BURST_WINDOW = 4000;  // ms: burst accounting window
+    var RIPPLE_BURST_MAX = 3;        // accepted ripples allowed per burst window
+    var RIPPLE_REJECT_WINDOW = 2000; // ms: window for too-soon clicks
+    var RIPPLE_REJECT_MAX = 2;       // too-soon clicks tolerated before locking
+    var RIPPLE_QUIET_MS = 650;       // ms of quiet needed to unlock
+    var ripAccepted = [];            // timestamps of accepted ripples
+    var ripRejected = [];            // timestamps of clicks swallowed by min gap
+    var ripLockedUntil = 0;          // ripple requests are ignored until then
+
+    function ripplePrune(list, now, windowMs) {
+      var drop = 0;
+      while (drop < list.length && now - list[drop] > windowMs) drop++;
+      if (drop) list.splice(0, drop);
+    }
+    // Returns true when the ripple was accepted and played.
     function rippleAt(xn, yn, glow) {
       var now = performance.now();
-      lastInteract = now;
-      if (glow) flash = Math.min(1, Math.max(flash, 0.55) + 0.3);
+      if (now < ripLockedUntil) {
+        // spamming: stay silent, and keep pushing the unlock out while it lasts
+        ripLockedUntil = now + RIPPLE_QUIET_MS;
+        return false;
+      }
       var tNow = (now - start) / 1000;
       var age = tNow - ripStart;
-      if (age < 0 || age > RIPPLE_RESTART_AFTER) {
-        ripX = xn; ripY = yn;
-        ripStart = tNow;
+      if (age >= 0 && age < RIPPLE_MIN_GAP) {
+        // the current ring is still bright: swallow the click (no flash boost)
+        ripplePrune(ripRejected, now, RIPPLE_REJECT_WINDOW);
+        ripRejected.push(now);
+        if (ripRejected.length >= RIPPLE_REJECT_MAX) {
+          ripRejected.length = 0;
+          ripLockedUntil = now + RIPPLE_QUIET_MS;
+        }
+        return false;
       }
+      ripplePrune(ripAccepted, now, RIPPLE_BURST_WINDOW);
+      if (ripAccepted.length >= RIPPLE_BURST_MAX) {
+        ripLockedUntil = now + RIPPLE_QUIET_MS;
+        return false;
+      }
+      ripAccepted.push(now);
+      ripRejected.length = 0;
+      lastInteract = now;
+      if (glow) flash = Math.min(RIPPLE_FLASH_PEAK, Math.max(flash, 0.55) + 0.3);
+      ripX = xn; ripY = yn;
+      ripStart = tNow;
       kick();
+      return true;
     }
     // Shader ripples only come from clicks on the bare Home background (the
     // Home page relays those). Chrome-layer controls (toolbar, tabs, rail,
@@ -1314,6 +1363,8 @@ host.appendChild(s);
     }
     gauge.classList.toggle('active', open);
     gauge.setAttribute('aria-pressed', open ? 'true' : 'false');
+    // closing the panel must not leave keyboard focus inside the hidden layer
+    if (!open && panel.contains(document.activeElement)) document.activeElement.blur();
     // Only tell the shell when the panel really changed state: the Fe cell
     // calls togglePanel(false) before opening Settings, and the old
     // unconditional send made every Settings click run a second full layout.
@@ -1380,6 +1431,7 @@ host.appendChild(s);
       addrDirty = false; addrPending = null;
       addr.value = lastUrl; // Esc always puts the current URL back
       addr.blur();
+      e.stopPropagation(); // Esc here only cancels the edit - don't also close the panel / sheet
     }
   });
   document.addEventListener('keydown', function (e) {
@@ -1409,7 +1461,21 @@ host.appendChild(s);
       if (isFullscreen) send('win|fullscreen');
       return;
     }
-    if (!name) return;
+    if (!name) {
+      // Keyboard focus is parked on this layer right after a new tab so
+      // shortcuts stay instant; forward the first printable key to the Home
+      // search box so typing straight away just works.
+      if (isHomePage && !mod && !e.altKey && !panel.classList.contains('open') &&
+          e.key && e.key.length === 1 && e.key !== ' ') {
+        var ae = document.activeElement;
+        var tag = ae && ae.tagName;
+        if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !(ae && ae.isContentEditable)) {
+          send('home|type:' + e.key);
+          e.preventDefault();
+        }
+      }
+      return;
+    }
     e.preventDefault();
     window.ferrumShortcut(name);
   });
@@ -1521,12 +1587,16 @@ host.appendChild(s);
         if (el !== ref) strip.insertBefore(el, ref);
         prev = el;
       });
-      // make sure the active tab is scrolled into view inside the strip
+      // make sure the active tab is fully visible inside the strip, clear of the
+      // sticky + button that sits at the right end of a crowded strip
       if (activeTabId && tabEls[activeTabId]) {
         var ae = tabEls[activeTabId].el;
         var ar = ae.getBoundingClientRect(), sr = strip.getBoundingClientRect();
-        if (ar.left < sr.left || ar.right > sr.right) {
-          ae.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        var leftLim = sr.left + 4, rightLim = sr.right - 40;
+        if (ar.left < leftLim) {
+          strip.scrollLeft -= (leftLim - ar.left);
+        } else if (ar.right > rightLim) {
+          strip.scrollLeft += Math.min(ar.right - rightLim, Math.max(0, ar.left - leftLim));
         }
       }
     }
@@ -1755,10 +1825,11 @@ host.appendChild(s);
     el.innerHTML = ADDR_ICONS[kind];
   }
   // rail shortcuts light up while the active tab is on that site
+  var railEl = document.getElementById('rail');
   function paintRail(u) {
     var m = /^https?:\/\/([^\/?#:]+)/i.exec(u || '');
     var host = m ? m[1].toLowerCase().replace(/^www\./, '') : '';
-    var btns = document.querySelectorAll('#rail button');
+    var btns = railEl.children;
     for (var i = 0; i < btns.length; i++) {
       var h = btns[i].dataset.host || '';
       var on = !!host && !!h && (host === h || host.slice(-(h.length + 1)) === '.' + h);
@@ -1779,12 +1850,16 @@ host.appendChild(s);
     if (findOpen && u !== findUrl) closeFind(true);
   };
   var ramNum = ram.querySelector('b');
+  var lastRamMb = -1, lastRamCalm = null;
   window.ferrumRam = function (bytes) {
     var mb = Math.round(bytes / 1048576);
-    if (ramNum.textContent !== String(mb)) ramNum.textContent = mb;
+    if (mb !== lastRamMb) {
+      lastRamMb = mb;
+      if (ramNum.textContent !== String(mb)) ramNum.textContent = mb;
+      ram.title = 'Ferrum working set: ' + mb + ' MB';
+    }
     var calm = mb < 700;
-    if (ram.classList.contains('calm') !== calm) ram.classList.toggle('calm', calm);
-    ram.title = 'Ferrum working set: ' + mb + ' MB';
+    if (calm !== lastRamCalm) { lastRamCalm = calm; ram.classList.toggle('calm', calm); }
   };
   window.ferrumMax = function (isMax, fs) {
     // in fullscreen the button leaves fullscreen (shows the restore glyph too)
@@ -1903,8 +1978,8 @@ host.appendChild(s);
     if (e.key === 'Enter') { e.preventDefault(); findStep(e.shiftKey ? -1 : 1); }
     else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeFind(); }
   });
-  document.getElementById('findNext').onclick = function () { findStep(1); };
-  document.getElementById('findPrev').onclick = function () { findStep(-1); };
+  document.getElementById('findNext').onclick = function () { findStep(1); findq.focus(); };
+  document.getElementById('findPrev').onclick = function () { findStep(-1); findq.focus(); };
   document.getElementById('findClose').onclick = function () { closeFind(); };
   window.ferrumFindOpen = openFind;
   window.ferrumFindClose = function () { closeFind(false); };
@@ -1924,7 +1999,8 @@ host.appendChild(s);
   // ---------- shortcuts (chrome keys + relayed from pages) ----------
   // Ctrl+Tab / Ctrl+Shift+Tab: next / previous tab, wrapping around at both ends
   function cycleTab(dir) {
-    var els = Array.prototype.slice.call(document.querySelectorAll('.tab'));
+    // ignore closing tabs that are still fading out in the DOM
+    var els = Array.prototype.slice.call(document.querySelectorAll('.tab:not(.closing)'));
     if (els.length < 2) return;
     var at = -1;
     for (var i = 0; i < els.length; i++) if (els[i].classList.contains('active')) { at = i; break; }
@@ -2190,6 +2266,7 @@ host.appendChild(s);
       row.classList.toggle('on', on);
       sw.classList.toggle('on', on);
       sw.setAttribute('aria-checked', on);
+      slider.tabIndex = on ? 0 : -1; // an off slider is not keyboard-reachable
       out.textContent = fmt(slider.value);
       make(on ? slider.value : null);
     }
@@ -2214,16 +2291,33 @@ host.appendChild(s);
     var allowedBelow10 = false;
     // modal lives in the chrome webview, behind the content webview:
     // Rust hides the content view while it's open so the prompt is on top
-    function showWarn() { modal.classList.add('show'); send('win|modal1'); }
-    function hideWarn() { modal.classList.remove('show'); send('win|modal0'); }
+    function showWarn() {
+      modal.classList.add('show');
+      send('win|modal1');
+      var no = document.getElementById('warnNo');
+      if (no) no.focus(); // keyboard lands on the safe choice
+    }
+    function hideWarn() {
+      modal.classList.remove('show');
+      if (modal.contains(document.activeElement)) document.activeElement.blur();
+      send('win|modal0');
+    }
     // clicking the dimmed backdrop cancels, like any dialog (Esc is handled globally)
     modal.addEventListener('click', function (e) { if (e.target === modal) document.getElementById('warnNo').click(); });
+    // keep Tab between the two dialog buttons while it is open
+    modal.addEventListener('keydown', function (e) {
+      if (e.key !== 'Tab' || !modal.classList.contains('show')) return;
+      var no = document.getElementById('warnNo'), yes = document.getElementById('warnYes');
+      if (e.shiftKey && document.activeElement === no) { e.preventDefault(); yes.focus(); }
+      else if (!e.shiftKey && document.activeElement === yes) { e.preventDefault(); no.focus(); }
+    });
 
     var hint = document.getElementById('cpuHint');
     function render() {
       row.classList.toggle('on', on);
       sw.classList.toggle('on', on);
       sw.setAttribute('aria-checked', on);
+      slider.tabIndex = on ? 0 : -1; // an off slider is not keyboard-reachable
       out.textContent = slider.value + '%';
       paintRange(slider);
       if (hint) {
@@ -2275,6 +2369,7 @@ host.appendChild(s);
 
   var pourTimer = null, autoOff = null;
   function showPour(on) {
+    if (!on && pour.className === 'pour') return; // already idle
     clearTimeout(pourTimer); clearTimeout(autoOff);
     if (on) {
       pour.className = 'pour';
@@ -2305,7 +2400,6 @@ host.appendChild(s);
     ['Roblox',  icon('roblox'),  'https://www.roblox.com',  '#e2231a', 'roblox.com'],
     ['Reddit',  icon('reddit'),  'https://www.reddit.com',  '#ff4500', 'reddit.com']
   ];
-  var rail = document.getElementById('rail');
   items.forEach(function (it) {
     var b = document.createElement('button');
     b.title = it[0];
@@ -2313,8 +2407,22 @@ host.appendChild(s);
     b.dataset.host = it[4];
     b.innerHTML = '<span class="glyph" style="background:' + it[3] + '">' + it[1] + '</span>';
     b.onclick = function () { send('newnav|' + it[2]); };
-    rail.appendChild(b);
+    railEl.appendChild(b);
   });
+
+  // Mouse clicks on chrome buttons / switches shouldn't leave focus parked on
+  // them: a later Enter or Space would click the same control again (e.g. the
+  // + button right after opening a tab). Keyboard activation keeps focus.
+  document.addEventListener('click', function (e) {
+    if (e.detail === 0) return;
+    var b = e.target && e.target.closest ? e.target.closest('button, [role="switch"]') : null;
+    if (b) b.blur();
+  });
+
+  // Tell the shell this document is alive and listening: it answers with one
+  // full layout push so the first paint already has the tab strip, address
+  // bar and Home/web mode in sync even on a cold start.
+  send('ready|');
 })();
 </script>
 </body>

@@ -93,6 +93,8 @@ enum Msg {
     SheetReady,
     /// Background pre-warm of the spare hidden Home tab for instant new tabs.
     PrewarmTab,
+    /// The chrome document finished loading its script: push the first layout.
+    ChromeReady,
     /// Settings → "View changes": bring up Home and pop the full changelog.
     OpenWhatsNew,
     /// Ctrl+Shift+T — reopen the last closed tab
@@ -213,13 +215,8 @@ fn apply_fullscreen(
     }
     let fs = window.fullscreen().is_some();
     let _ = chrome.evaluate_script(&format!(
-        "window.ferrumFullscreen && window.ferrumFullscreen({})",
-        fs
-    ));
-    let _ = chrome.evaluate_script(&format!(
-        "window.ferrumMax && window.ferrumMax({}, {})",
-        window.is_maximized(),
-        fs
+        "window.ferrumFullscreen && window.ferrumFullscreen({fs}); window.ferrumMax && window.ferrumMax({}, {fs})",
+        window.is_maximized()
     ));
     // The toast lives inside the visible page (the sheet when one is open, else
     // the active tab) so it renders just under the chrome bar, above any
@@ -583,6 +580,25 @@ fn main() -> wry::Result<()> {
                                 _ => Ok(()),
                             };
                         }
+                        // first printable key typed while keyboard focus was still
+                        // parked on the chrome layer (fresh tab) -> give it to the
+                        // Home search box and move keyboard focus into Home
+                        "home" => {
+                            if let Some(ch) = arg.strip_prefix("type:")
+                                && let Some(v) = active_view(&tabs_ch)
+                            {
+                                let _ = v.focus();
+                                let _ = v.evaluate_script(&format!(
+                                    "window.__feHomeKey && window.__feHomeKey(\"{}\")",
+                                    js_str(ch)
+                                ));
+                            }
+                        }
+                        // chrome page finished loading: sync tab strip, address bar,
+                        // sheet hint and Home/web mode right away
+                        "ready" => {
+                            let _ = proxy_ch.send_event(Msg::ChromeReady);
+                        }
                         // chrome pointer drives the Home page's glow — only the
                         // Home page listens, so don't burn IPC evaluating it on
                         // YouTube / other sites
@@ -846,6 +862,10 @@ fn main() -> wry::Result<()> {
             }
             Event::UserEvent(Msg::Drag) => {
                 let _ = window.drag_window();
+            }
+            Event::UserEvent(Msg::ChromeReady) => {
+                let s = window.inner_size();
+                layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
             }
             Event::UserEvent(Msg::Panel(open)) => {
                 panel_open.set(open);
@@ -1187,6 +1207,11 @@ fn main() -> wry::Result<()> {
                 let fg = is_foreground(window.hwnd());
                 let heavy = TREE_PRIVATE.load(Ordering::Relaxed) > HEAVY_PRIVATE_BYTES;
                 let active = tabs_run.borrow().active;
+                // tabs with a download in flight are never ghosted
+                let dl_busy: Vec<u64> = dl_tabs()
+                    .lock()
+                    .map(|m| m.keys().copied().collect())
+                    .unwrap_or_default();
                 {
                     let mut ts = tabs_run.borrow_mut();
                     for t in ts.tabs.iter_mut() {
@@ -1200,7 +1225,7 @@ fn main() -> wry::Result<()> {
                             }
                             continue;
                         }
-                        if t.id != active && t.view.is_some() {
+                        if t.id != active && t.view.is_some() && !dl_busy.contains(&t.id) {
                             let idle = now.duration_since(t.last_active).as_secs();
                             let limit = match (fg, heavy) {
                                 (true, true) => GHOST_HEAVY_FG_IDLE,
@@ -1895,10 +1920,20 @@ fn materialize_tab(
                 .unwrap_or(suggested);
             *path = dest;
             dl_active().lock().unwrap_or_else(|e| e.into_inner()).insert(url, name.clone());
+            *dl_tabs().lock().unwrap_or_else(|e| e.into_inner()).entry(id).or_insert(0) += 1;
             let _ = proxy_dl1.send_event(Msg::Download { name, state: 0 });
             true
         })
         .with_download_completed_handler(move |url, path, ok| {
+            {
+                let mut m = dl_tabs().lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(n) = m.get_mut(&id) {
+                    *n = n.saturating_sub(1);
+                    if *n == 0 {
+                        m.remove(&id);
+                    }
+                }
+            }
             let name = dl_active()
                 .lock()
                 .unwrap_or_else(|e| e.into_inner())
@@ -2701,7 +2736,10 @@ fn run_shortcut(
             }
         }
         "locate" | "find" => {
+            // focus the chrome layer at the OS level first: focusing the address
+            // bar / find input inside its DOM alone leaves the keyboard on the page
             if let Some(c) = chrome {
+                let _ = c.focus();
                 let _ = c.evaluate_script(&format!(
                     "window.ferrumShortcut && window.ferrumShortcut(\"{name}\")"
                 ));
@@ -3704,6 +3742,10 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
                 "Background tabs now really turn back into ghosts: after a short grace (15 s while Ferrum is focused, about 4 s once the window is in the background, shorter when the session is heavy) their webview is dropped and the renderer exits, so only the tab you are looking at stays alive. The spare Home tab and the hidden Settings shell also sleep when idle, the Settings shell is created lazily on first open instead of at startup, and the sweep reads the stats thread's totals instead of enumerating processes on the UI thread",
             ),
             (
+                "UI bug sweep",
+                "Typing right after opening a new tab now lands in the Home search box (the first key used to be swallowed while focus sat on the toolbar); Esc in the address bar only cancels the edit instead of also closing Fe Control or Settings; Ctrl+Tab right after closing a tab skips the fading tab; Ctrl+/ no longer jumps to the search box on Home, Settings or History; History sidebar filters and Downloads rows are keyboard-reachable, the History Clear button hides when empty and the count reads 'N of M shown' while filtered; the Settings memory-saver text matches the new ghosting; mouse clicks on chrome buttons no longer leave focus behind; the What's-new dialog traps Tab; and a tab with a download in flight is never ghosted",
+            ),
+            (
                 "Search placeholder matches your engine",
                 "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
             ),
@@ -4359,6 +4401,14 @@ fn compact_downloads() {
 /// url -> final file name while a download is in flight.
 fn dl_active() -> &'static std::sync::Mutex<std::collections::HashMap<String, String>> {
     static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+        std::sync::OnceLock::new();
+    MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+/// tab id -> number of downloads in flight from that tab. A tab with a download
+/// running is never ghosted: closing its webview would cancel the download.
+fn dl_tabs() -> &'static std::sync::Mutex<std::collections::HashMap<u64, u32>> {
+    static MAP: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<u64, u32>>> =
         std::sync::OnceLock::new();
     MAP.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
@@ -5032,12 +5082,16 @@ fn init_script() -> String {
   (function () {
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     if (!location.hostname) return;
-    var asked = false;
+    var asked = false, mo = null;
+    function stopWatch() {
+      try { if (mo) { mo.disconnect(); mo = null; } } catch (e) {}
+    }
     function check() {
-      if (asked) return;
+      if (asked) { stopWatch(); return; }
       var pw = document.querySelector('input[type=password]');
       if (!pw || pw.value) return;
       asked = true;
+      stopWatch();
       post('auth|' + location.hostname);
     }
     window.ferrumAutofill = function (user, pass) {
@@ -5069,7 +5123,11 @@ fn init_script() -> String {
     };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check);
     else check();
-    new MutationObserver(check).observe(document.documentElement, { childList: true, subtree: true });
+    // watch for late-rendered sign-in forms only until the page has been asked
+    if (!asked) {
+      mo = new MutationObserver(check);
+      mo.observe(document.documentElement, { childList: true, subtree: true });
+    }
   })();
 })();
 "#
