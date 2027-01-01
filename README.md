@@ -149,8 +149,8 @@ wv2patch icon wv2\msedgewebview2.exe icon.ico
     <td><a href="https://github.com/jajabshshshshqbsbhz-star"><b>jajabshshshshqbsbhz-star</b></a> — creator, design, testing</td>
   </tr>
   <tr>
-    <td><img src="docs/deepseek-flash-1214.png" width="36" height="36" alt="DeepSeek Flash 1214"></td>
-    <td><b>DeepSeek Flash 1214</b> — code, optimization, debugging</td>
+    <td><a href="https://github.com/deepseek-ai"><img src="https://avatars.githubusercontent.com/u/148330874?s=64&v=4" width="36" height="36" alt="DeepSeek Flash 1214"></a></td>
+    <td><b>DeepSeek Flash 1214</b> (<a href="https://github.com/deepseek-ai">deepseek-ai</a>) — code, optimization, debugging</td>
   </tr>
 </table>
 
