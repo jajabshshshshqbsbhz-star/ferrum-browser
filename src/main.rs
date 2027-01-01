@@ -39,6 +39,27 @@ const ICON_RGBA: &[u8] = include_bytes!("icon32.rgba");
 // steel #171a1f — pages load on this, so reloads never flash white
 const PAGE_BG: wry::RGBA = (0x17, 0x1a, 0x1f, 0xff);
 
+// ---- ghost tabs + memory saver -----------------------------------------
+/// Inactive tabs keep their webview warm for this long (seconds) before they
+/// turn back into ghosts (renderer exits, page reloads when clicked).
+const GHOST_FG_IDLE: u64 = 15;
+const GHOST_BG_IDLE: u64 = 4;
+const GHOST_HEAVY_FG_IDLE: u64 = 8;
+const GHOST_HEAVY_BG_IDLE: u64 = 1;
+/// Unused pre-warmed Home tab (instant new tab) sleeps after this many seconds.
+const SPARE_IDLE: u64 = 15;
+/// Hidden Settings/History/Downloads shell: kept warm briefly after closing.
+const SHEET_IDLE_FG: u64 = 45;
+const SHEET_IDLE_BG: u64 = 6;
+const SHEET_IDLE_HEAVY: u64 = 15;
+/// How often the memory saver sweeps; private working set above this is "heavy".
+const MEMCHECK_EVERY: u64 = 5;
+const HEAVY_PRIVATE_BYTES: u64 = 512 * 1024 * 1024;
+/// Totals published by the 1 Hz stats thread so the memory saver never has to
+/// enumerate processes on the UI thread.
+static TREE_WS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static TREE_PRIVATE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[derive(Debug)]
 enum Msg {
     Stats {
@@ -70,8 +91,6 @@ enum Msg {
     SheetReload,
     /// The pre-warmed sheet shell finished loading its script.
     SheetReady,
-    /// Background pre-warm of the hidden sheet webview (startup idle).
-    PrewarmSheet,
     /// Background pre-warm of the spare hidden Home tab for instant new tabs.
     PrewarmTab,
     /// Settings → "View changes": bring up Home and pop the full changelog.
@@ -171,6 +190,8 @@ fn close_sheet(sheet: &SharedSheet) {
     let mut sh = sheet.borrow_mut();
     if sh.open {
         sh.open = false;
+        // the idle clock for dropping the hidden shell starts at close
+        sh.last_used = std::time::Instant::now();
     }
 }
 
@@ -664,14 +685,8 @@ fn main() -> wry::Result<()> {
         &sheet,
     );
     layout_tabs(&tabs, &chrome, w, h, false, &sheet);
-    // Pre-warm the hidden sheet (Settings / History / Downloads already loaded
-    // inside one shell document) after the first window paint, so opening any
-    // built-in page is just an instant show + entrance animation.
-    let proxy_pw = proxy.clone();
-    std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(450));
-        let _ = proxy_pw.send_event(Msg::PrewarmSheet);
-    });
+    // The Settings/History/Downloads shell is created lazily on first open (and
+    // only kept warm briefly after closing) so no hidden webview runs at startup.
     let proxy_pt = proxy.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1600));
@@ -705,6 +720,9 @@ fn main() -> wry::Result<()> {
             // (Plain WS sums count shared DLL pages once per process — that's
             // why the pill read ~2x what Task Manager showed.)
             let ram = pdh.as_ref().and_then(|p| p.sample(&pids)).unwrap_or(ws);
+            // publish the tree totals for the ghost-tab / memory-saver sweep
+            TREE_WS.store(ws, Ordering::Relaxed);
+            TREE_PRIVATE.store(priv_total, Ordering::Relaxed);
             let shell = self_ws();
             if proxy
                 .send_event(Msg::Stats {
@@ -722,11 +740,11 @@ fn main() -> wry::Result<()> {
         }
     });
 
-    // ---------------- memory-saver tick (every 20 s) ----------------------
+    // ---------------- ghost-tab / memory-saver tick (every 5 s) ----------
     {
         std::thread::spawn(move || {
             loop {
-                std::thread::sleep(Duration::from_secs(20));
+                std::thread::sleep(Duration::from_secs(MEMCHECK_EVERY));
                 if proxy_mem.send_event(Msg::MemCheck).is_err() {
                     break;
                 }
@@ -744,6 +762,8 @@ fn main() -> wry::Result<()> {
     let sheet_run = sheet.clone();
     let chrome_run = chrome.clone();
     let chrome_slot_run = chrome_slot.clone();
+    // last foreground state reported by the 1 Hz stats tick
+    let mut prev_fg = true;
     event_loop.run(move |event, _, control_flow| {
         *control_flow = ControlFlow::Wait;
         match event {
@@ -752,6 +772,25 @@ fn main() -> wry::Result<()> {
                 // event flips false when focus moves into a child webview, which
                 // made the trim loop and shader pause run while browsing).
                 let fg = is_foreground(window.hwnd());
+                if fg != prev_fg {
+                    prev_fg = fg;
+                    if !fg {
+                        // window went to the background: sweep shortly so inactive
+                        // tabs turn back into ghosts within a few seconds
+                        let p = proxy_run.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(4300));
+                            let _ = p.send_event(Msg::MemCheck);
+                        });
+                    } else {
+                        // back in Ferrum: quietly re-warm the spare Home tab
+                        let p = proxy_run.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(350));
+                            let _ = p.send_event(Msg::PrewarmTab);
+                        });
+                    }
+                }
                 // one WebView2 evaluate per tick instead of three: the chrome
                 // layer's ferrumTick() fans out to stats + RAM pill + focus.
                 let stats = format!(
@@ -876,22 +915,6 @@ fn main() -> wry::Result<()> {
                     focus_visible(&chrome_run, &tabs_run, &sheet_run);
                 }
             }
-            Event::UserEvent(Msg::PrewarmSheet) => {
-                let idle = {
-                    let sh = sheet_run.borrow();
-                    !sh.open && sh.view.is_none()
-                };
-                if idle {
-                    let _ = ensure_sheet_view(
-                        &window,
-                        &tabs_run,
-                        &chrome_slot_run,
-                        &sheet_run,
-                        &view_ctx,
-                        &proxy_run,
-                    );
-                }
-            }
             Event::UserEvent(Msg::SheetNav(url)) => {
                 // close the sheet, then go to the URL (or built-in page) in the
                 // active tab - exactly like clicking a link
@@ -959,10 +982,9 @@ fn main() -> wry::Result<()> {
                 if let Some(sid) = spare_id {
                     let view = {
                         let mut ts = tabs_run.borrow_mut();
-                        ts.active = sid;
+                        set_active_tab(&mut ts, sid);
                         if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == sid) {
                             t.spare = false;
-                            t.last_active = std::time::Instant::now();
                             t.title = "Home".to_string();
                             t.url.clear();
                             t.internal = "home".to_string();
@@ -1100,9 +1122,8 @@ fn main() -> wry::Result<()> {
                     if !is_active || !has_view {
                         if !is_active {
                             reset_find(&chrome_run, &tabs_run, &sheet_run);
-                            tabs_run.borrow_mut().active = id;
-                        }
-                        if let Some(t) = tabs_run.borrow_mut().tabs.iter_mut().find(|t| t.id == id) {
+                            set_active_tab(&mut tabs_run.borrow_mut(), id);
+                        } else if let Some(t) = tabs_run.borrow_mut().tabs.iter_mut().find(|t| t.id == id) {
                             t.last_active = std::time::Instant::now();
                         }
                         materialize_tab(&window, &tabs_run, &chrome_slot_run, &view_ctx, id, &proxy_run, &sheet_run);
@@ -1152,64 +1173,77 @@ fn main() -> wry::Result<()> {
                 save_session(&tabs_run);
             }
             Event::UserEvent(Msg::MemCheck) => {
-                // Memory saver: only while Ferrum is NOT the foreground window -
-                // never discard/trim things the user is actively looking at.
-                // Everything is gated on the real footprint: when the tree is
-                // already light, tabs and the cached sheet webview stay warm (no
-                // reloads / re-faults the moment you come back), and working sets
-                // are only trimmed when there is actually something to release,
-                // on a worker thread so the UI never stalls.
+                // Ghost-tab + memory-saver sweep, every MEMCHECK_EVERY seconds.
+                // Inactive tabs turn back into ghosts (webview dropped, renderer
+                // exits) after a short grace: GHOST_FG_IDLE while Ferrum is in the
+                // foreground so quick back-and-forth stays warm, GHOST_BG_IDLE
+                // once the window is in the background, shorter still when the
+                // session is heavy. Only the active tab - plus a briefly used
+                // sheet shell or the spare Home tab - keeps a webview alive, so a
+                // tab you are not looking at really costs nothing.
+                // The 1 Hz stats thread already publishes the tree totals, so
+                // this sweep never enumerates processes on the UI thread.
+                let now = std::time::Instant::now();
                 let fg = is_foreground(window.hwnd());
-                if !fg {
-                    let now = std::time::Instant::now();
-                    let pids = tree_pids();
-                    let (ws_bytes, private_bytes, _) = tree_totals(&pids);
-                    // "Heavy" is judged on private working set only (what Task Manager
-                    // shows). Summed working sets count shared engine pages once per
-                    // process, so the old `ws > 300 MB` arm was true almost always and
-                    // put every idle session into the aggressive 1-minute discard mode.
-                    let heavy = private_bytes > 512 * 1024 * 1024;
-                    let active = tabs_run.borrow().active;
-                    {
-                        let mut ts = tabs_run.borrow_mut();
-                        for t in ts.tabs.iter_mut() {
-                            if t.spare {
-                                // the spare Home tab is the new-tab speed trick: keep it warm even when
-                                // the session is heavy — dropping it here meant the next new tab paid
-                                // the full WebView build again (0.7-1 s instead of 6 ms)
-                                continue;
-                            }
-                            if t.id != active && t.view.is_some() {
-                                let idle = now.duration_since(t.last_active);
-                                // light session: keep tabs alive for 5 minutes;
-                                // heavy session: sleep them after 1 minute like before
-                                let limit = if heavy { 60 } else { 300 };
-                                if idle > std::time::Duration::from_secs(limit) {
-                                    t.view = None; // renderer dies; tab reloads on click
-                                }
-                            }
-                        }
-                    }
-                    {
-                        // hidden sheet webview: keep it warm so reopening Settings /
-                        // History / Downloads is instant; only drop it when idle for
-                        // a long time or when memory is actually tight
-                        let mut sh = sheet_run.borrow_mut();
-                        if !sh.open && sh.view.is_some() {
-                            let idle = now.duration_since(sh.last_used);
-                            if idle > std::time::Duration::from_secs(300)
-                                || (heavy && idle > std::time::Duration::from_secs(120))
+                let heavy = TREE_PRIVATE.load(Ordering::Relaxed) > HEAVY_PRIVATE_BYTES;
+                let active = tabs_run.borrow().active;
+                {
+                    let mut ts = tabs_run.borrow_mut();
+                    for t in ts.tabs.iter_mut() {
+                        if t.spare {
+                            // pre-warmed Home tab for instant new tabs: kept only
+                            // while the user is opening tabs, then it sleeps too
+                            if t.view.is_some()
+                                && now.duration_since(t.last_active).as_secs() > SPARE_IDLE
                             {
-                                sh.view = None;
-                                sh.ready = false;
+                                t.view = None;
+                            }
+                            continue;
+                        }
+                        if t.id != active && t.view.is_some() {
+                            let idle = now.duration_since(t.last_active).as_secs();
+                            let limit = match (fg, heavy) {
+                                (true, true) => GHOST_HEAVY_FG_IDLE,
+                                (true, false) => GHOST_FG_IDLE,
+                                (false, true) => GHOST_HEAVY_BG_IDLE,
+                                (false, false) => GHOST_BG_IDLE,
+                            };
+                            if idle > limit {
+                                t.view = None; // renderer exits; tab reloads when clicked
                             }
                         }
                     }
+                    // drop ghost spares so the model never collects empty rows
+                    ts.tabs.retain(|t| !(t.spare && t.view.is_none()));
+                }
+                {
+                    // hidden sheet shell: warm for quick reopening, then dropped
+                    // (background / heavy sessions free it sooner)
+                    let mut sh = sheet_run.borrow_mut();
+                    if !sh.open && sh.view.is_some() {
+                        let idle = now.duration_since(sh.last_used).as_secs();
+                        let limit = if !fg {
+                            SHEET_IDLE_BG
+                        } else if heavy {
+                            SHEET_IDLE_HEAVY
+                        } else {
+                            SHEET_IDLE_FG
+                        };
+                        if idle > limit {
+                            sh.view = None;
+                            sh.ready = false;
+                        }
+                    }
+                }
+                // Trim RAM only while Ferrum is in the background (never stall the
+                // page the user is looking at) and only when there is something to
+                // release; trimming runs on a worker thread so the UI never stalls.
+                if !fg {
                     let due = last_trim
                         .get()
                         .map(|t| now.duration_since(t) > std::time::Duration::from_secs(60))
                         .unwrap_or(true);
-                    if due && ws_bytes > 160 * 1024 * 1024 {
+                    if due && TREE_WS.load(Ordering::Relaxed) > 160 * 1024 * 1024 {
                         last_trim.set(Some(now));
                         std::thread::spawn(|| {
                             let _ = trim_tree();
@@ -1256,12 +1290,16 @@ fn main() -> wry::Result<()> {
                             .filter(|t| !t.spare)
                             .map(|t| t.id)
                             .collect();
-                        ts.active = neighbour_after_close(
+                        let next_active = neighbour_after_close(
                             ids.len(),
                             closed_pos.unwrap_or(usize::MAX),
                         )
                         .and_then(|pos| ids.get(pos).copied())
                         .unwrap_or(0);
+                        ts.active = next_active;
+                        if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == next_active) {
+                            t.last_active = std::time::Instant::now();
+                        }
                     }
                 }
                 let no_real_tabs = !tabs_run.borrow().tabs.iter().any(|t| !t.spare);
@@ -1347,12 +1385,28 @@ fn content_size(w: u32, h: u32, panel: bool) -> (u32, u32) {
     )
 }
 
+/// Make `id` the active tab. The tab being left records "now" as the moment it
+/// stopped being looked at: the ghost-tab grace period has to count from the
+/// switch away, not from when that tab was first opened.
+fn set_active_tab(ts: &mut TabsState, id: u64) {
+    let now = std::time::Instant::now();
+    let prev = ts.active;
+    if prev != id
+        && let Some(t) = ts.tabs.iter_mut().find(|t| t.id == prev)
+    {
+        t.last_active = now;
+    }
+    ts.active = id;
+    if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
+        t.last_active = now;
+    }
+}
+
 /// Register a ghost tab — zero engine cost until it becomes active.
 fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
     let mut ts = tabs.borrow_mut();
     let id = ts.next_id;
     ts.next_id += 1;
-    ts.active = id;
     let (url, title) = match url {
         Some(u) if !u.is_empty() => (u.to_string(), host_of(u).unwrap_or_else(|| u.to_string())),
         _ => (String::new(), "Home".to_string()),
@@ -1373,6 +1427,7 @@ fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
         shown: false,
         bounds: (0, 0),
     });
+    set_active_tab(&mut ts, id);
     id
 }
 
@@ -1405,7 +1460,6 @@ fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
     let mut ts = tabs.borrow_mut();
     let id = ts.next_id;
     ts.next_id += 1;
-    ts.active = id;
     let title = internal_title(kind);
     ts.tabs.push(Tab {
         id,
@@ -1421,6 +1475,7 @@ fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
         shown: false,
         bounds: (0, 0),
     });
+    set_active_tab(&mut ts, id);
     id
 }
 
@@ -1466,10 +1521,7 @@ fn open_internal_tab(
     let id = match existing {
         Some(id) => {
             let mut ts = tabs.borrow_mut();
-            ts.active = id;
-            if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
-                t.last_active = std::time::Instant::now();
-            }
+            set_active_tab(&mut ts, id);
             id
         }
         None => new_internal_tab(tabs, kind),
@@ -2842,7 +2894,7 @@ fn restore_session_or_home(tabs: &Shared<TabsState>) -> u64 {
                 .find(|(_, a)| *a)
                 .map(|(id, _)| *id)
                 .unwrap_or(ids[0].0);
-            tabs.borrow_mut().active = active;
+            set_active_tab(&mut tabs.borrow_mut(), active);
             return active;
         }
     }
@@ -3646,6 +3698,10 @@ const UPDATES: &[(&str, &[(&str, &str)])] = &[
             (
                 "Tab dragging fixed",
                 "Dragging a tab no longer pulls the + button a tab-width to the left so it sits on top of other tab titles: the dragged tab's slot is held in place while it floats, the neighbouring tabs slide one slot toward the drop point and the + button, strip scroll position and edge auto-scroll all stay put; a title update arriving mid-drag no longer reshuffles the strip either",
+            ),
+            (
+                "Ghost tabs & memory saver sleep properly",
+                "Background tabs now really turn back into ghosts: after a short grace (15 s while Ferrum is focused, about 4 s once the window is in the background, shorter when the session is heavy) their webview is dropped and the renderer exits, so only the tab you are looking at stays alive. The spare Home tab and the hidden Settings shell also sleep when idle, the Settings shell is created lazily on first open instead of at startup, and the sweep reads the stats thread's totals instead of enumerating processes on the UI thread",
             ),
             (
                 "Search placeholder matches your engine",
@@ -5199,5 +5255,47 @@ mod tests {
         write_atomic(&fresh, b"hello");
         assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "hello");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn test_tab(id: u64, last_active: std::time::Instant) -> Tab {
+        Tab {
+            id,
+            view: None,
+            title: String::new(),
+            url: String::new(),
+            hist_url: String::new(),
+            is_home: false,
+            internal: String::new(),
+            zoom: 1.0,
+            last_active,
+            spare: false,
+            shown: false,
+            bounds: (0, 0),
+        }
+    }
+
+    #[test]
+    fn set_active_tab_starts_the_idle_clock_when_a_tab_is_left() {
+        let old = std::time::Instant::now() - std::time::Duration::from_secs(120);
+        let mut ts = TabsState {
+            tabs: vec![test_tab(1, old), test_tab(2, old)],
+            active: 1,
+            next_id: 3,
+            win: (1280, 860),
+            modal_open: false,
+            closed: Vec::new(),
+            last_view_change: old,
+        };
+        set_active_tab(&mut ts, 2);
+        assert_eq!(ts.active, 2);
+        // the tab we left is "left now", not "opened 120 s ago" - it keeps its
+        // warm webview for the grace period instead of ghosting at once
+        assert!(ts.tabs[0].last_active > old + std::time::Duration::from_secs(100));
+        assert!(ts.tabs[1].last_active >= ts.tabs[0].last_active);
+        // re-selecting the active tab does not touch the other tab's clock
+        let a0 = ts.tabs[0].last_active;
+        set_active_tab(&mut ts, 2);
+        assert_eq!(ts.active, 2);
+        assert_eq!(ts.tabs[0].last_active, a0);
     }
 }
