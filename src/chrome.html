@@ -294,7 +294,11 @@
   .ram .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8), 0 0 14px rgba(201,107,74,.45); transition: background .3s ease; flex: none; }
   .ram b { font-weight: 600; color: var(--bone); }
   .ram.calm .dot { background: var(--good); box-shadow: 0 0 6px rgba(127,174,122,.8), 0 0 12px rgba(127,174,122,.35); }
-  .ram:hover { border-color: #333b45; }
+  /* the RAM pill is also a shortcut to Fe Control */
+  .ram { cursor: pointer; transition: border-color .2s var(--ease-std), color .2s var(--ease-std), transform .2s var(--ease-spring); }
+  .ram:hover { border-color: #333b45; color: var(--bone); }
+  .ram:active { transform: scale(.96); transition-duration: .05s; }
+  .ram:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
 
   /* ---------- bookmark star (inside the address pill) ---------- */
   .pill .star {
@@ -929,7 +933,7 @@
       <button class="gauge" id="gauge" title="Fe Control — CPU / RAM limits" aria-label="Fe Control" aria-pressed="false">
         <svg viewBox="0 0 24 24"><path d="M4.5 17a8 8 0 1115 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.4"/></svg>
       </button>
-      <div class="ram" id="ram"><span class="dot"></span>Fe <b>…</b> MB</div>
+      <div class="ram" id="ram" title="Private working set - open Fe Control" role="button" tabindex="0" aria-label="Open Fe Control"><span class="dot"></span>Fe <b>…</b> MB</div>
     </div>
     <div class="win">
       <button id="wmin" title="Minimize" aria-label="Minimize"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
@@ -1587,6 +1591,11 @@ host.appendChild(s);
     }
   }
   gauge.onclick = function () { togglePanel(); };
+  // the RAM pill in the toolbar opens / closes Fe Control too
+  ram.onclick = function () { togglePanel(); };
+  ram.onkeydown = function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); togglePanel(); }
+  };
   // Fe Control header ✕
   document.getElementById('panelClose').onclick = function () { togglePanel(false); };
   // the Settings page can ask for the Fe Control panel
@@ -2157,7 +2166,7 @@ host.appendChild(s);
     if (mb !== lastRamMb) {
       lastRamMb = mb;
       if (ramNum.textContent !== String(mb)) ramNum.textContent = mb;
-      ram.title = 'Ferrum working set: ' + mb + ' MB';
+      ram.title = 'Ferrum working set: ' + mb + ' MB - click to open Fe Control';
     }
     var calm = mb < 700;
     if (calm !== lastRamCalm) { lastRamCalm = calm; ram.classList.toggle('calm', calm); }
