@@ -328,7 +328,7 @@
 <div class="shell">
   <nav class="side" id="side" aria-label="History filters">
     <div class="lbl">History</div>
-    <button type="button" class="item side-item active" data-day="all">
+    <button type="button" class="item side-item active" data-day="all" aria-pressed="true">
       <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>
       <span class="dl">All history</span><span class="cnt" id="cntAll">{{COUNT}}</span>
     </button>
@@ -522,6 +522,7 @@ host.appendChild(s);
       keys.forEach(function (k) {
         var item = el('button', 'item side-item');
         item.type = 'button';
+        item.setAttribute('aria-pressed', 'false');
         var dp = dayParts(DAY_TS[k]);
         item.dataset.day = k;
         item.title = dp.label;
@@ -599,9 +600,12 @@ host.appendChild(s);
     }
     var items = dates.children;
     for (var ii = 0; ii < items.length; ii++) {
-      items[ii].classList.toggle('active', items[ii].dataset.day === state.day);
+      var dayOn = items[ii].dataset.day === state.day;
+      items[ii].classList.toggle('active', dayOn);
+      items[ii].setAttribute('aria-pressed', dayOn ? 'true' : 'false');
     }
     allItem.classList.toggle('active', state.day === 'all');
+    allItem.setAttribute('aria-pressed', state.day === 'all' ? 'true' : 'false');
     shownCount.textContent = n;
     if (shownWord) shownWord.textContent = n === 1 ? 'page' : 'pages';
     // only say "saved on this PC" when nothing is filtered out

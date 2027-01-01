@@ -783,7 +783,7 @@
   <div class="edge"></div>
 
   <div class="corner">
-    <div class="cell" id="cell" title="Ferrum settings">
+    <div class="cell" id="cell" title="Ferrum settings" role="button" tabindex="0" aria-label="Ferrum settings" aria-pressed="false">
       <span class="sym">Fe<span>r</span></span>
     </div>
   </div>
@@ -806,7 +806,7 @@
     </div>
     <div class="right">
       <button class="zoomchip" id="zoomChip" title="Reset zoom (Ctrl+0)" hidden>100%</button>
-      <button class="dlbtn" id="dlBtn" title="Downloads" aria-label="Downloads">
+      <button class="dlbtn" id="dlBtn" title="Downloads" aria-label="Downloads" aria-pressed="false">
         <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
         <span class="dl-label" id="dlLabel"></span>
       </button>
@@ -881,9 +881,9 @@
     <div class="divider"></div>
 
     <div class="limiter">
-      <div class="head"><span class="name">CPU limit</span><span class="switch" id="cpuSw" role="switch" aria-checked="false" tabindex="0"></span></div>
+      <div class="head"><span class="name">CPU limit</span><span class="switch" id="cpuSw" role="switch" aria-checked="false" tabindex="0" aria-label="CPU limit"></span></div>
       <div class="slider-row" id="cpuRow">
-        <input type="range" id="cpuSlider" min="1" max="100" value="50" step="1">
+        <input type="range" id="cpuSlider" min="1" max="100" value="50" step="1" aria-label="CPU limit percentage">
         <span class="slider-val" id="cpuOut">50%</span>
       </div>
       <div class="scale"><span>1%</span><span>100%</span></div>
@@ -891,9 +891,9 @@
     </div>
 
     <div class="limiter">
-      <div class="head"><span class="name">RAM ceiling</span><span class="switch" id="ramSw" role="switch" aria-checked="false" tabindex="0"></span></div>
+      <div class="head"><span class="name">RAM ceiling</span><span class="switch" id="ramSw" role="switch" aria-checked="false" tabindex="0" aria-label="RAM ceiling"></span></div>
       <div class="slider-row" id="ramRow">
-        <input type="range" id="ramSlider" min="1536" max="6144" value="2048" step="256">
+        <input type="range" id="ramSlider" min="1536" max="6144" value="2048" step="256" aria-label="RAM ceiling in megabytes">
         <span class="slider-val" id="ramOut">2.0 GB</span>
       </div>
       <div class="scale"><span>1.5 GB min</span><span>6 GB</span></div>
@@ -903,10 +903,10 @@
     <div class="divider"></div>
 
     <div class="limiter">
-      <div class="head"><span class="name">Password autofill</span><span class="switch on" id="autofillSw" role="switch" aria-checked="true" tabindex="0"></span></div>
+      <div class="head"><span class="name">Password autofill</span><span class="switch on" id="autofillSw" role="switch" aria-checked="true" tabindex="0" aria-label="Password autofill"></span></div>
     </div>
     <div class="limiter">
-      <div class="head"><span class="name">Browsing history</span><span class="switch on" id="histSw" role="switch" aria-checked="true" tabindex="0"></span></div>
+      <div class="head"><span class="name">Browsing history</span><span class="switch on" id="histSw" role="switch" aria-checked="true" tabindex="0" aria-label="Browsing history"></span></div>
     </div>
     <button class="trim ghost" id="histBtn">Open history</button>
 
@@ -978,10 +978,14 @@ host.appendChild(s);
   // Fe cell = Settings: opens the Settings sheet over the current page; clicking
   // it again while Settings is showing closes it (back to the page underneath).
   // The Fe Control side panel closes too.
-  document.getElementById('cell').onclick = function () {
+  var cellEl = document.getElementById('cell');
+  cellEl.onclick = function () {
     togglePanel(false);
     send(sheetKind === 'settings' ? 'sheet|close' : 'open|settings');
   };
+  cellEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); cellEl.click(); }
+  });
   document.getElementById('wmin').onclick = function () { send('win|min'); };
   document.getElementById('wmax').onclick = function () { send('win|max'); };
   document.getElementById('wclose').onclick = function () { send('win|close'); };
@@ -2092,10 +2096,11 @@ host.appendChild(s);
   window.ferrumSheet = function (kind) {
     sheetOpen = !!kind;
     sheetKind = kind || '';
-    var cellEl = document.getElementById('cell');
     cellEl.classList.toggle('active', kind === 'settings');
     cellEl.title = kind === 'settings' ? 'Close settings' : 'Ferrum settings';
+    cellEl.setAttribute('aria-pressed', kind === 'settings' ? 'true' : 'false');
     dlBtn.classList.toggle('on', kind === 'downloads');
+    dlBtn.setAttribute('aria-pressed', kind === 'downloads' ? 'true' : 'false');
     dlBtn.title = kind === 'downloads' ? 'Close Downloads' : 'Downloads';
     addr.placeholder = kind === 'settings' ? 'Ferrum Settings'
       : kind === 'history' ? 'Ferrum History'
@@ -2417,7 +2422,7 @@ host.appendChild(s);
   // + button right after opening a tab). Keyboard activation keeps focus.
   document.addEventListener('click', function (e) {
     if (e.detail === 0) return;
-    var b = e.target && e.target.closest ? e.target.closest('button, [role="switch"]') : null;
+    var b = e.target && e.target.closest ? e.target.closest('button, [role="switch"], [role="button"]') : null;
     if (b) b.blur();
   });
 

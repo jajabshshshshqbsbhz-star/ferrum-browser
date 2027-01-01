@@ -420,7 +420,7 @@
   <nav class="side" id="nav" aria-label="Settings sections">
     <span class="side-ind" id="sideInd" aria-hidden="true"><span class="side-sheen"></span></span>
     <div class="lbl">Settings</div>
-    <a class="item active" href="#autofill" data-sec="autofill">
+    <a class="item active" href="#autofill" data-sec="autofill" aria-current="true">
       <svg viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/></svg>
       <span>Autofill and passwords</span>
     </a>
@@ -615,9 +615,9 @@
           <div class="ctl">
             <div class="seg" id="engineSeg" role="radiogroup" aria-label="Search engine">
               <span class="seg-ind" id="segInd" aria-hidden="true"></span>
-              <button class="segbtn {{ENG_GOOGLE}}" data-engine="google">Google</button>
-              <button class="segbtn {{ENG_DDG}}" data-engine="ddg">DuckDuckGo</button>
-              <button class="segbtn {{ENG_BING}}" data-engine="bing">Bing</button>
+              <button class="segbtn {{ENG_GOOGLE}}" role="radio" aria-checked="false" data-engine="google">Google</button>
+              <button class="segbtn {{ENG_DDG}}" role="radio" aria-checked="false" data-engine="ddg">DuckDuckGo</button>
+              <button class="segbtn {{ENG_BING}}" role="radio" aria-checked="false" data-engine="bing">Bing</button>
             </div>
           </div>
         </div>
@@ -758,6 +758,7 @@ host.appendChild(s);
   var segBtns = Array.prototype.slice.call(document.querySelectorAll('#engineSeg .segbtn'));
   function moveSeg() {
     var on = seg.querySelector('.segbtn.on');
+    for (var i = 0; i < segBtns.length; i++) segBtns[i].setAttribute('aria-checked', segBtns[i] === on ? 'true' : 'false');
     if (!on) { segInd.style.width = '0px'; return; }
     var sr = seg.getBoundingClientRect(), br = on.getBoundingClientRect();
     // hidden by the settings search filter: keep the last geometry instead of collapsing to 0
@@ -932,7 +933,11 @@ host.appendChild(s);
   function setActive(idx, opts) {
     if (idx === activeIdx) return;
     activeIdx = idx;
-    for (var i = 0; i < links.length; i++) links[i].classList.toggle('active', i === idx);
+    for (var i = 0; i < links.length; i++) {
+      links[i].classList.toggle('active', i === idx);
+      if (i === idx) links[i].setAttribute('aria-current', 'true');
+      else links[i].removeAttribute('aria-current');
+    }
     var a = links[idx];
     indMoveTo(a, !!(opts && opts.animate));
     // narrow layout: the sidebar is a horizontally scrollable chip bar, so keep

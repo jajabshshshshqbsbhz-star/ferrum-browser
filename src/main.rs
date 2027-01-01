@@ -10,6 +10,9 @@
 // enforced by Windows Job Objects.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod changelog;
+use changelog::UPDATES;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::Ordering;
@@ -329,6 +332,7 @@ fn main() -> wry::Result<()> {
     // stored DPAPI-encrypted at %APPDATA%\ferrum\vault.bin).
     let _ = vault();
     load_settings();
+    load_version_seen();
     // keep history.tsv bounded: newest visit per URL, at most 500 rows (the
     // exact set the History page shows) so the file can never grow forever
     compact_history();
@@ -1027,10 +1031,7 @@ fn main() -> wry::Result<()> {
                             .and_then(|t| t.view.clone())
                     };
                     if let Some(v) = view {
-                        let seen = version_seen_file()
-                            .and_then(|p| std::fs::read_to_string(p).ok())
-                            .map(|s| s.trim() == APP_VERSION)
-                            .unwrap_or(false);
+                        let seen = version_is_seen();
                         let _ = v.evaluate_script(&format!(
                             "if ({seen} && window.ferrumUpdate) window.ferrumUpdate(false); window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh(); window.__feHomeEnter && window.__feHomeEnter(); 'h'"
                         ));
@@ -2228,23 +2229,19 @@ fn materialize_tab(
                             if let Some(p) = version_seen_file() {
                                 write_atomic(&p, APP_VERSION.as_bytes());
                             }
+                            VERSION_SEEN.store(true, Ordering::Relaxed);
                         }
-                        "query" => {
-                            let seen = version_seen_file()
-                                .and_then(|p| std::fs::read_to_string(p).ok())
-                                .unwrap_or_default();
-                            if seen.trim() != APP_VERSION {
-                                let view = tabs_cl
-                                    .borrow()
-                                    .tabs
-                                    .iter()
-                                    .find(|t| t.id == id)
-                                    .and_then(|t| t.view.clone());
-                                if let Some(v) = view {
-                                    let _ = v.evaluate_script(
-                                        "window.ferrumUpdate && window.ferrumUpdate(true)",
-                                    );
-                                }
+                        "query" if !version_is_seen() => {
+                            let view = tabs_cl
+                                .borrow()
+                                .tabs
+                                .iter()
+                                .find(|t| t.id == id)
+                                .and_then(|t| t.view.clone());
+                            if let Some(v) = view {
+                                let _ = v.evaluate_script(
+                                    "window.ferrumUpdate && window.ferrumUpdate(true)",
+                                );
                             }
                         }
                         _ => {}
@@ -3308,473 +3305,22 @@ const APP_VERSION: &str = "0.3.5";
 /// announces itself (internal|home) pops the What's-new dialog.
 static PENDING_WHATS_NEW: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Every update ever shipped: (version, [(headline, details)]). The what's-new
-/// dialog shows the newest release front and centre and folds older ones away.
-const UPDATES: &[(&str, &[(&str, &str)])] = &[
-    (
-        "0.0.1",
-        &[
-            ("Ghost tabs", "Background tabs cost no RAM until viewed"),
-            (
-                "Fe Control",
-                "Live CPU / RAM, Trim RAM, CPU limit & RAM ceiling (Windows-enforced)",
-            ),
-            (
-                "Reactive shader background",
-                "Follows the pointer with click ripples",
-            ),
-            (
-                "Frameless glass window",
-                "Animated oxide edge, transparent sidebar",
-            ),
-            (
-                "Dark by default",
-                "Dark Google results and dark scrollbars everywhere",
-            ),
-            ("Home page", "Search bar with site tiles"),
-        ],
-    ),
-    (
-        "0.0.2",
-        &[
-            ("RAM meter", "Matches Task Manager (private working set)"),
-            (
-                "Lower CPU",
-                "Shader 30 fps, ~8 fps idle, pauses when unfocused",
-            ),
-            ("Button glow", "Shader reacts to button presses"),
-            (
-                "Update popup",
-                "A real centered dialog, shown once per update with full history",
-            ),
-            ("App icon", "App icon in the taskbar"),
-            ("Search bar", "Back to its clean look"),
-            ("Tagline", "a browser built in rust"),
-        ],
-    ),
-    (
-        "0.1.0",
-        &[
-            ("First public release", "Source and downloads on GitHub"),
-            (
-                "Password vault",
-                "Imports Chrome's exported passwords, DPAPI-encrypted, autofill on sign-in pages",
-            ),
-            (
-                "History page",
-                "Your Chrome history imported, grouped by day with search",
-            ),
-            (
-                "Settings page",
-                "Autofill/history switches, clear browsing data",
-            ),
-            (
-                "Shader runs only on the Home page",
-                "Zero GPU on YouTube and other sites, a cheap CSS ambient takes over elsewhere",
-            ),
-            (
-                "Disk-saver",
-                "WebView2 caches cleared at startup, disk cache capped at 50 MB",
-            ),
-        ],
-    ),
-    (
-        "0.2.0",
-        &[
-            (
-                "Built-in pages",
-                "Settings, History and Downloads open as a sheet over the page — not a tab. Your tabs stay exactly where they are (✕, Esc or Back closes it)",
-            ),
-            (
-                "Find in page (Ctrl+F)",
-                "Highlighted matches, live 3/17 counter, Enter / Shift+Enter stepping",
-            ),
-            (
-                "Zoom",
-                "Ctrl + / − / 0; a toolbar chip shows the level and every tab keeps its own zoom",
-            ),
-            (
-                "Bookmarks",
-                "Star in the address bar; saved pages show up as a strip on the Home page",
-            ),
-            (
-                "Downloads",
-                "Saved to your Downloads folder with unique names, live toolbar chip and a Downloads page (Open / Show in folder)",
-            ),
-            (
-                "Shortcuts work inside pages too",
-                "Ctrl+Shift+T reopens closed tabs, Ctrl+T/W/L/R/F, Alt+←/→, F5",
-            ),
-            (
-                "History page",
-                "Per-entry remove, clear browsing data, day filters",
-            ),
-            (
-                "UI polish",
-                "Oxide bloom, sheen cards, glowing switches, custom scrollbars, smooth entrance animations",
-            ),
-            (
-                "Much lower CPU",
-                "The shader idles on a timer instead of 60 Hz wakeups, no-op blurs removed, off-screen list rows skip work (same look, same fps)",
-            ),
-        ],
-    ),
-    (
-        "0.2.1",
-        &[
-            (
-                "Toolbar refinement",
-                "Tighter spacing, optical icon sizes, hairline dividers around the bookmark star and the window buttons",
-            ),
-            (
-                "Tab site tiles",
-                "Tabs now show a little site tile: a home glyph on Home and a coloured host letter for websites",
-            ),
-            (
-                "Bookmark strip refresh",
-                "Refreshes whenever Home comes back — including Back / Forward — so saved pages never look missing",
-            ),
-        ],
-    ),
-    (
-        "0.2.2",
-        &[
-            (
-                "Settings redesign",
-                "Page title, icon section headers, On / Off labels beside switches, Open downloads and Open GitHub actions, version in the sidebar",
-            ),
-            (
-                "Fe Control redesign",
-                "Glass cards, matching switches, filled sliders with scale labels, a primary Trim RAM button, a close button and a live version label",
-            ),
-            (
-                "Toolbar",
-                "Lock / globe icon in the address bar, a visible new-tab button and round tab close buttons",
-            ),
-        ],
-    ),
-    (
-        "0.2.3",
-        &[
-            (
-                "Settings search fix",
-                "Fixed: clicking a sidebar section in Settings while a search filter was active did nothing",
-            ),
-            (
-                "Esc order",
-                "Esc now closes in order: Find bar → Fe Control panel → Settings / History / Downloads sheet",
-            ),
-            (
-                "Plural labels",
-                "Fixed plural labels — \"1 file\", \"1 page\" on Downloads and History",
-            ),
-            (
-                "Fe Control panel is more compact",
-                "More fits without scrolling",
-            ),
-        ],
-    ),
-    (
-        "0.3.0",
-        &[
-            (
-                "Session restore",
-                "Ferrum reopens your tabs from last time as ghost tabs, so they cost no RAM until clicked (toggle in Settings → Startup & search)",
-            ),
-            (
-                "Search engine choice",
-                "Google, DuckDuckGo or Bing for the Home bar and the address bar",
-            ),
-            (
-                "F11",
-                "Borderless fullscreen over the taskbar (Esc or F11 leaves)",
-            ),
-            ("Ctrl+Shift+D", "Duplicate the current tab"),
-            ("Settings", "New Startup & search section"),
-        ],
-    ),
-    (
-        "0.3.1",
-        &[(
-            "New Home shader",
-            "Flowing molten-steel field, drifting embers, lit blueprint grid, warm pointer core + halo, refined double ripples, slow sheen sweep, deeper vignette with dithering (same 8 fps idle / 60 fps interacting)",
-        )],
-    ),
-    (
-        "0.3.3",
-        &[
-            (
-                "Built-in pages are real tabs",
-                "Settings, History and Downloads now have their own icon in the tab strip — opening one never replaces the page you are on (Home stays put), and clicking the toolbar button again focuses the existing tab instead of piling up duplicates",
-            ),
-            (
-                "Built-in tabs behave like any other tab",
-                "They are saved in session restore, work with Ctrl+Shift+T / Ctrl+Shift+D, and links inside Settings (Open history / Open downloads) jump to that page's own tab",
-            ),
-            (
-                "Tab strip redesign",
-                "With the exact same layout — layered steel surface with a faint oxide glow, pill tabs with hairline borders, soft active gradient with an oxide underline along the bottom edge, refined site tiles, close buttons and + button",
-            ),
-        ],
-    ),
-    (
-        "0.3.4",
-        &[
-            (
-                "YouTube-style motion",
-                "Quick press-in with a springy release on every button, plus Material touch ripples on toolbar buttons, tabs, Fe Control controls, Home tiles, bookmarks and built-in page buttons",
-            ),
-            (
-                "Tabs",
-                "The oxide indicator now slides in and out like a YouTube tab underline, closing tabs shrink away instead of vanishing, tile icons pop on activation, + rotates with a spring",
-            ),
-            (
-                "Fe Control & switches",
-                "Decelerating panel slide, Material switch knobs that stretch toward the far side while pressed, springier sliders, gauges and download chips",
-            ),
-            (
-                "Home",
-                "Tiles lift with a spring and squish on press, the search bar focus ring eases in and its icon pops, the bookmark star bounces when a page is saved, the what's-new dialog springs open, and the update list has a dark thin scrollbar",
-            ),
-        ],
-    ),
-    (
-        "0.3.6",
-        &[
-            (
-                "What's-new dialog rebuilt for reading",
-                "The newest version is now front and centre, with a numbered headline for every change instead of one wall of text; older versions fold into expandable 'Earlier releases' rows that show how many changes each one brought. Same wording, much easier to scan",
-            ),
-            (
-                "Clear dismissal",
-                "A primary 'Got it' button closes the dialog — so do ✕, Esc and clicking the backdrop — and marks the version as seen",
-            ),
-            (
-                "Changelog fix",
-                "Restored a garbled line in the v0.2.3 notes (the plural labels fix on Downloads and History)",
-            ),
-        ],
-    ),
-    (
-        "0.3.7",
-        &[
-            (
-                "Confirm dialogs join the family",
-                "The CPU-limit warning is now a proper Ferrum dialog: gauge icon, 'CPU limit' label, springy entrance, ripple buttons and a primary 'Continue anyway' — Esc and clicking the backdrop cancel it",
-            ),
-            (
-                "Rail knows where you are",
-                "The YouTube / Twitch / Discord / Roblox / Reddit shortcuts on the left rail stay lit while the active tab is on that site (subdomains included)",
-            ),
-            (
-                "Smaller fixes",
-                "Fe cell no longer runs a pointless blur pass over the corner, the + button is opaque so scrolling tabs never bleed through it, every search and address field gets an oxide caret, one scrollbar style across all pages, and dead version-popup CSS is gone",
-            ),
-        ],
-    ),
-    (
-        "0.3.8",
-        &[
-            (
-                "Hover micro-motions everywhere",
-                "Toolbar icons lean toward what they do on hover (back and forward nudge, reload and window close turn, home and gauge tilt), the Fe cell symbol pops, Trim RAM lifts, the Home search bar floats up on hover and focus, and the update dialog's chevrons nudge",
-            ),
-            (
-                "History & Downloads hover polish",
-                "Hovering a row in History or Downloads grows an oxide accent bar from the middle of the row, scales the favicon / file-type tile slightly, and slides in the remove / Folder buttons instead of fading them in; sidebar icons nudge like in Settings and row subtext brightens",
-            ),
-            (
-                "Small extras",
-                "Download chip text slides in when a download starts or finishes, bookmark remove buttons and the search magnifier pop on hover, and everything uses the spring / decelerate curves",
-            ),
-        ],
-    ),
-    (
-        "0.3.9",
-        &[
-            (
-                "Bug hunt: navigation & search",
-                "Non-ASCII searches (café, 中文, emoji) now percent-encode as UTF-8 instead of broken %XXXX codes, astral characters survive the URL / password bridge intact (surrogate pairs instead of garbled escapes), and an empty submit opens the search engine you actually picked instead of always Google",
-            ),
-            (
-                "Bug hunt: address bar & session",
-                "Esc or clicking away from a half-typed address now puts the current URL back like Chrome does, and toggling 'Reopen tabs when Ferrum starts' off and back on writes the session file again instead of silently waiting for the next navigation",
-            ),
-            (
-                "Bug hunt: privacy & robustness",
-                "Password autofill only matches the exact host or a parent domain (never the reverse), Open / Show in folder canonicalizes paths so nothing outside Downloads can be reached, host parsing strips ports and user:info, and the app no longer panics if the engine refuses to create a tab view",
-            ),
-            (
-                "Code health",
-                "History is logged once per navigation per tab instead of on every title change (no more duplicate rows caused by other tabs), internal page loading is de-duplicated into one helper, dead code (TabHome, unused focus atomics, dead CSS, unused page hook) is gone, unit tests cover the tricky string helpers, and the build compiles with zero warnings",
-            ),
-        ],
-    ),
-    (
-        "0.4.0",
-        &[
-            (
-                "Changelog is always one click away",
-                "Settings → About Ferrum has a new 'View changes' button: it jumps to Home and pops the full What's-new dialog (latest release plus every older one) so the version notes can be reread any time after the first-run popup is dismissed",
-            ),
-            (
-                "History search catches up with Settings",
-                "Press / anywhere on the History page to jump to the search box (with the matching key hint in the field), and Esc clears the filter first before it falls through to closing the find bar or Fe Control panel",
-            ),
-            (
-                "Small polish",
-                "Oxide text selection on Home too, and the new About row matches the rest of the Settings cards",
-            ),
-        ],
-    ),
-    (
-        "0.4.1",
-        &[(
-            "Page titles reach the tab right away",
-            "The title watcher used to attach to the existing <title> element before the page had parsed it and only retried after 1.5 seconds — any title change before then (and any swap of the title node) was silently missed, so tabs could stay stuck on the hostname. Tabs now follow the real page title from the first moment, through SPA routes, counters and late title swaps, via a cheap 500 ms title check",
-        )],
-    ),
-    (
-        "0.4.2",
-        &[
-            (
-                "Ctrl+Tab switches tabs",
-                "Ctrl+Tab jumps to the next tab and Ctrl+Shift+Tab to the previous one, wrapping around at both ends — works from the browser chrome and while a page has keyboard focus",
-            ),
-            (
-                "Home gets the same keyboard manners as Settings and History",
-                "Press / anywhere on Home to jump back into the search bar (unless the What's-new dialog is open), and Esc clears typed text in the field",
-            ),
-            (
-                "Tab titles stop flickering on same-URL updates",
-                "Reloads and in-page replaceState calls no longer reset a tab's title to the hostname for a moment — it only falls back to the host when the URL actually changes",
-            ),
-        ],
-    ),
-    (
-        "0.5.0",
-        &[
-            (
-                "Built-in pages are a sheet, not tabs",
-                "Settings, History and Downloads now open as one overlay sheet over the current page - your tab strip stays untouched (nothing extra to close) and the page underneath is still there. The same button toggles it closed; the new close button, Esc, Back or clicking the active tab return to the page; links between built-in pages swap the sheet and web links open in your current tab",
-            ),
-            (
-                "Unified dark scrollbars",
-                "Every scrollbar (Fe Control, the What's-new dialog, Settings / History / Downloads and web pages) now uses one arrow-less floating pill thumb in slate that warms to oxide on hover, on a dark track - classic white tracks and arrow buttons can never show up again, and the dialog keeps a stable gutter so cards don't shift",
-            ),
-            (
-                "Animation & UI bug fixes",
-                "Trim RAM no longer vanishes when the mouse leaves it, bookmark chips stop replaying their rise animation on every Home visit, the Settings sidebar highlight no longer flickers during smooth scrolling, the search-engine pill no longer disappears after filtering + resizing, tabs get their press-scale back, clear-confirm buttons disarm after 4 seconds, Enter on a row's remove button no longer also opens the page, ripples honour reduced motion, and the shader idle timer isn't reset every second",
-            ),
-            (
-                "What's-new dialog polish",
-                "The version label is bigger and the numbered changes are tighter, and clicking the dimmed backdrop can no longer dismiss the dialog - only the X button, Got it or Esc close it (an outside click just nudges the card)",
-            ),
-            (
-                "Top bars match",
-                "The Fe corner, toolbar and tab strip now share one continuous steel gradient - no more lighter band or seam line between the toolbar and the tab strip",
-            ),
-        ],
-    ),
-    (
-        "0.3.2",
-        &[
-            (
-                "Drag tabs to reorder them",
-                "Drag any tab left or right like Chrome: the tab lifts out of the strip and follows the pointer, the other tabs slide to open a gap at the drop slot, holding near an edge auto-scrolls a crowded strip, and the dropped tab glides into place. The new order is saved (Ctrl+Tab, the strip and the session all follow it); a drag never accidentally switches tabs, the close button never starts a drag, and losing focus cancels cleanly",
-            ),
-            (
-                "Fullscreen gets a transition",
-                "F11 entering or leaving fullscreen runs a fast sweep along the molten top edge, the Fe corner / toolbar / tab strip / rail settle in, and entering fullscreen pops a short 'Fullscreen - F11 to exit' toast that hides itself after a couple of seconds",
-            ),
-            (
-                "Top-edge sweep refined",
-                "The molten edge highlight got a cleaner shape - a soft warm lead-in, bright core and soft trailing falloff, all inside the 2px line with a gentler ease (no glow spilling onto the toolbar); the shader energy breathing now shares the paused animation clock, so resuming is seamless",
-            ),
-            (
-                "Settings click animations fixed",
-                "Search-engine buttons and the Folder button in Downloads clip their click ripple inside the button instead of flashing a bright blob across the row, switches in Settings and Fe Control animate their track colour smoothly instead of snapping, and Settings / History / Downloads settle in as one quick whole-page fade so clicking Open history / Open downloads no longer flashes blank and pops in piece by piece",
-            ),
-            (
-                "Selected buttons close their page",
-                "Click the downloads chip or the Fe/Settings button while its page is already open and it closes back to the page underneath; their tooltips switch to 'Close Downloads' / 'Close settings' and the selected downloads chip gets a hover hint",
-            ),
-            (
-                "Spam-click smoothing",
-                "Hammering a button keeps one smooth background pulse (the ripple ring only restarts after its first flash, the glow builds up smoothly), button ripples replace themselves instead of stacking into bright blobs, and the fullscreen pulse plays at most once a second when F11 is spammed",
-            ),
-            (
-                "Deep performance pass",
-                "History builds its list once and filters by visibility (typing in the search box drops from ~43 ms per keystroke to under 1 ms, row removal is instant), the Home shader follows the display refresh with even pacing (72 fps on 144 Hz instead of uneven 48) and resumes exactly where it paused, the memory saver only trims when memory is actually high (tabs and the Settings page stay warm in light sessions), trimming runs off the UI thread, window resizing no longer re-syncs chrome on every pixel, the Fe Control panel blur pass is gone (it was invisible on its 95% opaque background), and startup cache cleanup only clears caches that grew past a cap so heavy sites load faster",
-            ),
-        ],
-    ),
-    (
-        "0.3.5",
-        &[
-            (
-                "No more input lag when opening tabs",
-                "The real cause of the 'everything takes 3 seconds' feeling was CSS title-bar drag regions: every tab animation made WebView2 recompute them, freezing the window and dropping input for 150-500 ms. Window dragging and double-click maximize are now handled in plain JavaScript, so keys land immediately (Ctrl+T responds in ~15 ms instead of ~450 ms) with every animation kept",
-            ),
-            (
-                "New tabs open instantly",
-                "The + button / Ctrl+T reuses a pre-warmed hidden Home tab instead of building one from scratch: the new tab adopts its ready view in ~7 ms (~40 ms at worst), keeps keyboard focus on the toolbar layer so rapid Ctrl+T never gets stuck, and the spare is quietly replenished in the background once the tab has painted",
-            ),
-            (
-                "Settings, History & Downloads open instantly",
-                "Built-in pages live in one reusable, pre-loaded sheet webview over the page you are on, with warm iframes ready to show: clicking Fe, Settings, History or Downloads no longer swaps the tab underneath or flashes blank, and switching to a ghost tab materializes its page right away",
-            ),
-            (
-                "One shared engine, faster page loads",
-                "Every tab and built-in page now shares a single WebView2 environment instead of booting a separate browser for each view, and startup cache cleanup only clears caches that grew past a cap so heavy sites load faster",
-            ),
-            (
-                "Fullscreen restore fixed, transition reworked",
-                "Clicking the maximize/restore button while fullscreen now leaves fullscreen cleanly and returns to the previous windowed or maximized size (the glyph and title match the state), and the F11 transition got a rework with a bigger toast just under the bar",
-            ),
-            (
-                "All Rust, top to bottom",
-                "The last non-Rust helper (wv2patch) was ported to Rust and is built by build.rs, so the whole repository is Rust",
-            ),
-            (
-                "No more black window on quick relaunch",
-                "Opening Ferrum again right after closing it (or while it is already open) used to start a second engine on the same profile while the old one was still flushing its cookies, leaving an empty black window. Ferrum is now single-instance: launching it again brings the open window to the front, or waits a moment for the closing one to finish exiting before starting cleanly",
-            ),
-            (
-                "Settings sidebar motion upgraded",
-                "The active pill now glides on a soft spring that keeps its momentum when you hop between sections, stretches a few pixels toward where it is going and settles with a tiny overshoot; clicking a section adds a faint light sweep across the pill and a spring pop on its icon, with a warmer oxide glass tint and a glowing active icon. The scroll spy no longer flickers through sections during a clicked smooth scroll (it unlocks when the scroll actually ends)",
-            ),
-            (
-                "Tab dragging fixed",
-                "Dragging a tab no longer pulls the + button a tab-width to the left so it sits on top of other tab titles: the dragged tab's slot is held in place while it floats, the neighbouring tabs slide one slot toward the drop point and the + button, strip scroll position and edge auto-scroll all stay put; a title update arriving mid-drag no longer reshuffles the strip either",
-            ),
-            (
-                "Ghost tabs & memory saver sleep properly",
-                "Background tabs now really turn back into ghosts: after a short grace (15 s while Ferrum is focused, about 4 s once the window is in the background, shorter when the session is heavy) their webview is dropped and the renderer exits, so only the tab you are looking at stays alive. The spare Home tab and the hidden Settings shell also sleep when idle, the Settings shell is created lazily on first open instead of at startup, and the sweep reads the stats thread's totals instead of enumerating processes on the UI thread",
-            ),
-            (
-                "UI bug sweep",
-                "Typing right after opening a new tab now lands in the Home search box (the first key used to be swallowed while focus sat on the toolbar); Esc in the address bar only cancels the edit instead of also closing Fe Control or Settings; Ctrl+Tab right after closing a tab skips the fading tab; Ctrl+/ no longer jumps to the search box on Home, Settings or History; History sidebar filters and Downloads rows are keyboard-reachable, the History Clear button hides when empty and the count reads 'N of M shown' while filtered; the Settings memory-saver text matches the new ghosting; mouse clicks on chrome buttons no longer leave focus behind; the What's-new dialog traps Tab; and a tab with a download in flight is never ghosted",
-            ),
-            (
-                "Search placeholder matches your engine",
-                "Home and the address bar say 'Search DuckDuckGo or type a URL' (or Bing / Google) and update live when you switch engines in Settings",
-            ),
-            (
-                "Built-in pages polish",
-                "History and Downloads share the same 26px page titles, opaque no-blur top bar and spacing as Settings; History's sidebar dates are compact ('Wed, Dec 30, 2026') so nothing truncates, with the full date on hover",
-            ),
-            (
-                "Fe Control polish",
-                "Live CPU/RAM charts stretch across the full card from the first seconds, the footer badge and note fit on one line, 'Open history' closes the panel and opens History in the built-in sheet, disabled sliders brighten on hover",
-            ),
-            (
-                "Cleaner empty states",
-                "History hides the 'By date' heading when there is nothing, Downloads hides 'Clear list' while the list is empty, and the browser chrome uses the oxide text selection colour everywhere",
-            ),
-        ],
-    ),
-];
+/// In-memory "has this version's What's-new been dismissed?" flag, loaded once
+/// at startup and set when the dialog is closed, so opening a new tab never
+/// has to read seen-version.txt from disk.
+static VERSION_SEEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn load_version_seen() {
+    let seen = version_seen_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .map(|s| s.trim() == APP_VERSION)
+        .unwrap_or(false);
+    VERSION_SEEN.store(seen, Ordering::Relaxed);
+}
+
+fn version_is_seen() -> bool {
+    VERSION_SEEN.load(Ordering::Relaxed)
+}
 
 fn version_seen_file() -> Option<std::path::PathBuf> {
     std::env::var("APPDATA").ok().map(|d| {
@@ -3786,10 +3332,7 @@ fn version_seen_file() -> Option<std::path::PathBuf> {
 
 /// Injected at document start: window.__FE_UPDATE__ = { show, ver, entries }.
 fn update_popup_script() -> String {
-    let seen = version_seen_file()
-        .and_then(|p| std::fs::read_to_string(p).ok())
-        .unwrap_or_default();
-    let show = seen.trim() != APP_VERSION;
+    let show = !version_is_seen();
     let mut s = String::from("window.__FE_UPDATE__={");
     s.push_str(&format!(
         "\"show\":{},\"ver\":\"{}\",\"entries\":[",
@@ -4125,9 +3668,32 @@ fn search_placeholder() -> String {
     format!("Search {} or type a URL", engine_name())
 }
 
+/// Fill `{{NAME}}` placeholders in a built-in page template in one pass
+/// (unknown placeholders are left untouched).
+fn fill_template(src: &str, vars: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(src.len() + 64);
+    let mut rest = src;
+    while let Some(start) = rest.find("{{") {
+        out.push_str(&rest[..start]);
+        let after = &rest[start + 2..];
+        if let Some(end) = after.find("}}")
+            && let Some((_, val)) = vars.iter().find(|(k, _)| *k == &after[..end])
+        {
+            out.push_str(val);
+            rest = &after[end + 2..];
+            continue;
+        }
+        out.push_str("{{");
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// The built-in Home page, with the search placeholder baked for the engine.
 fn home_page_html() -> String {
-    include_str!("home.html").replace("{{PLACEHOLDER}}", &search_placeholder())
+    let ph = search_placeholder();
+    fill_template(include_str!("home.html"), &[("PLACEHOLDER", ph.as_str())])
 }
 
 /// Search engine changed: update the placeholder on every open Home tab
@@ -4195,22 +3761,28 @@ fn handle_dlfile(arg: &str) {
 /// The built-in Settings page: Ferrum's own dark steel/oxide design (not a
 /// Chrome clone), laid out like a real browser settings page.
 fn settings_page_html() -> String {
-    let autofill = SETTING_AUTOFILL.load(std::sync::atomic::Ordering::Relaxed);
-    let history = SETTING_HISTORY.load(std::sync::atomic::Ordering::Relaxed);
-    let session = SETTING_SESSION.load(std::sync::atomic::Ordering::Relaxed);
-    let engine = SEARCH_ENGINE.load(std::sync::atomic::Ordering::Relaxed);
-    include_str!("settings.html")
-        .replace("{{VERSION}}", APP_VERSION)
-        .replace("{{VAULT}}", &vault().len().to_string())
-        .replace("{{AUTOFILL_CLASS}}", if autofill { "on" } else { "off" })
-        .replace("{{HISTORY_CLASS}}", if history { "on" } else { "off" })
-        .replace("{{AUTOFILL_ARIA}}", if autofill { "true" } else { "false" })
-        .replace("{{HISTORY_ARIA}}", if history { "true" } else { "false" })
-        .replace("{{SESSION_CLASS}}", if session { "on" } else { "off" })
-        .replace("{{SESSION_ARIA}}", if session { "true" } else { "false" })
-        .replace("{{ENG_GOOGLE}}", if engine == 0 { "on" } else { "" })
-        .replace("{{ENG_DDG}}", if engine == 1 { "on" } else { "" })
-        .replace("{{ENG_BING}}", if engine == 2 { "on" } else { "" })
+    use std::sync::atomic::Ordering::Relaxed;
+    let autofill = SETTING_AUTOFILL.load(Relaxed);
+    let history = SETTING_HISTORY.load(Relaxed);
+    let session = SETTING_SESSION.load(Relaxed);
+    let engine = SEARCH_ENGINE.load(Relaxed);
+    let vault_count = vault().len().to_string();
+    fill_template(
+        include_str!("settings.html"),
+        &[
+            ("VERSION", APP_VERSION),
+            ("VAULT", vault_count.as_str()),
+            ("AUTOFILL_CLASS", if autofill { "on" } else { "off" }),
+            ("HISTORY_CLASS", if history { "on" } else { "off" }),
+            ("AUTOFILL_ARIA", if autofill { "true" } else { "false" }),
+            ("HISTORY_ARIA", if history { "true" } else { "false" }),
+            ("SESSION_CLASS", if session { "on" } else { "off" }),
+            ("SESSION_ARIA", if session { "true" } else { "false" }),
+            ("ENG_GOOGLE", if engine == 0 { "on" } else { "" }),
+            ("ENG_DDG", if engine == 1 { "on" } else { "" }),
+            ("ENG_BING", if engine == 2 { "on" } else { "" }),
+        ],
+    )
 }
 
 /// History rows as the JSON array the page embeds / receives via JS.
@@ -4248,9 +3820,11 @@ fn history_data() -> (String, usize) {
 /// one row per URL) and grouped, searched and filtered in-page.
 fn history_page_html() -> String {
     let (data, n) = history_data();
-    include_str!("history.html")
-        .replace("{{DATA}}", &data)
-        .replace("{{COUNT}}", &n.to_string())
+    let count = n.to_string();
+    fill_template(
+        include_str!("history.html"),
+        &[("DATA", data.as_str()), ("COUNT", count.as_str())],
+    )
 }
 
 // ---- bookmarks (%APPDATA%\ferrum\bookmarks.tsv: url \t title) ----
@@ -4521,9 +4095,11 @@ fn downloads_data() -> (String, usize) {
 /// The built-in Downloads page: files downloaded with Ferrum, newest first.
 fn downloads_page_html() -> String {
     let (data, n) = downloads_data();
-    include_str!("downloads.html")
-        .replace("{{DATA}}", &data)
-        .replace("{{COUNT}}", &n.to_string())
+    let count = n.to_string();
+    fill_template(
+        include_str!("downloads.html"),
+        &[("DATA", data.as_str()), ("COUNT", count.as_str())],
+    )
 }
 
 // ---- password vault (imported from Chrome's exported CSV, DPAPI encrypted) ----
@@ -4789,360 +4365,7 @@ fn vault_lookup(hostname: &str) -> Option<(String, String)> {
 }
 
 fn init_script() -> String {
-    r#"
-(function () {
-  function post(m) {
-    try {
-      if (window.parent && window.parent !== window && window.parent.ipc && location.protocol === 'about:') { window.parent.ipc.postMessage(m); return; }
-    } catch (e0) {}
-    try { window.ipc.postMessage(m); }
-    catch (e) { try { window.chrome.webview.postMessage(m); } catch (e2) {} }
-  }
-
-  // ---- browser shortcuts: work while a page has keyboard focus ----------
-  // The chrome layer (ferrumShortcut) decides what each one does: Ctrl+T/W/L/
-  // R/F, Ctrl+Shift+T (reopen), Ctrl +/-/0 (zoom), Alt+Left/Right, F5.
-  window.addEventListener('keydown', function (e) {
-    var mod = e.ctrlKey || e.metaKey;
-    var k = (e.key || '').toLowerCase();
-    var code = e.code || '';
-    var name = '';
-    if (e.altKey && !mod && e.key === 'ArrowLeft') name = 'back';
-    else if (e.altKey && !mod && e.key === 'ArrowRight') name = 'forward';
-    else if (e.key === 'F5' && !mod) name = 'reload';
-    else if (e.key === 'F11' && !mod) name = 'fullscreen';
-    else if (mod && e.key === 'Tab') name = e.shiftKey ? 'prevtab' : 'nexttab';
-    else if (mod && e.shiftKey && k === 't') name = 'reopen';
-    else if (mod && e.shiftKey && k === 'd') name = 'duplicate';
-    else if (mod && !e.shiftKey && k === 't') name = 'newtab';
-    else if (mod && !e.shiftKey && k === 'w') name = 'close';
-    else if (mod && !e.shiftKey && k === 'l') name = 'locate';
-    else if (mod && !e.shiftKey && k === 'r') name = 'reload';
-    else if (mod && !e.shiftKey && k === 'f') name = 'find';
-    else if (mod && (k === '=' || k === '+' || code === 'NumpadAdd')) name = 'zoomin';
-    else if (mod && (k === '-' || k === '_' || code === 'NumpadSubtract')) name = 'zoomout';
-    else if (mod && (k === '0' || code === 'Numpad0')) name = 'zoomreset';
-    if (!name) return;
-    e.preventDefault();
-    e.stopPropagation();
-    post('shortcut|' + name);
-  }, true);
-
-  // ---- find in page (Ctrl+F): CSS Custom Highlight API, no DOM changes ----
-  (function () {
-    var matches = [], idx = -1, lastQ = null, styled = false;
-    var canHL = !!(window.CSS && CSS.highlights && window.Highlight);
-    function clear() {
-      matches = []; idx = -1; lastQ = null;
-      try {
-        if (window.CSS && CSS.highlights) {
-          CSS.highlights.delete('fe-find');
-          CSS.highlights.delete('fe-find-cur');
-        }
-      } catch (e) {}
-    }
-    function ensureStyle() {
-      if (styled) return;
-      styled = true;
-      var css = '::highlight(fe-find){background-color:rgba(201,107,74,.55);color:#fff}' +
-                '::highlight(fe-find-cur){background-color:#e8977a;color:#181410}';
-      try {
-        // constructable stylesheet → not blocked by page CSP
-        var sh = new CSSStyleSheet();
-        sh.replaceSync(css);
-        document.adoptedStyleSheets = document.adoptedStyleSheets.concat(sh);
-      } catch (e) {
-        try {
-          var st = document.createElement('style');
-          st.textContent = css;
-          (document.head || document.documentElement).appendChild(st);
-        } catch (e2) {}
-      }
-    }
-    function report() {
-      post('findresult|' + (lastQ ? matches.length : 0) + '|' + idx);
-    }
-    function build(q) {
-      clear();
-      lastQ = q;
-      if (!q || !canHL || !document.body) return;
-      ensureStyle();
-      var ql = q.toLowerCase();
-      var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
-        acceptNode: function (n) {
-          if (!n.nodeValue) return NodeFilter.FILTER_REJECT;
-          var p = n.parentElement;
-          if (!p) return NodeFilter.FILTER_REJECT;
-          if (p.isContentEditable) return NodeFilter.FILTER_REJECT;
-          if (p.closest && p.closest('script,style,noscript,textarea,select,[contenteditable]')) return NodeFilter.FILTER_REJECT;
-          return NodeFilter.FILTER_ACCEPT;
-        }
-      });
-      var n;
-      while ((n = walker.nextNode()) && matches.length < 800) {
-        var text = n.nodeValue.toLowerCase();
-        var from = 0;
-        while (matches.length < 800) {
-          var at = text.indexOf(ql, from);
-          if (at === -1) break;
-          try {
-            var r = document.createRange();
-            r.setStart(n, at);
-            r.setEnd(n, at + ql.length);
-            matches.push(r);
-          } catch (e) {}
-          from = at + ql.length;
-        }
-      }
-      try { CSS.highlights.set('fe-find', new Highlight(...matches)); } catch (e) {}
-    }
-    window.__feFind = function (q, dir) {
-      q = String(q || '');
-      if (!q) { clear(); report(); return; }
-      if (!canHL) {
-        // ancient engine fallback: native find, no count
-        var ok = false;
-        try { ok = window.find(q, false, dir < 0, true); } catch (e) {}
-        post('findresult|' + (ok ? -1 : 0) + '|0');
-        return;
-      }
-      if (q !== lastQ || !matches.length) {
-        build(q);
-        if (!matches.length) { report(); return; }
-        idx = dir < 0 ? matches.length - 1 : 0;
-      } else {
-        if (dir < 0) idx = (idx - 1 + matches.length) % matches.length;
-        else if (dir > 0) idx = (idx + 1) % matches.length;
-      }
-      var cur = matches[idx];
-      if (cur) {
-        try {
-          CSS.highlights.set('fe-find-cur', new Highlight(cur));
-          var node = cur.startContainer;
-          var el = node.nodeType === 1 ? node : node.parentElement;
-          if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center', inline: 'nearest' });
-        } catch (e) {}
-      }
-      report();
-    };
-  })();
-
-  // ---- fullscreen toast (F11): lives inside the visible page so it renders
-  // just under the chrome bar, over any site's content. Bigger than a status
-  // chip, right-aligned, pointer-events none, auto-hides after 2.8 s. ----
-  (function () {
-    var host = null, toast = null, hideTimer = 0;
-    var CSS = ''
-      + '.fs { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 13px 0 11px;'
-      + ' background: rgba(27,31,37,.97); border: 1px solid rgba(201,107,74,.55); border-radius: 11px;'
-      + ' box-shadow: 0 8px 24px rgba(0,0,0,.45), 0 0 26px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.06);'
-      + ' color: #e8e6e3; font: 600 13px "Segoe UI", system-ui, sans-serif; letter-spacing: .1px; white-space: nowrap;'
-      + ' opacity: 0; visibility: hidden; transform: translateY(-10px) scale(.92); transform-origin: right top;'
-      + ' transition: opacity .18s cubic-bezier(.3,0,.8,.15), transform .22s cubic-bezier(.3,0,.8,.15), visibility 0s linear .22s; }'
-      + '.fs.show { opacity: 1; visibility: visible; transform: none; transition: opacity .16s cubic-bezier(.2,0,0,1), transform .42s cubic-bezier(.34,1.56,.64,1), visibility 0s; }'
-      + '.fs svg { width: 16px; height: 16px; flex: none; stroke: #e8977a; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }'
-      + '.fs kbd { font: 11px Consolas, "Cascadia Mono", monospace; color: #98a0a8; border: 1px solid #2a3038; border-radius: 6px; padding: 2px 7px; background: rgba(0,0,0,.22); }'
-      + '@media (prefers-reduced-motion: reduce) { .fs { transition: none; } }';
-    var HTML = '<div class="fs" role="status" aria-live="polite">'
-      + '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'
-      + '<span>Fullscreen</span><kbd>F11 to exit</kbd></div>';
-    function place() {
-      if (!host) return;
-      // keep the toast 14px off the true window edge: fixed `right` is measured
-      // from the layout viewport, which a visible scrollbar narrows by its lane
-      var sbw = Math.max(0, (window.innerWidth || 0) - ((document.documentElement && document.documentElement.clientWidth) || 0));
-      host.style.right = Math.max(0, 14 - sbw) + 'px';
-    }
-    function ensure() {
-      if (host && host.isConnected) return;
-      host = document.createElement('div');
-      host.id = '__feFsToastHost';
-      host.style.cssText = 'all: initial; position: fixed; top: 10px; right: 14px; z-index: 2147483647; pointer-events: none;';
-      var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
-      root.innerHTML = HTML;
-      try {
-        // constructable stylesheet -> not blocked by strict page CSP
-        var sheet = new CSSStyleSheet();
-        sheet.replaceSync(CSS);
-        root.adoptedStyleSheets = root.adoptedStyleSheets.concat(sheet);
-      } catch (e) {
-        try { var st = document.createElement('style'); st.textContent = CSS; root.appendChild(st); } catch (e2) {}
-      }
-      (document.documentElement || document).appendChild(host);
-      toast = root.querySelector('.fs');
-      window.addEventListener('resize', place);
-      place();
-    }
-    window.__feFsToast = function (show) {
-      clearTimeout(hideTimer);
-      if (!show) {
-        if (toast) toast.classList.remove('show');
-        return;
-      }
-      ensure();
-      if (!toast) return;
-      place();
-      requestAnimationFrame(place);
-      toast.classList.remove('show');
-      void toast.offsetWidth;
-      toast.classList.add('show');
-      hideTimer = setTimeout(function () { if (toast) toast.classList.remove('show'); }, 2800);
-    };
-  })();
-
-  // Built-in Ferrum pages (Home / Settings / History / Downloads) are
-  // self-contained documents (about:blank) that ship their own CSS + IPC; the
-  // website hooks below (title watching, dark-page CSS, autofill, YouTube
-  // tweaks) are only for real http(s) sites. Bail out early — zero extra work.
-  if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
-  var lastTitle = null, urlReported = false;
-  function reportTitle() {
-    // never send a title before the URL it belongs to — the shell resets the
-    // tab title to the hostname on every "url", so the order is url → title
-    if (!urlReported) return;
-    try {
-      var tt = document.title;
-      if (tt !== lastTitle) { lastTitle = tt; post('title|' + tt); }
-    } catch (e) {}
-  }
-  function report() {
-    var u = (location.protocol === 'http:' || location.protocol === 'https:')
-      ? location.href : '';
-    urlReported = true;
-    post('url|' + u);
-    lastTitle = null; // url reset the tab title — always re-apply the real one
-    reportTitle();
-  }
-
-  window.addEventListener('load', report);
-  window.addEventListener('popstate', report);
-  var hs = history.pushState;
-  history.pushState = function () { hs.apply(history, arguments); report(); };
-  var rs = history.replaceState;
-  history.replaceState = function () { rs.apply(history, arguments); report(); };
-  // Titles can change at any moment (SPA routes, media session, counters) —
-  // even before load. A cheap 500 ms poll never misses one; the old
-  // MutationObserver only attached to an already-parsed <title>, so early
-  // and late title swaps were silently dropped.
-  setInterval(reportTitle, 500);
-
-  // Ferrum dark pages: color-scheme dark (scrollbars, controls, and sites
-  // like Google/YouTube that follow it natively), guaranteed dark
-  // background on search engines so results never flash white
-  try { document.documentElement.style.colorScheme = 'dark'; } catch (e) {}
-  if (/(^|\.)google\.[^/]+$|(^|\.)bing\.com$|(^|\.)duckduckgo\.com$/.test(location.hostname)) {
-    var dg = document.createElement('style');
-    dg.textContent = 'html{background:#14171b !important} body{background:#14171b !important}';
-    (document.head || document.documentElement).appendChild(dg);
-    // (dark rendering handled browser-side via --force-dark-mode; CSP blocks in-page tricks)
-  }
-
-  // gentle settle-in on full page loads — no hard pop when paint lands
-  if (true) { // fades always on — user explicitly requested animation
-    var feStyle = document.createElement('style');
-    feStyle.textContent =
-      'html.fe-init{opacity:0} html{transition:opacity .6s cubic-bezier(.22,1,.36,1)}';
-    document.documentElement.classList.add('fe-init');
-    (document.head || document.documentElement).appendChild(feStyle);
-    window.addEventListener('load', function () {
-      requestAnimationFrame(function () {
-        document.documentElement.classList.remove('fe-init');
-      });
-    });
-  }
-
-  // Ferrum theme touches on every page: same dark, arrow-less, floating pill
-  // scrollbar as the built-in pages (opaque dark track here so light sites can
-  // never show white through the lane) + oxide selection
-  var fc = document.createElement('style');
-  fc.textContent = [
-    '::-webkit-scrollbar{width:11px;height:11px;background:#14171b}',
-    '::-webkit-scrollbar-track{background:#14171b}',
-    '::-webkit-scrollbar-track-piece{background:#14171b}',
-    '::-webkit-scrollbar-button{display:none;width:0;height:0}',
-    '::-webkit-scrollbar-corner{background:#14171b}',
-    '::-webkit-scrollbar-thumb{background-color:#343d48;border:3px solid transparent;border-radius:99px;background-clip:padding-box;min-height:40px;min-width:40px}',
-    '::-webkit-scrollbar-thumb:hover{background-color:#c96b4a}',
-    '::-webkit-scrollbar-thumb:active{background-color:#e8977a}',
-    '::selection{background:rgba(201,107,74,.55)}'
-  ].join('');
-  (document.head || document.documentElement).appendChild(fc);
-
-  if (location.hostname === 'youtube.com' || location.hostname === 'www.youtube.com') {
-    var css = document.createElement('style');
-    css.textContent =
-      'ytd-rich-shelf-renderer[is-shorts], ytd-reel-shelf-renderer { display: none !important; }';
-    (document.head || document.documentElement).appendChild(css);
-
-    function pausePreviews() {
-      document.querySelectorAll('video').forEach(function (v) {
-        if (!v.closest('#movie_player') && !v.closest('.video-stream')) {
-          try { v.pause(); v.removeAttribute('autoplay'); } catch (e) {}
-        }
-      });
-    }
-    pausePreviews();
-    var pending = null;
-    new MutationObserver(function () {
-      if (pending) return;
-      pending = setTimeout(function () { pending = null; pausePreviews(); }, 250);
-    }).observe(document.documentElement, { childList: true, subtree: true });
-  }
-
-  // ---- password autofill (vault imported from Chrome's exported CSV) ----
-  (function () {
-    if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
-    if (!location.hostname) return;
-    var asked = false, mo = null;
-    function stopWatch() {
-      try { if (mo) { mo.disconnect(); mo = null; } } catch (e) {}
-    }
-    function check() {
-      if (asked) { stopWatch(); return; }
-      var pw = document.querySelector('input[type=password]');
-      if (!pw || pw.value) return;
-      asked = true;
-      stopWatch();
-      post('auth|' + location.hostname);
-    }
-    window.ferrumAutofill = function (user, pass) {
-      var pws = document.querySelectorAll('input[type=password]');
-      for (var i = 0; i < pws.length; i++) {
-        var pw = pws[i];
-        if (pw.value) continue;
-        var form = pw.closest('form') || document;
-        var inputs = form.querySelectorAll('input');
-        var uname = null;
-        for (var j = 0; j < inputs.length; j++) {
-          var inp = inputs[j];
-          if (inp === pw) break;
-          var t = (inp.getAttribute('type') || 'text').toLowerCase();
-          if (t === 'text' || t === 'email' || t === 'tel') uname = inp;
-        }
-        if (uname && user && !uname.value) {
-          uname.value = user;
-          uname.dispatchEvent(new Event('input', { bubbles: true }));
-          uname.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        if (pass) {
-          pw.value = pass;
-          pw.dispatchEvent(new Event('input', { bubbles: true }));
-          pw.dispatchEvent(new Event('change', { bubbles: true }));
-        }
-        break;
-      }
-    };
-    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', check);
-    else check();
-    // watch for late-rendered sign-in forms only until the page has been asked
-    if (!asked) {
-      mo = new MutationObserver(check);
-      mo.observe(document.documentElement, { childList: true, subtree: true });
-    }
-  })();
-})();
-"#
-    .to_string()
+    include_str!("init.js").to_string()
 }
 
 // windows-sys imports (raw FFI)
@@ -5324,6 +4547,17 @@ mod tests {
         write_atomic(&fresh, b"hello");
         assert_eq!(std::fs::read_to_string(&fresh).unwrap(), "hello");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fill_template_replaces_known_keys_and_leaves_unknown() {
+        let out = fill_template(
+            "<b>{{NAME}}</b> {{UNKNOWN}} {{NAME}} {{",
+            &[("NAME", "x&y"), ("OTHER", "z")],
+        );
+        assert_eq!(out, "<b>x&y</b> {{UNKNOWN}} x&y {{");
+        assert_eq!(fill_template("plain", &[]), "plain");
+        assert_eq!(fill_template("{{A}}", &[("A", "")]), "");
     }
 
     fn test_tab(id: u64, last_active: std::time::Instant) -> Tab {
