@@ -1715,8 +1715,9 @@ host.appendChild(s);
   // right into the gap - the visual result matches the final DOM order exactly,
   // so nothing jumps when the tab is dropped.
   function updateTabGap(d) {
-    var sr = strip.getBoundingClientRect();
-    var contentX = d.pointerX - sr.left + strip.scrollLeft;
+    // no layout read here: stripLeft is cached at drag start and the
+    // pointer's X arrives with the event
+    var contentX = d.pointerX - d.stripLeft + strip.scrollLeft;
     var k = 0;
     for (var i = 0; i < d.others.length; i++) {
       if (contentX > d.others[i].center) k = i + 1; else break;
@@ -1778,8 +1779,12 @@ host.appendChild(s);
     document.body.classList.add('tab-dragging');
     try { el.setPointerCapture(d.pointerId); } catch (err) {}
     // slot geometry of the remaining tabs (placeholder keeps their original
-    // positions intact) - these are the slots the dragged tab moves between
+    // positions intact) - these are the slots the dragged tab moves between.
+    // The strip's viewport-left cannot change mid-drag (no resize happens),
+    // so cache it once: updateTabGap runs on every pointermove and must not
+    // force a layout read each time.
     var sr = strip.getBoundingClientRect();
+    d.stripLeft = sr.left;
     var sl = strip.scrollLeft;
     d.others = rest.map(function (t) {
       var r = t.getBoundingClientRect();
