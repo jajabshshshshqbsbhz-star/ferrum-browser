@@ -26,6 +26,7 @@
     user-select: none;
     -webkit-font-smoothing: antialiased;
   }
+  ::selection { background: rgba(201,107,74,.45); color: var(--bone); }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
   a.tile:focus-visible, .search:focus-within { outline: none; }
   a.tile:focus-visible { border-color: var(--oxide); box-shadow: 0 0 0 2px rgba(201,107,74,.35), 0 8px 22px rgba(0,0,0,.4); }
@@ -110,14 +111,14 @@
     position: relative; overflow: hidden;
     transition: transform .34s var(--ease-spring), border-color .2s var(--ease-std), box-shadow .26s var(--ease-std), background .2s var(--ease-std);
   }
-  .tile:hover { transform: translateY(-4px) scale(1.025); border-color: var(--oxide); background: var(--sheen), rgba(31,36,43,.65); box-shadow: 0 12px 28px rgba(0,0,0,.44), 0 0 20px rgba(201,107,74,.32); }
+  .tile:hover { transform: translateY(-4px) scale(1.025); border-color: var(--oxide); background: var(--sheen), rgba(31,36,43,.65); box-shadow: 0 12px 28px rgba(0,0,0,.44), 0 0 24px var(--glow, rgba(201,107,74,.30)); }
   .tile:active { transform: translateY(-1px) scale(.95); transition-duration: .06s; }
 
   .glyph { width: 52px; height: 52px; border-radius: 11px; overflow: hidden;
     display: flex; align-items: center; justify-content: center;
     box-shadow: 0 3px 10px rgba(0,0,0,.4), inset 0 1px 0 rgba(255,255,255,.14);
-    transition: transform .36s var(--ease-spring); }
-  .tile:hover .glyph { transform: scale(1.1); }
+    transition: transform .36s var(--ease-spring), box-shadow .26s var(--ease-std); }
+  .tile:hover .glyph { transform: scale(1.1); box-shadow: 0 4px 14px rgba(0,0,0,.45), 0 0 18px var(--glow, rgba(201,107,74,.28)), inset 0 1px 0 rgba(255,255,255,.18); }
   .glyph svg { width: 52px; height: 52px; display: block; }
   .glyph.txt { font: 700 30px Georgia, serif; color: #fff; }
 
@@ -156,6 +157,11 @@
     margin-top: auto; align-self: flex-end; padding: 22px 20px 16px;
     font-family: Consolas, monospace; font-size: 11px; color: var(--muted);
     letter-spacing: .3px;
+    display: flex; align-items: center; gap: 7px;
+  }
+  .foot::before {
+    content: ''; width: 5px; height: 5px; border-radius: 50%;
+    background: var(--oxide); box-shadow: 0 0 7px rgba(201,107,74,.8); opacity: .75;
   }
 
   /* ---- what's-new dialog: newest release up front, older ones fold away ---- */
@@ -471,21 +477,23 @@ host.appendChild(s);
     return null;
   }
 
+  // [name, icon html, url, brand glow rgb] - the glow tints each tile's hover
   var sites = [
-    ['YouTube',   icon('youtube', '#d00'),    'https://www.youtube.com'],
-    ['Twitch',    icon('twitch',  '#9146ff'), 'https://www.twitch.tv'],
-    ['Discord',   icon('discord', '#5865f2'), 'https://discord.com/app'],
-    ['Roblox',    icon('roblox',  '#e2231a'), 'https://www.roblox.com'],
-    ['Reddit',    icon('reddit',  '#ff4500'), 'https://www.reddit.com'],
-    ['Steam',     icon('steam',   'linear-gradient(180deg,#2a475e,#171a21)'), 'https://store.steampowered.com'],
-    ['GitHub',    icon('github',  '#24292e'), 'https://github.com'],
-    ['Wikipedia', null,                       'https://www.wikipedia.org']
+    ['YouTube',   icon('youtube', '#d00'),    'https://www.youtube.com',              '221,0,0'],
+    ['Twitch',    icon('twitch',  '#9146ff'), 'https://www.twitch.tv',               '145,70,255'],
+    ['Discord',   icon('discord', '#5865f2'), 'https://discord.com/app',             '88,101,242'],
+    ['Roblox',    icon('roblox',  '#e2231a'), 'https://www.roblox.com',              '226,35,26'],
+    ['Reddit',    icon('reddit',  '#ff4500'), 'https://www.reddit.com',              '255,69,0'],
+    ['Steam',     icon('steam',   'linear-gradient(180deg,#2a475e,#171a21)'), 'https://store.steampowered.com', '102,160,200'],
+    ['GitHub',    icon('github',  '#24292e'), 'https://github.com',                  '150,170,190'],
+    ['Wikipedia', null,                       'https://www.wikipedia.org',           '200,210,220']
   ];
   var grid = document.getElementById('grid');
   sites.forEach(function (s) {
     var a = document.createElement('a');
     a.className = 'tile';
     a.href = s[2];
+    a.style.setProperty('--glow', 'rgba(' + s[3] + ',.34)');
     var inner = s[1]
       ? '<span class="glyph">' + s[1] + '</span>'
       : '<span class="glyph txt" style="background:#101418;font-weight:700">W</span>';

@@ -163,22 +163,24 @@
   }
   .cell {
     width: 36px; height: 36px;
-    border: 1px solid rgba(255,255,255,.08); border-radius: 9px;
-    /* solid-ish corner backdrop — the corner is opaque, so a blur pass here was pure cost */
-    background: rgba(20,23,27,.74);
+    border: 1px solid rgba(255,255,255,.09); border-radius: 10px;
+    /* solid corner backdrop with a soft top sheen - the corner is opaque, so
+       a blur pass here was pure cost */
+    background: linear-gradient(180deg, #252b34 0%, #1a1f26 56%, #151920 100%);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.09), 0 2px 8px rgba(0,0,0,.32);
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
     cursor: pointer;
     transition: border-color .2s var(--ease-std), box-shadow .2s var(--ease-std), transform .3s var(--ease-spring);
   }
   .cell:hover {
     border-color: var(--oxide);
-    box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
     transform: scale(1.05);
   }
-  /* Fe cell stays lit while the Settings tab is active */
+  /* Fe cell stays lit while Settings (the sheet) is open */
   .cell.active {
     border-color: var(--oxide);
-    box-shadow: 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.93); transition-duration: .05s; }
   .cell .sym { font-weight: 700; font-size: 16px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
@@ -526,7 +528,7 @@
   /* the + sits right after the last tab inside the scrolled row (same look
      as always; it scrolls with the tabs) */
   .newtab {
-    flex: none; width: 26px; height: 26px; border-radius: 8px;
+    flex: none; width: 28px; height: 28px; border-radius: 9px;
     color: var(--muted);
     background: #21262e;
     border: 1px solid rgba(255,255,255,.09);
