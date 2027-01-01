@@ -1831,7 +1831,12 @@ fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
     let id = ts.next_id;
     ts.next_id += 1;
     let (url, title) = match url {
-        Some(u) if !u.is_empty() => (u.to_string(), host_of(u).unwrap_or_else(|| u.to_string())),
+        Some(u) if !u.is_empty() => (
+            u.to_string(),
+            host_of(u)
+                .map(std::borrow::Cow::into_owned)
+                .unwrap_or_else(|| u.to_string()),
+        ),
         _ => (String::new(), "Home".to_string()),
     };
     let is_home = url.is_empty();
@@ -2167,7 +2172,7 @@ fn push_cookie_sites(view: &Rc<WebView>) {
     };
     let v = view.clone();
     cookies::list_domains(&mgr, move |domains| {
-        let sites = cookies::group_sites(&domains);
+        let sites = cookies::group_sites(domains);
         let _ = v.evaluate_script(&format!(
             "window.__feSheetCookies && window.__feSheetCookies({});",
             cookies::sites_json(&sites)
@@ -2482,7 +2487,9 @@ fn materialize_tab(
                                 // only fall back to the hostname when the URL really
                                 // changed — same-URL reloads / replaceState keep the title
                                 if t.url != arg {
-                                    t.title = host_of(arg).unwrap_or_else(|| arg.to_string());
+                                    t.title = host_of(arg)
+                                        .map(std::borrow::Cow::into_owned)
+                                        .unwrap_or_else(|| arg.to_string());
                                     t.hist_url.clear(); // new navigation → next title logs a visit
                                 }
                                 t.url = arg.to_string();
@@ -3282,18 +3289,30 @@ fn do_nav(view: &WebView, arg: &str, chrome: Option<&WebView>) {
     }
 }
 
-/// "https://www.youtube.com:443/watch?v=x" -> "youtube.com"
-fn host_of(url: &str) -> Option<String> {
+/// "https://www.youtube.com:443/watch?v=x" -> "youtube.com".
+/// Borrowed when the host needs no change (plain lowercase ASCII, no
+/// "www.") — the 100k-row history build calls this once per row and the
+/// common case allocates nothing. Uppercase / non-ASCII hosts take the
+/// owned path so lowercasing and "www." stripping stay byte-exact.
+fn host_of(url: &str) -> Option<std::borrow::Cow<'_, str>> {
     let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
     let authority = rest.split(['/', '?', '#']).next()?;
     let hostport = authority.rsplit('@').next()?; // drop any "user:pass@"
     let raw = hostport.split(':').next()?; // drop ":port"
+    if raw.is_ascii() && !raw.bytes().any(|b| b.is_ascii_uppercase()) {
+        return match raw.strip_prefix("www.") {
+            Some(h) if !h.is_empty() => Some(std::borrow::Cow::Borrowed(h)),
+            Some(_) => None, // exactly "www." — the slow path also yields empty
+            None if !raw.is_empty() => Some(std::borrow::Cow::Borrowed(raw)),
+            None => None,
+        };
+    }
     let lower = raw.to_lowercase(); // before stripping "www." so "WWW." matches too
     let host = lower.strip_prefix("www.").unwrap_or(&lower);
     if host.is_empty() {
         None
     } else {
-        Some(host.to_string())
+        Some(std::borrow::Cow::Owned(host.to_string()))
     }
 }
 
@@ -4124,7 +4143,9 @@ fn parse_history(text: &str) -> Vec<(i64, &str, &str)> {
 fn history_rows_capped(text: &str, cap: usize) -> Vec<(i64, &str, &str)> {
     let mut entries = parse_history(text);
     entries.sort_by_key(|e| std::cmp::Reverse(e.0));
-    let mut seen: std::collections::HashSet<&str, FxBuild> = Default::default();
+    // pre-sized: 100k inserts without the ~17 growth rehashes
+    let mut seen: std::collections::HashSet<&str, FxBuild> =
+        std::collections::HashSet::with_capacity_and_hasher(entries.len(), FxBuild::default());
     entries.retain(|(_, _, url)| seen.insert(*url));
     entries.truncate(cap);
     entries
@@ -5056,7 +5077,7 @@ fn host_from_url(u: &str) -> Option<String> {
     if !(u.starts_with("https://") || u.starts_with("http://")) {
         return None;
     }
-    host_of(u)
+    host_of(u).map(std::borrow::Cow::into_owned)
 }
 
 fn import_chrome_csv(text: &str) -> Vec<Cred> {
@@ -5589,7 +5610,11 @@ mod tests {
         let mut dst = vec![0u8; dst_cap * 6 + 16];
         let hosts: Vec<String> = rows
             .iter()
-            .map(|(_, _, url)| host_of(url).unwrap_or_default())
+            .map(|(_, _, url)| {
+                host_of(url)
+                    .map(std::borrow::Cow::into_owned)
+                    .unwrap_or_default()
+            })
             .collect();
         let fields: Vec<&str> = rows
             .iter()

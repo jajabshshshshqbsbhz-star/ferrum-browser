@@ -43,14 +43,31 @@ pub(crate) fn site_key(domain: &str) -> String {
 }
 
 /// Group raw cookie domains into (site, cookie count) rows, busiest first.
-pub(crate) fn group_sites(domains: &[String]) -> Vec<(String, usize)> {
-    let mut counts: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+/// Consumes `domains`: an entry that is already its own site key (pure
+/// lowercase ASCII, no leading dot, no padding) is moved into the map
+/// as-is — only dirty names allocate a normalised key, so a clean jar
+/// costs one allocation per cookie instead of two.
+pub(crate) fn group_sites(domains: Vec<String>) -> Vec<(String, usize)> {
+    let mut counts: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::with_capacity(domains.len());
     for d in domains {
-        *counts.entry(site_key(d)).or_insert(0) += 1;
+        let key = if is_site_key(&d) { d } else { site_key(&d) };
+        *counts.entry(key).or_insert(0) += 1;
     }
     let mut rows: Vec<(String, usize)> = counts.into_iter().collect();
     rows.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     rows
+}
+
+/// True when `d` is byte-identical to `site_key(d)` — i.e. trim,
+/// dot-stripping and lowercasing would all be no-ops. Must stay exactly in
+/// sync with [`site_key`]: delete matching compares `site_key(&d)` against
+/// keys this fast path produced.
+fn is_site_key(d: &str) -> bool {
+    d.is_ascii() && !d.starts_with('.') && d == d.trim() && {
+        let bytes = d.as_bytes();
+        !bytes.iter().any(|&b| b.is_ascii_uppercase())
+    }
 }
 
 /// `[{"d":"site","n":12},...]` — the payload the Settings page renders.
@@ -165,7 +182,7 @@ pub(crate) fn delete_site<F: FnOnce(Vec<(String, usize)>) + 'static>(
             }
         }
         if let Some(f) = t2.borrow_mut().take() {
-            f(group_sites(&domains));
+            f(group_sites(domains));
         }
         Ok(())
     }));
@@ -203,12 +220,41 @@ mod tests {
     fn group_sites_counts_and_orders_busiest_first() {
         let d = vec![s(".google.com"), s("GOOGLE.com"), s("youtube.com")];
         assert_eq!(
-            group_sites(&d),
+            group_sites(d),
             vec![(s("google.com"), 2), (s("youtube.com"), 1)]
         );
         // ties break alphabetically so the list never jitters between sweeps
         let t = vec![s("b.com"), s("a.com")];
-        assert_eq!(group_sites(&t), vec![(s("a.com"), 1), (s("b.com"), 1)]);
+        assert_eq!(group_sites(t), vec![(s("a.com"), 1), (s("b.com"), 1)]);
+    }
+
+    #[test]
+    fn is_site_key_exactness() {
+        // the clean fast path must be byte-identical to site_key: delete
+        // matching compares site_key(&d) against keys the fast path produced
+        for d in [
+            "example.com",
+            "a.b.c",
+            "x",
+            "127.0.0.1",
+            "xn--80ak6aa92e.com",
+        ] {
+            assert!(is_site_key(d), "should be clean: {d}");
+            assert_eq!(d, site_key(d));
+        }
+        for d in [
+            ".dot.com",
+            "..double.com",
+            "UPPER.com",
+            " padded.com ",
+            "é-accented.com",
+        ] {
+            assert!(!is_site_key(d), "should be dirty: {d}");
+        }
+        // empty is trivially clean (every operation is an identity on "");
+        // the domain list never feeds empty strings to grouping anyway
+        assert!(is_site_key(""));
+        assert_eq!(site_key(""), "");
     }
 
     #[test]
