@@ -191,10 +191,14 @@
     display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap;
   }
   /* quiet keyboard hints on the left balance the version on the right: each
-     is a little glass chip with a proper keycap, and doubles as a button */
+     is a little glass chip with a proper keycap, and doubles as a button.
+     The hover fill + glow sits on a ::before layer so hovering only animates
+     opacity and transform (compositor-friendly) instead of repainting a
+     gradient and box-shadow every frame. */
   .foot-hints { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 8px; }
   .fhint {
     -webkit-appearance: none; appearance: none;
+    position: relative; isolation: isolate;
     display: inline-flex; align-items: center; gap: 6px;
     padding: 3px 9px 3px 4px; border-radius: 8px;
     background: linear-gradient(180deg, rgba(255,255,255,.045), rgba(255,255,255,.015));
@@ -202,7 +206,13 @@
     color: #8d96a1; font: 500 11px "Segoe UI", system-ui, sans-serif; letter-spacing: .1px;
     cursor: pointer;
     box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 1px 2px rgba(0,0,0,.18);
-    transition: color .16s var(--ease-std), border-color .16s var(--ease-std), background .16s var(--ease-std), transform .2s var(--ease-spring), box-shadow .2s var(--ease-std);
+    transition: color .16s var(--ease-std), transform .2s var(--ease-spring);
+  }
+  .fhint::before {
+    content: ''; position: absolute; inset: -1px; z-index: -1; border-radius: 9px; pointer-events: none;
+    background: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.025));
+    box-shadow: inset 0 0 0 1px rgba(255,240,230,.18), inset 0 1px 0 rgba(255,255,255,.08), 0 2px 8px rgba(0,0,0,.28);
+    opacity: 0; transition: opacity .16s var(--ease-std);
   }
   .fhint kbd {
     font: 600 9.5px Consolas, "Cascadia Mono", monospace; letter-spacing: .2px; line-height: 1.3;
@@ -212,14 +222,11 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 1px 0 rgba(0,0,0,.45);
     transition: color .16s var(--ease-std), border-color .16s var(--ease-std);
   }
-  .fhint:hover {
-    color: var(--bone); border-color: rgba(255,240,230,.18);
-    background: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.025));
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 2px 8px rgba(0,0,0,.28);
-    transform: translateY(-1px);
-  }
+  .fhint:hover { color: var(--bone); transform: translateY(-1px); }
+  .fhint:hover::before { opacity: 1; }
   .fhint:hover kbd { color: #fff; border-color: rgba(232,151,122,.45); }
   .fhint:active { transform: translateY(0) scale(.97); transition-duration: .05s; }
+  .fhint:active::before { opacity: .75; }
   .fhint:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   /* clickable version chip: opens the version update / What's-new screen */
   .foot-ver {
@@ -535,10 +542,10 @@
 
   <div class="foot" id="foot">
     <div class="foot-hints" role="group" aria-label="Keyboard shortcuts">
-      <button class="fhint" type="button" data-sc="newtab"><kbd>Ctrl+T</kbd><span>New tab</span></button>
-      <button class="fhint" type="button" data-sc="locate"><kbd>Ctrl+L</kbd><span>Address bar</span></button>
-      <button class="fhint" type="button" data-sc="find"><kbd>Ctrl+F</kbd><span>Find</span></button>
-      <button class="fhint" type="button" data-sc="search"><kbd>/</kbd><span>Search</span></button>
+      <button class="fhint" type="button" data-sc="newtab"><kbd>Ctrl+T</kbd>New tab</button>
+      <button class="fhint" type="button" data-sc="locate"><kbd>Ctrl+L</kbd>Address bar</button>
+      <button class="fhint" type="button" data-sc="find"><kbd>Ctrl+F</kbd>Find</button>
+      <button class="fhint" type="button" data-sc="search"><kbd>/</kbd>Search</button>
     </div>
     <button class="foot-ver" id="footVer" type="button" title="See what's new in Ferrum" aria-label="See what's new in Ferrum"></button>
   </div>
@@ -746,14 +753,17 @@
     syncClear();
   };
 
-  // footer keyboard hints double as buttons: "/" just focuses the Home search,
-  // the rest relay the same shortcut the key itself would fire
-  document.querySelectorAll('.fhint').forEach(function (b) {
-    b.addEventListener('click', function () {
+  // footer keyboard hints double as buttons ("/" focuses the Home search, the
+  // rest relay the shortcut): one delegated listener instead of four
+  var footHints = document.querySelector('.foot-hints');
+  if (footHints) {
+    footHints.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest ? e.target.closest('.fhint') : null;
+      if (!b) return;
       if (b.dataset.sc === 'search') { homeQ.focus(); return; }
       send('shortcut|' + b.dataset.sc);
     });
-  });
+  }
 
   // version in the bottom-right corner (no clock/timer any more)
   if (window.__FE_UPDATE__) {
