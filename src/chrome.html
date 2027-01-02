@@ -2221,10 +2221,14 @@
 
   // mouse wheel over the tab strip scrolls it sideways
   strip.addEventListener('wheel', function (e) {
-    if (e.deltaY !== 0 && strip.scrollWidth > strip.clientWidth) {
-      strip.scrollLeft += (e.deltaY > 0 ? 1 : -1) * 48;
-      e.preventDefault();
-    }
+    if (strip.scrollWidth <= strip.clientWidth) return;
+    // follow the actual wheel / trackpad delta (a mouse notch moves about one
+    // tab, a precision touchpad glides pixel by pixel) instead of a fixed
+    // 48 px hop per event; clamped so a hard flick never overshoots wildly
+    var d = (e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY) || e.deltaX;
+    if (!d) return;
+    strip.scrollLeft += Math.max(-240, Math.min(240, d));
+    e.preventDefault();
   }, { passive: false });
 
   // ---------- draggable tabs: reorder by dragging left / right (Chrome-style) ----------
