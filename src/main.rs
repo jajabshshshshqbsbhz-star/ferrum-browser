@@ -3410,6 +3410,9 @@ fn materialize_tab(
                         }
                         let chrome = ch_cl.borrow().clone();
                         let active = tabs_cl.borrow().active;
+                        // per-site zoom: landing on a host the user zoomed before
+                        // restores that zoom, any other host goes back to 100%
+                        let mut zoom_sync: Option<(f64, Option<Rc<WebView>>)> = None;
                         {
                             let mut ts = tabs_cl.borrow_mut();
                             if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
@@ -3425,6 +3428,11 @@ fn materialize_tab(
                                 t.is_home = false;
                                 t.internal.clear();
                                 t.offline = false; // a real page loaded (maybe after Try again)
+                                let want = site_zoom_get(arg).unwrap_or(1.0);
+                                if (want - t.zoom).abs() > 0.001 {
+                                    t.zoom = want;
+                                    zoom_sync = Some((want, t.view.clone()));
+                                }
                             }
                             drop(ts);
                             push_tabs(&ch_cl, &tabs_cl);
@@ -3467,6 +3475,21 @@ fn materialize_tab(
                                     ));
                                     push_nav_state(c, &tabs_cl, &sheet_cl);
                                 }
+                        }
+                        // per-site zoom: apply the remembered factor to the
+                        // view and keep the chip in sync (passive: 100% hides)
+                        if let Some((z, view)) = zoom_sync {
+                            if let Some(v) = view {
+                                let _ = v.zoom(z * ZOOM_BASE);
+                            }
+                            if active == id
+                                && !sheet_cl.borrow().open
+                                && let Some(c) = &chrome
+                            {
+                                let _ = c.evaluate_script(&format!(
+                                    "window.ferrumZoom && window.ferrumZoom({z:.2}, false)"
+                                ));
+                            }
                         }
                     }
                     "title" => {
@@ -4225,19 +4248,121 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
     }
 }
 
-/// Per-tab zoom in 10% steps relative to the ZOOM_BASE default (25%..300%),
+// ---- per-site zoom (%APPDATA%\ferrum\zoom.txt) ------------------------------
+// One "host<TAB>factor" line per site the user left zoomed away from 100%.
+// The factor is the relative step stored on Tab::zoom (1.20 = "120%" on the
+// zoom chip, scaled by ZOOM_BASE for the webview itself). It follows the site
+// across tabs, reloads, Back/Forward, ghost wake-ups and restarts; zooming
+// back to 100% deletes the line. Built-in pages (Home etc.) have no host and
+// are never remembered.
+
+const SITE_ZOOM_MAX: usize = 500;
+
+fn zoom_file() -> Option<std::path::PathBuf> {
+    data_file("zoom.txt")
+}
+
+/// Host key a URL's zoom is stored under; None for built-in / non-web URLs.
+fn site_zoom_key(url: &str) -> Option<String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return None;
+    }
+    host_of(url).map(|h| h.into_owned())
+}
+
+fn parse_site_zoom(raw: &str) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = Vec::new();
+    for line in raw.lines() {
+        let Some((host, f)) = line.split_once('\t') else {
+            continue;
+        };
+        let host = host.trim().to_ascii_lowercase();
+        let Ok(v) = f.trim().parse::<f64>() else {
+            continue;
+        };
+        let v = ((v * 10.0).round() / 10.0).clamp(0.25, 3.0);
+        if host.is_empty() || host.len() > 96 || (v - 1.0).abs() < 0.001 {
+            continue;
+        }
+        out.retain(|(h, _)| *h != host);
+        out.push((host, v));
+    }
+    out
+}
+
+fn format_site_zoom(entries: &[(String, f64)]) -> String {
+    let mut out = String::new();
+    for (h, v) in entries {
+        let _ = writeln!(out, "{h}\t{v:.2}");
+    }
+    out
+}
+
+/// Remembered zoom for the site a URL belongs to (None = 100%, no entry, or
+/// not a real web page).
+fn site_zoom_lookup(entries: &[(String, f64)], url: &str) -> Option<f64> {
+    let key = site_zoom_key(url)?;
+    entries.iter().find(|(h, _)| *h == key).map(|(_, v)| *v)
+}
+
+/// Record (or, at 100%, clear) a URL's site zoom in the map. Returns false for
+/// URLs that have no site (built-in pages, empty).
+fn site_zoom_store(entries: &mut Vec<(String, f64)>, url: &str, z: f64) -> bool {
+    let Some(key) = site_zoom_key(url) else {
+        return false;
+    };
+    entries.retain(|(h, _)| *h != key);
+    if (z - 1.0).abs() >= 0.001 {
+        if entries.len() >= SITE_ZOOM_MAX {
+            entries.remove(0);
+        }
+        entries.push((key, z));
+    }
+    true
+}
+
+fn site_zoom_map() -> &'static Mutex<Vec<(String, f64)>> {
+    static MAP: OnceLock<Mutex<Vec<(String, f64)>>> = OnceLock::new();
+    MAP.get_or_init(|| {
+        let raw = zoom_file()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .unwrap_or_default();
+        Mutex::new(parse_site_zoom(&raw))
+    })
+}
+
+fn site_zoom_get(url: &str) -> Option<f64> {
+    let map = site_zoom_map().lock().ok()?;
+    site_zoom_lookup(&map, url)
+}
+
+fn site_zoom_set(url: &str, z: f64) {
+    let Ok(mut map) = site_zoom_map().lock() else {
+        return;
+    };
+    if site_zoom_store(&mut map, url, z)
+        && let Some(p) = zoom_file()
+    {
+        write_atomic(&p, format_site_zoom(&map).as_bytes());
+    }
+}
+
+/// Page zoom in 10% steps relative to the ZOOM_BASE default (25%..300%),
 /// ignored while a built-in sheet covers the page. The stored (relative)
 /// factor is what the chip shows; the webview gets it scaled by ZOOM_BASE.
+/// The choice is remembered per site (zoom.txt): stepping away from 100%
+/// stores the factor for the active tab's host, Ctrl+0 clears it, and the
+/// page "url" handler applies the stored factor whenever a tab lands on it.
 fn zoom_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>, arg: &str) {
     // Ctrl+wheel fires per wheel notch: one borrow + one scan for the
     // current factor and the view together
-    let (active, cur, view) = {
+    let (active, cur, view, url) = {
         let ts = tabs.borrow();
         ts.tabs
             .iter()
             .find(|t| t.id == ts.active)
-            .map(|t| (ts.active, t.zoom, t.view.clone()))
-            .unwrap_or((ts.active, 1.0, None))
+            .map(|t| (ts.active, t.zoom, t.view.clone(), t.url.clone()))
+            .unwrap_or((ts.active, 1.0, None, String::new()))
     };
     let nz = match arg {
         "in" | "zoomin" => cur + 0.1,
@@ -4250,6 +4375,10 @@ fn zoom_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>, arg: &str) {
     }
     if let Some(t) = tabs.borrow_mut().tabs.iter_mut().find(|t| t.id == active) {
         t.zoom = nz;
+    }
+    // remember the site's zoom; Home and other built-in pages have no host
+    if !url.is_empty() {
+        site_zoom_set(&url, nz);
     }
     if let Some(c) = chrome {
         // flash=true: show every step including 100% while the user zooms;
@@ -8292,6 +8421,53 @@ mod tests {
         assert_eq!(
             closed_toast_js(None),
             "window.ferrumTabClosed && window.ferrumTabClosed(null)"
+        );
+    }
+
+    #[test]
+    fn per_site_zoom_is_remembered_by_host() {
+        // only real web pages have a site key; the www. prefix is dropped
+        assert_eq!(
+            site_zoom_key("https://www.example.com/a?b=1").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(
+            site_zoom_key("http://127.0.0.1:8096/beta").as_deref(),
+            Some("127.0.0.1")
+        );
+        assert_eq!(site_zoom_key(""), None);
+        assert_eq!(site_zoom_key("about:blank"), None);
+        assert_eq!(site_zoom_key("file:///C:/x.html"), None);
+        assert_eq!(site_zoom_key("chrome-error://chromewebdata/"), None);
+        // store / lookup / clear at 100%
+        let mut map: Vec<(String, f64)> = Vec::new();
+        assert!(site_zoom_store(&mut map, "https://example.com/a", 1.2));
+        assert!(site_zoom_store(&mut map, "https://www.rust-lang.org/", 0.8));
+        assert_eq!(
+            site_zoom_lookup(&map, "http://example.com/other"),
+            Some(1.2)
+        );
+        assert_eq!(site_zoom_lookup(&map, "https://rust-lang.org/x"), Some(0.8));
+        assert_eq!(site_zoom_lookup(&map, "https://github.com/"), None);
+        // built-in pages never touch the map
+        assert!(!site_zoom_store(&mut map, "", 1.5));
+        assert!(!site_zoom_store(&mut map, "about:blank", 1.5));
+        // back to 100% deletes the entry, leaving the other site alone
+        assert!(site_zoom_store(&mut map, "https://example.com/x", 1.0));
+        assert_eq!(site_zoom_lookup(&map, "https://example.com/"), None);
+        assert_eq!(site_zoom_lookup(&map, "https://rust-lang.org/"), Some(0.8));
+        // file round-trip + tolerance for hand-edited junk
+        assert_eq!(parse_site_zoom(&format_site_zoom(&map)), map);
+        let parsed = parse_site_zoom(
+            "www.Example.COM\t1.23\nnonsense\nx\t9.9\nwww.bing.com\t1.00\nplain\t1.2\nplain\t0.7\n",
+        );
+        assert_eq!(
+            parsed,
+            vec![
+                ("www.example.com".to_string(), 1.2),
+                ("x".to_string(), 3.0),
+                ("plain".to_string(), 0.7),
+            ]
         );
     }
 }
