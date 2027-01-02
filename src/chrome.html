@@ -219,6 +219,10 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.93); transition-duration: .05s; }
+  /* keyboard focus: the UA default is a near-black ring that vanishes on the
+     dark glass - use the same oxide ring as the toolbar buttons (inside the
+     tile so the window edge never clips it) */
+  .cell:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
   .cell .sym { font-weight: 700; font-size: 16px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
   .cell:hover .sym { transform: scale(1.12); }
   .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
@@ -1254,7 +1258,7 @@
     <button class="rail-edit" id="railEdit" type="button" title="Edit sidebar shortcuts" aria-label="Edit sidebar shortcuts" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3z"/><path d="M13.5 8.5l2 2"/></svg></button>
     <div class="rail-sep" aria-hidden="true"></div>
     <div class="rail-utils">
-      <button class="rail-util" id="railHist" title="History (Ctrl+H)" aria-label="History"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg></button>
+      <button class="rail-util" id="railHist" title="History (Ctrl+H)" aria-label="History" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg></button>
       <button class="rail-util" id="railDl" title="Downloads (Ctrl+J)" aria-label="Downloads" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg></button>
     </div>
   </div>
@@ -2977,7 +2981,11 @@
     var ct = kind === 'settings' ? 'Close settings' : 'Ferrum settings';
     if (cellEl.title !== ct) cellEl.title = ct;
     cellEl.setAttribute('aria-pressed', kind === 'settings' ? 'true' : 'false');
-    if (railHist) railHist.classList.toggle('active', kind === 'history');
+    if (railHist) {
+      railHist.classList.toggle('active', kind === 'history');
+      railHist.setAttribute('aria-pressed', kind === 'history' ? 'true' : 'false');
+      railHist.title = kind === 'history' ? 'Close History' : 'History (Ctrl+H)';
+    }
     if (railDl) {
       railDl.classList.toggle('active', kind === 'downloads');
       railDl.setAttribute('aria-pressed', kind === 'downloads' ? 'true' : 'false');
