@@ -607,7 +607,12 @@
     width: 5px; height: 5px; border-radius: 99px;
     background: var(--oxide-hi);
     box-shadow: 0 0 0 1.5px #12151a, 0 0 8px rgba(201,107,74,.55);
-    animation: tabLoadDot 1s ease-in-out infinite;
+    /* pops in with a spring, then hands over to the steady pulse */
+    animation: tabLoadIn .22s var(--ease-spring), tabLoadDot 1s ease-in-out .22s infinite;
+  }
+  @keyframes tabLoadIn {
+    from { opacity: 0; transform: scale(.2); }
+    to { opacity: .95; transform: scale(1); }
   }
   @keyframes tabLoadDot {
     0%, 100% { opacity: 1; transform: scale(1); }
@@ -844,8 +849,9 @@
     box-shadow: inset 0 1px 0 rgba(255,240,230,.07), 0 1px 3px rgba(0,0,0,.18);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .2s var(--ease-spring);
   }
-  .rail-util svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-util svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: transform .3s var(--ease-spring); }
   .rail-util:hover { color: var(--bone); border-color: rgba(255,240,230,.18); background: rgba(255,255,255,.10); transform: translateY(-1px); }
+  .rail-util:hover svg { transform: translateY(-1px) scale(1.07); }
   .rail-util:active { transform: scale(.93); }
   .rail-util.active {
     color: var(--oxide-hi); border-color: rgba(201,107,74,.42);
@@ -888,8 +894,9 @@
     color: #7e868f; background: transparent; border: none; box-shadow: none;
     transition: color .16s var(--ease-std), background .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .2s var(--ease-spring);
   }
-  .rail-edit svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-edit svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .34s var(--ease-spring); }
   .rail-edit:hover { color: var(--bone); background: rgba(255,255,255,.085); box-shadow: inset 0 0 0 1px rgba(255,240,230,.11); }
+  .rail-edit:not(.on):hover svg { transform: rotate(-14deg) scale(1.08); } /* pencil leans in to write */
   .rail-edit:active { transform: scale(.9); }
   .rail-edit.on {
     color: var(--oxide-hi); background: rgba(201,107,74,.16);

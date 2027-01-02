@@ -8716,4 +8716,27 @@ mod tests {
             assert!(s.contains(needle), "settings.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_six_tweaks_are_wired() {
+        // the tab loading bead pops in before its steady pulse, the rail pencil
+        // leans on hover (the check stays still) and the dock icons spring up,
+        // and Downloads' missing-file icon eases its desaturation
+        let ch = include_str!("chrome.html");
+        for needle in [
+            "animation: tabLoadIn .22s var(--ease-spring), tabLoadDot 1s ease-in-out .22s infinite;",
+            "@keyframes tabLoadIn {",
+            "from { opacity: 0; transform: scale(.2); }",
+            ".rail-edit svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .34s var(--ease-spring); }",
+            ".rail-edit:not(.on):hover svg { transform: rotate(-14deg) scale(1.08); } /* pencil leans in to write */",
+            ".rail-util svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: transform .3s var(--ease-spring); }",
+            ".rail-util:hover svg { transform: translateY(-1px) scale(1.07); }",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        let d = include_str!("downloads.html");
+        assert!(d.contains(
+            "transition: transform .3s var(--ease-spring), filter .28s var(--ease-std), opacity .28s var(--ease-std);"
+        ));
+    }
 }
