@@ -1305,9 +1305,10 @@
         </div>
       </div>
       <div class="modal-text">A CPU limit below 10% can make pages and video stutter. Continue anyway?</div>
+      <label class="modal-check"><input type="checkbox" id="warnNever"><span class="box" aria-hidden="true"></span><span>Don't show this warning again</span></label>
       <div class="modal-actions">
-        <button id="warnNo">Cancel</button>
-        <button id="warnYes">Continue anyway</button>
+        <button id="warnNo" type="button">Cancel</button>
+        <button id="warnYes" type="button">Continue anyway</button>
       </div>
     </div>
   </div>
@@ -3081,6 +3082,14 @@
   // fade-out has finished - otherwise the dialog overlaps the page mid-fade.
   var modalShownCb = null;
   var modalShowToken = 0;
+  // "Don't show this warning again" ticks, baked from cpu-warn.txt /
+  // autotrim-warn.txt at startup; Settings → "Show warnings again" clears
+  // both live through window.ferrumWarningsOn().
+  var WARN_DISMISSED = { cpu: !{{CPU_WARN}}, at: !{{AUTOTRIM_WARN}} };
+  window.ferrumWarningsOn = function () {
+    WARN_DISMISSED.cpu = false;
+    WARN_DISMISSED.at = false;
+  };
   window.ferrumModalShown = function () {
     if (modalShownCb) { var f = modalShownCb; modalShownCb = null; f(); }
   };
@@ -3108,27 +3117,34 @@
     setTimeout(function () { send('win|modal0'); if (onClosed) onClosed(); }, 195);
   }
 
-  // CPU limit - 10% is the lowest allowed; going under asks first
+  // CPU limit - 10% is the lowest allowed; going under asks first (the
+  // warning can be permanently silenced with its "Don't show this warning
+  // again" tick; Settings → Show warnings again re-enables it)
   (function () {
     var sw = document.getElementById('cpuSw');
     var row = document.getElementById('cpuRow');
     var slider = document.getElementById('cpuSlider');
     var out = document.getElementById('cpuOut');
     var modal = document.getElementById('warnModal');
+    var warnNever = document.getElementById('warnNever');
     var on = false;
     var allowedBelow10 = false;
+    function lowAllowed() { return allowedBelow10 || WARN_DISMISSED.cpu; }
     // clicking the dimmed backdrop cancels, like any dialog (Esc is handled globally)
     modal.addEventListener('click', function (e) { if (e.target === modal) document.getElementById('warnNo').click(); });
-    // keep Tab between the two dialog buttons while it is open
+    // keep Tab cycling through the dialog's checkbox and buttons while it is open
     modal.addEventListener('keydown', function (e) {
       if (e.key !== 'Tab' || !modal.classList.contains('show')) return;
-      var no = document.getElementById('warnNo'), yes = document.getElementById('warnYes');
-      if (e.shiftKey && document.activeElement === no) { e.preventDefault(); yes.focus(); }
-      else if (!e.shiftKey && document.activeElement === yes) { e.preventDefault(); no.focus(); }
+      var f = modal.querySelectorAll('button, input');
+      if (!f.length) return;
+      var first = f[0], last = f[f.length - 1];
+      if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
     });
 
     var hint = document.getElementById('cpuHint');
     function showWarn() {
+      if (warnNever) warnNever.checked = false;
       openModal(modal, function () {
         var no = document.getElementById('warnNo');
         if (no) no.focus(); // keyboard lands on the safe choice
@@ -3156,13 +3172,13 @@
     function apply() {
       if (!on) { LIM_ON.cpu = false; send('limit|cpu:off'); return; }
       var v = +slider.value;
-      if (v < 10 && !allowedBelow10) return; // held until confirmed
+      if (v < 10 && !lowAllowed()) return; // held until confirmed
       LIM_ON.cpu = true;
       send('limit|cpu:' + v);
     }
     function toggle() {
-      // switching ON while slider is under 10% asks first
-      if (!on && +slider.value < 10 && !allowedBelow10) { showWarn(); return; }
+      // switching ON while slider is under 10% asks first (unless silenced)
+      if (!on && +slider.value < 10 && !lowAllowed()) { showWarn(); return; }
       on = !on; render(); apply();
     }
     sw.onclick = toggle;
@@ -3171,13 +3187,14 @@
       var v = +slider.value;
       if (v >= 10) allowedBelow10 = false;
       render();
-      if (v >= 10 || allowedBelow10) apply();
+      if (v >= 10 || lowAllowed()) apply();
     };
     slider.onchange = function () {
       var v = +slider.value;
-      if (v < 10 && !allowedBelow10) showWarn();
+      if (v < 10 && !lowAllowed()) showWarn();
     };
     document.getElementById('warnYes').onclick = function () {
+      if (warnNever && warnNever.checked) { WARN_DISMISSED.cpu = true; send('cpuwarn|off'); }
       allowedBelow10 = true;
       on = true;
       hideWarn();
@@ -3207,7 +3224,6 @@
     var hint = document.getElementById('atHint');
     var delaySel = document.getElementById('atDelay');
     var modal = document.getElementById('atWarnModal');
-    var warnDismissed = !{{AUTOTRIM_WARN}};
     var warnNever = document.getElementById('atWarnNever');
     var on = false;
     var hintTimer = 0;
@@ -3260,7 +3276,7 @@
     }
     function toggle() {
       if (!on) {
-        if (!warnDismissed) { showWarn(); return; }
+        if (!WARN_DISMISSED.at) { showWarn(); return; }
         on = true; render(); apply(); return;
       }
       on = false; render(); apply();
@@ -3276,7 +3292,7 @@
       send('limit|atdelay:' + delaySel.value);
     };
     document.getElementById('atWarnYes').onclick = function () {
-      if (warnNever && warnNever.checked) { warnDismissed = true; send('atwarn|off'); }
+      if (warnNever && warnNever.checked) { WARN_DISMISSED.at = true; send('atwarn|off'); }
       on = true; hideWarn(); render(); apply();
     };
     document.getElementById('atWarnNo').onclick = function () {

@@ -521,7 +521,15 @@ fn main() -> wry::Result<()> {
             ("RAIL_ORDER", rail_order.as_str()),
             (
                 "AUTOTRIM_WARN",
-                if autotrim_warn_enabled() {
+                if warn_flag_enabled("autotrim-warn.txt") {
+                    "true"
+                } else {
+                    "false"
+                },
+            ),
+            (
+                "CPU_WARN",
+                if warn_flag_enabled("cpu-warn.txt") {
                     "true"
                 } else {
                     "false"
@@ -630,8 +638,9 @@ fn main() -> wry::Result<()> {
                         }
                         // sidebar pencil edit mode: remember the shortcut order
                         "railorder" => save_rail_order(arg),
-                        // "Don't show this warning again" on the Auto trim prompt
-                        "atwarn" => dismiss_autotrim_warn(),
+                        // "Don't show this warning again" ticks on the CPU / Auto trim prompts
+                        "atwarn" => dismiss_warn("autotrim-warn.txt"),
+                        "cpuwarn" => dismiss_warn("cpu-warn.txt"),
                         "nav" => {
                             if sheet_ch.borrow().open {
                                 // typing a URL / Home while a sheet is open: close
@@ -2780,6 +2789,17 @@ fn ensure_sheet_view(
                         broadcast_setting(&sheet_cl);
                         if arg.starts_with("engine:") {
                             broadcast_engine(&tabs_cl);
+                        }
+                    }
+                    // Settings → "Show warnings again": re-enable the CPU limit
+                    // and Auto trim prompts (deletes their dismissed flags and
+                    // clears the live ticks in the chrome layer)
+                    "warns" => {
+                        reset_warnings();
+                        if let Some(c) = &chrome {
+                            let _ = c.evaluate_script(
+                                "window.ferrumWarningsOn && window.ferrumWarningsOn()",
+                            );
                         }
                     }
                     "histdel" => remove_history(arg),
@@ -5829,26 +5849,35 @@ fn save_rail_order(arg: &str) {
     }
 }
 
-// ---- Auto trim warning (%APPDATA%\ferrum\autotrim-warn.txt) --------------
-// Written as "off" when the user ticks "Don't show this warning again" on the
-// Auto trim prompt; missing or any other text keeps the warning on.
+// ---- warning prompt acknowledgements (autotrim-warn.txt / cpu-warn.txt) ---
+// Written as "off" when the user ticks "Don't show this warning again" on a
+// prompt; missing or any other text keeps the warning on. Settings → "Show
+// warnings again" deletes both files and re-enables the prompts live.
 
-fn autotrim_warn_file() -> Option<std::path::PathBuf> {
-    data_file("autotrim-warn.txt")
+fn warn_flag_file(name: &str) -> Option<std::path::PathBuf> {
+    data_file(name)
 }
 
-fn autotrim_warn_enabled_from(raw: Option<&str>) -> bool {
+fn warn_flag_enabled_from(raw: Option<&str>) -> bool {
     raw.map(|t| t.trim() != "off").unwrap_or(true)
 }
 
-fn autotrim_warn_enabled() -> bool {
-    let raw = autotrim_warn_file().and_then(|p| std::fs::read_to_string(p).ok());
-    autotrim_warn_enabled_from(raw.as_deref())
+fn warn_flag_enabled(name: &str) -> bool {
+    let raw = warn_flag_file(name).and_then(|p| std::fs::read_to_string(p).ok());
+    warn_flag_enabled_from(raw.as_deref())
 }
 
-fn dismiss_autotrim_warn() {
-    if let Some(p) = autotrim_warn_file() {
+fn dismiss_warn(name: &str) {
+    if let Some(p) = warn_flag_file(name) {
         write_atomic(&p, b"off");
+    }
+}
+
+fn reset_warnings() {
+    for name in ["autotrim-warn.txt", "cpu-warn.txt"] {
+        if let Some(p) = warn_flag_file(name) {
+            let _ = std::fs::remove_file(p);
+        }
     }
 }
 
@@ -7049,6 +7078,7 @@ mod tests {
                 ("SHADER_ALLOWED", "false"),
                 ("RAIL_ORDER", "[]"),
                 ("AUTOTRIM_WARN", "true"),
+                ("CPU_WARN", "true"),
             ],
         );
         assert!(
@@ -7093,10 +7123,10 @@ mod tests {
 
     #[test]
     fn autotrim_warning_stays_on_until_ticked_off() {
-        assert!(autotrim_warn_enabled_from(None));
-        assert!(autotrim_warn_enabled_from(Some("")));
-        assert!(autotrim_warn_enabled_from(Some("on")));
-        assert!(!autotrim_warn_enabled_from(Some("off")));
-        assert!(!autotrim_warn_enabled_from(Some(" off \n")));
+        assert!(warn_flag_enabled_from(None));
+        assert!(warn_flag_enabled_from(Some("")));
+        assert!(warn_flag_enabled_from(Some("on")));
+        assert!(!warn_flag_enabled_from(Some("off")));
+        assert!(!warn_flag_enabled_from(Some(" off \n")));
     }
 }

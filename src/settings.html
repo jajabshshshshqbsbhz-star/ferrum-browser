@@ -706,6 +706,18 @@
         </div>
         <div class="row">
           <div class="txt">
+            <div class="t">Warning prompts</div>
+            <div class="s">Bring back the CPU limit and Auto trim warnings if you ticked "Don't show this warning again".</div>
+          </div>
+          <div class="ctl">
+            <button class="btn" id="warnsBtn">
+              <svg viewBox="0 0 24 24"><path d="M12 4.5l9 15.5H3z"/><path d="M12 10v4"/><circle cx="12" cy="16.6" r=".6"/></svg>
+              Show warnings again
+            </button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="txt">
             <div class="t">Restart Ferrum</div>
             <div class="s">Relaunch to apply GPU acceleration and other startup options - your open tabs come back.</div>
           </div>
@@ -1162,6 +1174,23 @@
   // ---- actions ----
   document.getElementById('openHistory').onclick = function () { send('nav|history'); };
   document.getElementById('openFe').onclick = function () { send('openpanel|'); };
+  // "Show warnings again": clears the dismissed ticks on the CPU limit and
+  // Auto trim prompts (Rust deletes the flag files and re-enables them live)
+  var warnsBtn = document.getElementById('warnsBtn');
+  if (warnsBtn) {
+    var warnsHtml = warnsBtn.innerHTML;
+    var warnsTimer = 0;
+    warnsBtn.onclick = function () {
+      send('warns|reset');
+      clearTimeout(warnsTimer);
+      warnsBtn.disabled = true;
+      warnsBtn.textContent = 'Warnings are on';
+      warnsTimer = setTimeout(function () {
+        warnsBtn.innerHTML = warnsHtml;
+        warnsBtn.disabled = false;
+      }, 1800);
+    };
+  }
   document.getElementById('openDownloads').onclick = function () { send('nav|downloads'); };
   document.getElementById('openGitHub').onclick = function () {
     send('nav|https://github.com/jajabshshshshqbsbhz-star/ferrum');
