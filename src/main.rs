@@ -684,7 +684,11 @@ fn main() -> wry::Result<()> {
                             }
                         }
                         "tab" => {
-                            let res: Result<(), ()> = if arg == "new" {
+                            let res: Result<(), ()> = if arg == "prewarm" {
+                                // hover / focus intent on the + button: build the
+                                // spare Home tab now so the click is instant
+                                proxy_ch.send_event(Msg::PrewarmTab).map_err(|_| ())
+                            } else if arg == "new" {
                                 proxy_ch.send_event(Msg::TabNew).map_err(|_| ())
                             } else if arg == "reopen" {
                                 proxy_ch.send_event(Msg::ReopenClosed).map_err(|_| ())

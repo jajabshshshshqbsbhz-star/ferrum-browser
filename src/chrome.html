@@ -58,7 +58,10 @@
   .ambient {
     position: fixed; inset: 0; z-index: 0; display: none; overflow: hidden;
     background: #101216; pointer-events: none;
+    /* crossfades out over the WebGL shader when the glow takes over */
+    opacity: 1; transition: opacity .38s var(--ease-std);
   }
+  body.ambient-fade .ambient { opacity: 0; }
   .ambient::before, .ambient::after {
     content: ''; position: absolute; border-radius: 50%; will-change: transform;
   }
@@ -1595,13 +1598,46 @@
   // Settings -> Home glow is baked in at load ({{SHADER_ALLOWED}}) and follows
   // stats.shader live afterwards. Off forces the cheap CSS ambient even on Home.
   var shaderAllowed = {{SHADER_ALLOWED}};
+  // Building the WebGL context + compiling the shader blocks the renderer's
+  // main thread for ~470-750 ms (first context: GPU channel + ANGLE compile).
+  // Doing that inside this startup script delayed the first paint and the
+  // window reveal by the same amount, so it is deferred until after the first
+  // frame (chrome UI + the cheap CSS ambient) is on screen.
+  var shaderPending = shaderAllowed;
+  var ambFadeTimer = 0;
   function applyPageFx() {
-    var shaderWanted = isHomePage && shaderAllowed;
+    var shaderWanted = isHomePage && shaderAllowed && !shaderPending;
+    if (shaderPending) {
+      // startup placeholder: ambient behind the chrome until the deferred boot
+      clearTimeout(ambFadeTimer);
+      document.body.classList.remove('ambient-fade');
+      shaderApi.setPage(false);
+      document.body.classList.toggle('ambient-on', isHomePage);
+      return;
+    }
+    var wasAmbient = document.body.classList.contains('ambient-on');
     shaderApi.setPage(shaderWanted);
     // The CSS ambient shows only on Home when the shader isn't running. On
     // every other page it sits behind the opaque page / sheet webview, so
     // animating it there was pure GPU work for an invisible background.
-    document.body.classList.toggle('ambient-on', isHomePage && !shaderWanted);
+    var wantAmbient = isHomePage && !shaderWanted;
+    if (wantAmbient) {
+      clearTimeout(ambFadeTimer);
+      document.body.classList.remove('ambient-fade');
+      document.body.classList.add('ambient-on');
+    } else if (shaderWanted && wasAmbient && isHomePage) {
+      // The glow is taking over from the CSS ambient (startup boot, or Home
+      // glow toggled back on): the shader is drawn underneath now - fade the
+      // ambient out over it instead of cutting backgrounds in one frame.
+      clearTimeout(ambFadeTimer);
+      document.body.classList.add('ambient-fade');
+      ambFadeTimer = setTimeout(function () {
+        document.body.classList.remove('ambient-on', 'ambient-fade');
+      }, 420);
+    } else {
+      clearTimeout(ambFadeTimer);
+      document.body.classList.remove('ambient-on', 'ambient-fade');
+    }
   }
 
   // Start in Home mode right away (Ferrum always opens on Home). Rust's
@@ -2382,6 +2418,13 @@
   prewarmSheet(cellEl);
   prewarmSheet(dlBtn);
   prewarmSheet(document.getElementById('histBtn'));
+  // Hover / focus on the + button: quietly build the spare Home tab so the
+  // click opens it in ~13 ms even after the idle sweep dropped the spare.
+  var newtabBtn = document.getElementById('newtab');
+  if (newtabBtn) {
+    newtabBtn.addEventListener('pointerenter', function () { send('tab|prewarm'); });
+    newtabBtn.addEventListener('focus', function () { send('tab|prewarm'); });
+  }
 
   // ---------- find in page (Ctrl+F) ----------
   var findbar = document.getElementById('findbar');
@@ -3053,6 +3096,17 @@
   // full layout push so the first paint already has the tab strip, address
   // bar and Home/web mode in sync even on a cold start.
   send('ready|');
+  if (shaderAllowed) {
+    // After the first painted frame: boot the WebGL glow (blocks ~0.5 s once)
+    // and swap it in behind the chrome. rAF runs before the paint, the timer
+    // after it - so the UI + ambient reach the screen first.
+    requestAnimationFrame(function () {
+      setTimeout(function () {
+        shaderPending = false;
+        applyPageFx();
+      }, 0);
+    });
+  }
 })();
 </script>
 </body>
