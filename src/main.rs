@@ -485,8 +485,40 @@ fn main() -> wry::Result<()> {
 
     // tao's with_window_icon only sets the SMALL icon; the taskbar button
     // uses the BIG icon → with_taskbar_icon (Windows extension trait).
+    // Window geometry is remembered across runs (window.txt): the last normal
+    // rect and whether the window was maximized. Saved values are physical
+    // pixels; fit_window_geom() keeps them on an attached monitor so a
+    // disconnected display can never leave the window off-screen.
+    let monitors: Vec<(i32, i32, u32, u32)> = event_loop
+        .available_monitors()
+        .map(|m| {
+            let p = m.position();
+            let s = m.size();
+            (p.x, p.y, s.width, s.height)
+        })
+        .collect();
+    let sf = event_loop
+        .primary_monitor()
+        .map(|m| m.scale_factor())
+        .unwrap_or(1.0);
+    let (min_w, min_h) = ((720.0 * sf).round() as u32, (480.0 * sf).round() as u32);
+    // default size: the familiar 1380x860 window, shrunk to fit a smaller display
+    let mut def_w = (1380.0 * sf).round() as u32;
+    let mut def_h = (860.0 * sf).round() as u32;
+    if let Some(pm) = event_loop.primary_monitor() {
+        let s = pm.size();
+        def_w = def_w.min(s.width);
+        def_h = def_h.min(s.height);
+    }
+    let saved_geom = window_geom_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|t| parse_window_geom(&t));
+    let fitted: Option<((i32, i32, u32, u32), bool)> = saved_geom.and_then(|(x, y, w, h, max)| {
+        fit_window_geom((x, y, w, h), &monitors, min_w, min_h).map(|r| (r, max))
+    });
+
     let fe_icon = tao::window::Icon::from_rgba(ICON_RGBA.to_vec(), 32, 32).ok();
-    let window = tao::window::WindowBuilder::new()
+    let mut builder = tao::window::WindowBuilder::new()
         .with_title("Ferrum")
         .with_window_icon(fe_icon.clone())
         .with_taskbar_icon(fe_icon)
@@ -495,11 +527,23 @@ fn main() -> wry::Result<()> {
         // and a visible window during that time is an empty frame. ChromeReady
         // (or the EnsureShown fallback) shows it the moment the UI has painted.
         .with_visible(false)
-        // slightly wider default window (1400-class outer width, same height)
-        .with_inner_size(tao::dpi::LogicalSize::new(1380.0, 860.0))
-        .with_min_inner_size(tao::dpi::LogicalSize::new(720.0, 480.0))
-        .build(&event_loop)
-        .expect("create window");
+        .with_min_inner_size(tao::dpi::LogicalSize::new(720.0, 480.0));
+    match fitted {
+        Some(((x, y, w, h), max)) => {
+            builder = builder
+                .with_inner_size(tao::dpi::PhysicalSize::new(w, h))
+                .with_position(tao::dpi::PhysicalPosition::new(x, y));
+            // applied when the window is revealed (maximizing a hidden window
+            // would show it before the chrome layer has painted)
+            WIN_START_MAX.store(max, Ordering::Relaxed);
+        }
+        None => {
+            // slightly wider default window (1400-class outer width, same height)
+            builder = builder.with_inner_size(tao::dpi::PhysicalSize::new(def_w, def_h));
+        }
+    }
+    let window = builder.build(&event_loop).expect("create window");
+    remember_window_geom(&window);
 
     // DWM was cross-fading the window when it was hidden/closed: the dark
     // last frame lingered ~70 ms and then faded to whatever window sat behind
@@ -1220,16 +1264,14 @@ fn main() -> wry::Result<()> {
                 // first paint is ready: reveal the window (hidden since creation
                 // so nothing empty is ever shown) and hand it keyboard focus
                 if !window.is_visible() && !CLOSING_DOWN.load(Ordering::Relaxed) {
-                    window.set_visible(true);
-                    window.set_focus();
+                    reveal_window(&window);
                 }
             }
             Event::UserEvent(Msg::EnsureShown) => {
                 // safety net: if the chrome layer never reports ready, show the
                 // window anyway instead of leaving the app invisible
                 if !window.is_visible() && !CLOSING_DOWN.load(Ordering::Relaxed) {
-                    window.set_visible(true);
-                    window.set_focus();
+                    reveal_window(&window);
                 }
             }
             Event::UserEvent(Msg::Panel(open)) => {
@@ -2115,6 +2157,7 @@ fn main() -> wry::Result<()> {
                 event: WindowEvent::Resized(size),
                 ..
             } => {
+                remember_window_geom(&window);
                 tabs_run.borrow_mut().win = (size.width, size.height);
                 let _ = chrome_run.set_bounds(Rect {
                     position: PhysicalPosition::new(0.0, 0.0).into(),
@@ -2131,6 +2174,12 @@ fn main() -> wry::Result<()> {
                         maximized, fs
                     ));
                 }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Moved(_),
+                ..
+            } => {
+                remember_window_geom(&window);
             }
             Event::WindowEvent {
                 event: WindowEvent::CloseRequested,
@@ -2183,6 +2232,8 @@ fn begin_close(
     chrome_slot: &Shared<Option<Rc<WebView>>>,
     job: &Rc<HANDLE>,
 ) {
+    // remember where the window lived (and if it was maximized) for next time
+    save_window_geom(window);
     window.set_visible(false);
     if CLOSING_DOWN.swap(true, Ordering::Relaxed) {
         return;
@@ -4763,6 +4814,114 @@ fn data_file(name: &str) -> Option<std::path::PathBuf> {
 
 fn session_file() -> Option<std::path::PathBuf> {
     data_file("session.tsv")
+}
+
+// ---- window geometry (last normal rect + maximized state) ----------------
+/// Last normal-state outer position + inner size seen by the resize / move
+/// handlers. A maximized (or fullscreen) window reports the screen-covering
+/// rect itself, so the rect to restore is tracked while the window is normal.
+static WIN_NORMAL: Mutex<Option<(i32, i32, u32, u32)>> = Mutex::new(None);
+/// Set at startup when the saved window was maximized; applied on reveal.
+static WIN_START_MAX: AtomicBool = AtomicBool::new(false);
+
+fn window_geom_file() -> Option<std::path::PathBuf> {
+    data_file("window.txt")
+}
+
+/// Parse window.txt (`x=`, `y=`, `w=`, `h=`, `max=0|1`); None if anything is
+/// missing or malformed, so a hand-edited file can only fall back to defaults.
+fn parse_window_geom(text: &str) -> Option<(i32, i32, u32, u32, bool)> {
+    let (mut x, mut y, mut w, mut h) = (None, None, None, None);
+    let mut max = false;
+    for line in text.lines() {
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let v = v.trim();
+        match k.trim() {
+            "x" => x = v.parse::<i32>().ok(),
+            "y" => y = v.parse::<i32>().ok(),
+            "w" => w = v.parse::<u32>().ok(),
+            "h" => h = v.parse::<u32>().ok(),
+            "max" => max = v == "1",
+            _ => {}
+        }
+    }
+    Some((x?, y?, w?, h?, max))
+}
+
+/// Clamp a saved rect onto the monitor it overlapped most: size at least the
+/// window minimum and at most that monitor's size, position fully inside it.
+/// None when the rect doesn't touch any monitor (it lived on a display that is
+/// no longer attached), so startup falls back to the default placement.
+fn fit_window_geom(
+    (x, y, w, h): (i32, i32, u32, u32),
+    monitors: &[(i32, i32, u32, u32)],
+    min_w: u32,
+    min_h: u32,
+) -> Option<(i32, i32, u32, u32)> {
+    let (x1, y1, x2, y2) = (x as i64, y as i64, x as i64 + w as i64, y as i64 + h as i64);
+    let mut best: Option<((i32, i32, u32, u32), i64)> = None;
+    for &m in monitors {
+        let (mx, my, mw, mh) = m;
+        let ox = x2.min(mx as i64 + mw as i64) - x1.max(mx as i64);
+        let oy = y2.min(my as i64 + mh as i64) - y1.max(my as i64);
+        if ox <= 0 || oy <= 0 {
+            continue;
+        }
+        let area = ox * oy;
+        if best.is_none_or(|(_, a)| area > a) {
+            best = Some((m, area));
+        }
+    }
+    let (mx, my, mw, mh) = best?.0;
+    let w = w.clamp(min_w.min(mw), mw);
+    let h = h.clamp(min_h.min(mh), mh);
+    let x = x1.clamp(mx as i64, mx as i64 + mw as i64 - w as i64) as i32;
+    let y = y1.clamp(my as i64, my as i64 + mh as i64 - h as i64) as i32;
+    Some((x, y, w, h))
+}
+
+/// Keep the latest normal-state rect; maximized / fullscreen sizes are ignored.
+fn remember_window_geom(window: &tao::window::Window) {
+    if window.is_maximized() || window.fullscreen().is_some() {
+        return;
+    }
+    let Ok(pos) = window.outer_position() else {
+        return;
+    };
+    let size = window.inner_size();
+    if size.width < 200 || size.height < 150 {
+        return;
+    }
+    *WIN_NORMAL.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some((pos.x, pos.y, size.width, size.height));
+}
+
+/// Write the geometry on close: the remembered normal rect plus whether the
+/// window is maximized right now.
+fn save_window_geom(window: &tao::window::Window) {
+    let maxed = window.is_maximized() && window.fullscreen().is_none();
+    let rect = *WIN_NORMAL.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((x, y, w, h)) = rect else {
+        return;
+    };
+    let Some(p) = window_geom_file() else {
+        return;
+    };
+    let text = format!("x={x}\ny={y}\nw={w}\nh={h}\nmax={}\n", u8::from(maxed));
+    write_atomic(&p, text.as_bytes());
+}
+
+/// First reveal after startup: a window that closed maximized reopens
+/// maximized, applied together with the reveal (maximizing a hidden window
+/// would show it before the chrome layer has painted).
+fn reveal_window(window: &tao::window::Window) {
+    if WIN_START_MAX.swap(false, Ordering::Relaxed) {
+        window.set_maximized(true);
+    }
+    window.set_visible(true);
+    window.set_focus();
 }
 
 /// Append every panic to %APPDATA%\ferrum\panic.log: the release exe has no
@@ -7854,6 +8013,55 @@ mod tests {
         assert_eq!(
             new_window_target("blob:https://example.com/x"),
             NewWindowTarget::Ignore
+        );
+    }
+
+    #[test]
+    fn window_geometry_is_parsed_and_clamped_to_a_monitor() {
+        assert_eq!(
+            parse_window_geom("x=120\ny=80\nw=1000\nh=640\nmax=1\n"),
+            Some((120, 80, 1000, 640, true))
+        );
+        assert_eq!(
+            parse_window_geom("x=-1500\ny=0\nw=1200\nh=800\n"),
+            Some((-1500, 0, 1200, 800, false))
+        );
+        // missing or broken fields fall back to the default placement
+        assert_eq!(parse_window_geom("x=1\ny=2\nw=3\n"), None);
+        assert_eq!(parse_window_geom("garbage"), None);
+        assert_eq!(parse_window_geom(""), None);
+
+        let mons = [(0, 0, 2560, 1440), (-1920, 0, 1920, 1080)];
+        // inside the primary monitor: kept as saved
+        assert_eq!(
+            fit_window_geom((120, 80, 1000, 640), &mons, 720, 480),
+            Some((120, 80, 1000, 640))
+        );
+        // on the secondary monitor to the left: kept there
+        assert_eq!(
+            fit_window_geom((-1500, 100, 1200, 800), &mons, 720, 480),
+            Some((-1500, 100, 1200, 800))
+        );
+        // display gone (rect only overlapped the secondary): default placement
+        assert_eq!(
+            fit_window_geom((-1500, 100, 1200, 800), &mons[..1], 720, 480),
+            None
+        );
+        assert_eq!(fit_window_geom((100, 100, 800, 600), &[], 720, 480), None);
+        // bigger than the monitor: capped to the monitor
+        assert_eq!(
+            fit_window_geom((0, 0, 3000, 2000), &mons, 720, 480),
+            Some((0, 0, 2560, 1440))
+        );
+        // hanging off the right edge: slid back fully inside
+        assert_eq!(
+            fit_window_geom((2000, 100, 1200, 800), &mons, 720, 480),
+            Some((1360, 100, 1200, 800))
+        );
+        // smaller than the minimum: grown to the minimum
+        assert_eq!(
+            fit_window_geom((10, 10, 300, 200), &mons, 720, 480),
+            Some((10, 10, 720, 480))
         );
     }
 
