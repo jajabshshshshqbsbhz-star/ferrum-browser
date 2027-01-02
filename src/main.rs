@@ -157,6 +157,13 @@ enum Msg {
     /// dropped and rebuilt so the site's renderer exits right away (no
     /// lingering GitHub process after pressing Home).
     NavInternal(String),
+    /// A tab's web navigation failed (refused, DNS, timeout, ...): show the
+    /// built-in offline page in that tab instead of the engine's error document.
+    NavFailed {
+        id: u64,
+        url: String,
+        status: i32,
+    },
     /// Navigate the active tab to a URL (or Home) and close the sheet.
     SheetNav(String),
     /// Reload whichever built-in page the sheet is showing.
@@ -229,6 +236,10 @@ struct Tab {
     /// built-in page shown in this tab: "home", "history", "settings",
     /// "downloads" or ""
     internal: String,
+    /// the built-in "can't reach this site" page is showing (the last web
+    /// navigation failed): Reload / Try again retries `url` instead of
+    /// reloading the offline document
+    offline: bool,
     /// page zoom factor relative to ZOOM_BASE (Ctrl+/-/0 and Ctrl+wheel) -
     /// survives ghosting, applied on materialize
     zoom: f64,
@@ -1532,6 +1543,60 @@ fn main() -> wry::Result<()> {
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 focus_visible(&chrome_run, &tabs_run, &sheet_run);
             }
+            Event::UserEvent(Msg::NavFailed { id, url, status }) => {
+                // A web navigation failed (refused, DNS, timeout, ...). Show
+                // Ferrum's offline page in the tab instead of WebView2's default
+                // error document, and give the tab the real address + title now
+                // (the error document never reports either, which left the tab
+                // labelled with the previous page and kept the visit out of history).
+                let view = {
+                    let mut ts = tabs_run.borrow_mut();
+                    match ts.tabs.iter_mut().find(|t| t.id == id) {
+                        // ignore spare tabs and tabs that already moved on to a
+                        // built-in page (a late failure from the dropped view)
+                        Some(t) if !t.spare && t.internal.is_empty() => {
+                            let host = host_of(&url)
+                                .map(std::borrow::Cow::into_owned)
+                                .unwrap_or_else(|| url.clone());
+                            t.url = url.clone();
+                            t.title = host;
+                            t.hist_url = url.clone(); // failed loads never enter history
+                            t.is_home = false;
+                            t.offline = true;
+                            t.view.clone()
+                        }
+                        _ => None,
+                    }
+                };
+                if let Some(v) = view {
+                    apply_view_surface(&v, "");
+                    let _ = v.load_html(&offline_page_html(&url, status));
+                    push_tabs(&chrome_slot_run, &tabs_run);
+                    save_session(&tabs_run);
+                    if tabs_run.borrow().active == id {
+                        let (u, internal) = tabs_run
+                            .borrow()
+                            .tabs
+                            .iter()
+                            .find(|t| t.id == id)
+                            .map(|t| (t.url.clone(), t.internal.clone()))
+                            .unwrap_or_default();
+                        let sheet_open = sheet_run.borrow().open;
+                        let mode = if !sheet_open && internal == "home" {
+                            "home"
+                        } else {
+                            "web"
+                        };
+                        let _ = chrome_run.evaluate_script(&format!(
+                            "window.ferrumUrl && window.ferrumUrl(\"{}\");window.ferrumBookmarkState && window.ferrumBookmarkState({});window.ferrumPage && window.ferrumPage(\"{}\");",
+                            js_str(&u),
+                            is_bookmarked(&u),
+                            mode
+                        ));
+                        push_nav_state(&chrome_run, &tabs_run, &sheet_run);
+                    }
+                }
+            }
             Event::UserEvent(Msg::SheetNav(url)) => {
                 // close the sheet, then go to the URL (or built-in page) in the
                 // active tab - exactly like clicking a link
@@ -2153,6 +2218,100 @@ unsafe fn stop_webview(v: &WebView) -> bool {
     }
 }
 
+/// Watch a tab view's WebView2 `NavigationCompleted` event: a failed web
+/// navigation (refused, DNS, timeout, ...) is sent to the event loop as
+/// `Msg::NavFailed` so the tab can show Ferrum's own offline page rather than
+/// the engine's default error document (which is light-themed, carries a white
+/// scrollbar and never reports a URL or title, leaving the tab stale).
+fn watch_nav_failures(view: &WebView, id: u64, proxy: tao::event_loop::EventLoopProxy<Msg>) {
+    use std::cell::Cell;
+    use webview2_com::Microsoft::Web::WebView2::Win32::{
+        COREWEBVIEW2_WEB_ERROR_STATUS, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED,
+        ICoreWebView2, ICoreWebView2NavigationCompletedEventArgs,
+        ICoreWebView2NavigationStartingEventArgs,
+    };
+    use webview2_com::{NavigationCompletedEventHandler, NavigationStartingEventHandler};
+    use windows_core::{BOOL, PWSTR};
+    use wry::WebViewExtWindows;
+
+    let core = match unsafe { view.controller().CoreWebView2() } {
+        Ok(c) => c,
+        Err(_) => return,
+    };
+    // latest started navigation: a completion whose NavigationId was already
+    // superseded by a newer navigation (Home button, another URL, Back) is
+    // stale and must not paint the offline page over the new page
+    let latest: Rc<Cell<u64>> = Rc::new(Cell::new(0));
+    let latest_start = latest.clone();
+    let start_handler = NavigationStartingEventHandler::create(Box::new(
+        move |_sender: Option<ICoreWebView2>,
+              args: Option<ICoreWebView2NavigationStartingEventArgs>|
+              -> windows_core::Result<()> {
+            if let Some(args) = args {
+                let mut nid = 0u64;
+                if unsafe { args.NavigationId(&mut nid) }.is_ok() {
+                    latest_start.set(nid);
+                }
+            }
+            Ok(())
+        },
+    ));
+    let handler = NavigationCompletedEventHandler::create(Box::new(
+        move |sender: Option<ICoreWebView2>,
+              args: Option<ICoreWebView2NavigationCompletedEventArgs>|
+              -> windows_core::Result<()> {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut ok = BOOL::default();
+            if unsafe { args.IsSuccess(&mut ok) }.is_err() || ok.as_bool() {
+                return Ok(());
+            }
+            let mut status = COREWEBVIEW2_WEB_ERROR_STATUS(0);
+            let _ = unsafe { args.WebErrorStatus(&mut status) };
+            // a new navigation / Stop cancels the old one: not a real failure
+            if status == COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED {
+                return Ok(());
+            }
+            let mut nid = 0u64;
+            let _ = unsafe { args.NavigationId(&mut nid) };
+            if nid != latest.get() {
+                return Ok(());
+            }
+            // the failed URL comes from the sender (the tab's own url has not
+            // been updated: the error document never reports one)
+            let mut url = String::new();
+            if let Some(sender) = sender {
+                let mut p = PWSTR::null();
+                if unsafe { sender.Source(&mut p) }.is_ok() && !p.is_null() {
+                    if let Ok(s) = unsafe { p.to_string() } {
+                        url = s;
+                    }
+                    unsafe {
+                        windows_sys::Win32::System::Com::CoTaskMemFree(
+                            p.0 as *const core::ffi::c_void,
+                        );
+                    }
+                }
+            }
+            if url.starts_with("http://") || url.starts_with("https://") {
+                let _ = proxy.send_event(Msg::NavFailed {
+                    id,
+                    url,
+                    status: status.0,
+                });
+            }
+            Ok(())
+        },
+    ));
+    let mut t_start = 0;
+    let mut t_done = 0;
+    unsafe {
+        let _ = core.add_NavigationStarting(&start_handler, &mut t_start);
+        let _ = core.add_NavigationCompleted(&handler, &mut t_done);
+    }
+}
+
 /// Drop the Job's kill-on-close flag so the WebView2 tree can shut down
 /// gracefully when Ferrum exits (children see the host pipe break and run
 /// their own teardown). Keeps every other limit flag intact.
@@ -2388,6 +2547,7 @@ fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
         hist_url: String::new(),
         is_home,
         internal: internal.to_string(),
+        offline: false,
         zoom: 1.0,
         last_active: std::time::Instant::now(),
         spare: false,
@@ -2412,6 +2572,7 @@ fn new_spare_home_tab(tabs: &Shared<TabsState>) -> u64 {
         hist_url: String::new(),
         is_home: true,
         internal: "home".to_string(),
+        offline: false,
         zoom: 1.0,
         last_active: std::time::Instant::now(),
         spare: true,
@@ -2436,6 +2597,7 @@ fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
         hist_url: String::new(),
         is_home: kind == "home",
         internal: kind.to_string(),
+        offline: false,
         zoom: 1.0,
         last_active: std::time::Instant::now(),
         spare: false,
@@ -3086,6 +3248,7 @@ fn materialize_tab(
                                 t.url = arg.to_string();
                                 t.is_home = false;
                                 t.internal.clear();
+                                t.offline = false; // a real page loaded (maybe after Try again)
                             }
                             drop(ts);
                             push_tabs(&ch_cl, &tabs_cl);
@@ -3174,6 +3337,29 @@ fn materialize_tab(
                             }
                             let id = new_ghost_tab(&tabs_cl, Some(url));
                             let _ = proxy_nav.send_event(Msg::TabSwitch(id));
+                        }
+                    }
+                    // the offline page's Try again button: re-request the address
+                    // that failed (a fresh attempt logs history again on success)
+                    "retry" => {
+                        let (url, view) = {
+                            let mut ts = tabs_cl.borrow_mut();
+                            match ts.tabs.iter_mut().find(|t| t.id == id) {
+                                Some(t) if t.offline && !t.url.is_empty() => {
+                                    t.offline = false;
+                                    t.hist_url.clear();
+                                    (t.url.clone(), t.view.clone())
+                                }
+                                _ => (String::new(), None),
+                            }
+                        };
+                        if !url.is_empty()
+                            && let Some(v) = view
+                        {
+                            let chrome = ch_cl.borrow().clone();
+                            do_nav(&v, &url, chrome.as_deref());
+                            push_tab_loading(chrome.as_deref(), id);
+                            push_tabs(&ch_cl, &tabs_cl);
                         }
                     }
                     // built-in pages navigate their own tab (home page tiles,
@@ -3443,6 +3629,7 @@ fn materialize_tab(
             return;
         }
     };
+    watch_nav_failures(&view, id, proxy.clone());
     apply_view_surface(&view, surface_kind);
     if starts_web {
         push_tab_loading(chrome_slot.borrow().as_deref(), id);
@@ -3809,6 +3996,7 @@ fn apply_internal_state(tabs: &Shared<TabsState>, id: u64, arg: &str) {
             "home" | "history" | "settings" | "downloads" => {
                 t.internal = arg.to_string();
                 t.is_home = arg == "home";
+                t.offline = false;
                 t.url.clear();
                 t.hist_url.clear();
                 t.title = internal_title(arg).to_string();
@@ -3816,6 +4004,7 @@ fn apply_internal_state(tabs: &Shared<TabsState>, id: u64, arg: &str) {
             _ => {
                 t.internal.clear();
                 t.is_home = false;
+                t.offline = false;
             }
         }
     }
@@ -3829,8 +4018,19 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
         .tabs
         .iter()
         .find(|t| t.id == active)
-        .map(|t| (t.view.clone(), t.internal.clone()));
-    if let Some((Some(v), internal)) = found {
+        .map(|t| (t.view.clone(), t.internal.clone(), t.offline, t.url.clone()));
+    if let Some((Some(v), internal, offline, url)) = found {
+        if offline && !url.is_empty() {
+            // the offline page has no engine document of its own to reload:
+            // retry the address that failed (and let success log history again)
+            if let Some(t) = tabs.borrow_mut().tabs.iter_mut().find(|t| t.id == active) {
+                t.offline = false;
+                t.hist_url.clear();
+            }
+            do_nav(&v, &url, chrome);
+            push_tab_loading(chrome, active);
+            return;
+        }
         apply_view_surface(&v, if internal == "home" { "home" } else { "" });
         match internal_page_html(&internal) {
             Some(html) => {
@@ -4112,6 +4312,248 @@ fn js_str(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 8);
     push_js_str(&mut out, s);
     out
+}
+
+/// Escape text for interpolation into HTML (offline page host / message).
+fn html_esc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// "http://user@127.0.0.1:8799/x?y" -> "127.0.0.1:8799" (host + port as typed,
+/// for the offline page pill); falls back to the whole URL when unparseable.
+fn authority_of(url: &str) -> String {
+    let rest = url.split_once("://").map(|(_, r)| r).unwrap_or(url);
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let hostport = auth.rsplit('@').next().unwrap_or(auth);
+    if hostport.is_empty() {
+        url.to_string()
+    } else {
+        hostport.to_string()
+    }
+}
+
+/// Friendly explanation + the familiar Chromium error code for a failed
+/// WebView2 navigation status.
+fn offline_copy(status: i32, host: &str) -> (String, &'static str) {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    match COREWEBVIEW2_WEB_ERROR_STATUS(status) {
+        // WebView2 reports a refused connection (ERR_CONNECTION_REFUSED) as
+        // UNKNOWN, so both map to the familiar "refused to connect" copy.
+        COREWEBVIEW2_WEB_ERROR_STATUS_CANNOT_CONNECT | COREWEBVIEW2_WEB_ERROR_STATUS_UNKNOWN => (
+            format!(
+                "{host} refused to connect or didn't answer. The site may be down, or nothing is listening on that port."
+            ),
+            "ERR_CONNECTION_REFUSED",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED => (
+            format!("We couldn't find {host}. Check the address for typos."),
+            "ERR_NAME_NOT_RESOLVED",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_TIMEOUT => (
+            format!("{host} took too long to respond."),
+            "ERR_CONNECTION_TIMED_OUT",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => (
+            "You're offline. Check your internet connection, then try again.".to_string(),
+            "ERR_INTERNET_DISCONNECTED",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_SERVER_UNREACHABLE => (
+            format!("{host} is unreachable right now. Try again in a moment."),
+            "ERR_ADDRESS_UNREACHABLE",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_RESET
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED => (
+            format!("The connection to {host} was interrupted before the page could load."),
+            "ERR_CONNECTION_RESET",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
+        | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS => (
+            format!("The connection to {host} isn't secure: its certificate couldn't be verified."),
+            "ERR_CERT_AUTHORITY_INVALID",
+        ),
+        COREWEBVIEW2_WEB_ERROR_STATUS_ERROR_HTTP_INVALID_SERVER_RESPONSE => (
+            format!("{host} sent a response Ferrum couldn't read."),
+            "ERR_INVALID_HTTP_RESPONSE",
+        ),
+        _ => (
+            format!(
+                "The page at {host} couldn't be loaded. Check the address and your connection, then try again."
+            ),
+            "ERR_FAILED",
+        ),
+    }
+}
+
+/// Static shell of the in-tab offline page (Ferrum dark glass, oxide accents).
+/// @@TITLE@@ / @@HOST@@ / @@MSG@@ / @@CODE@@ are filled per failure.
+const OFFLINE_PAGE: &str = r#"<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark">
+<title>@@TITLE@@</title>
+<style>
+  :root {
+    --bone: #e8e6e3; --muted: #98a0a8; --oxide: #c96b4a; --oxide-hi: #e8977a; --oxide-dim: #8a4a34;
+    --line: #2a3038; --card: rgba(20,23,27,.62);
+    --ease: cubic-bezier(.22,1,.36,1); --ease-std: cubic-bezier(.2,0,0,1); --ease-spring: cubic-bezier(.34,1.56,.64,1);
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { color-scheme: dark; height: 100%; }
+  body {
+    min-height: 100%; display: flex; align-items: center; justify-content: center;
+    padding: 40px 28px;
+    font-family: "Segoe UI", system-ui, sans-serif; color: var(--bone);
+    background:
+      radial-gradient(900px 520px at 88% -12%, rgba(201,107,74,.14), transparent 62%),
+      radial-gradient(760px 560px at -8% 112%, rgba(86,116,150,.15), transparent 60%),
+      radial-gradient(520px 420px at 50% 38%, rgba(255,255,255,.028), transparent 70%),
+      #101216;
+    background-attachment: fixed;
+    -webkit-font-smoothing: antialiased;
+    user-select: none;
+  }
+  ::selection { background: rgba(201,107,74,.45); }
+  ::-webkit-scrollbar { width: 8px; height: 8px; background: transparent; }
+  ::-webkit-scrollbar-track, ::-webkit-scrollbar-track-piece, ::-webkit-scrollbar-corner { background: transparent; }
+  ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  ::-webkit-scrollbar-thumb {
+    background-color: #232a33; border: 2px solid transparent; border-radius: 99px;
+    background-clip: padding-box; min-height: 28px; min-width: 28px;
+  }
+  ::-webkit-scrollbar-thumb:hover { background-color: var(--oxide-dim); }
+  .wrap { width: 100%; max-width: 520px; }
+  .card {
+    position: relative; overflow: hidden;
+    background: linear-gradient(180deg, rgba(255,255,255,.04), rgba(255,255,255,0) 46%), var(--card);
+    border: 1px solid rgba(255,255,255,.08); border-radius: 18px; padding: 30px 30px 26px;
+    box-shadow: 0 14px 38px rgba(0,0,0,.34), inset 0 1px 0 rgba(255,255,255,.05);
+    animation: rise .34s var(--ease) backwards;
+  }
+  @keyframes rise { from { opacity: 0; transform: translateY(8px) scale(.985); } to { opacity: 1; transform: none; } }
+  .card::before {
+    content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--oxide), var(--oxide-hi), var(--oxide), transparent);
+    opacity: .75;
+  }
+  .ring {
+    width: 56px; height: 56px; margin-bottom: 18px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(20,23,27,.62); border: 1px solid rgba(255,255,255,.08);
+    box-shadow: 0 10px 26px rgba(0,0,0,.3), 0 0 12px rgba(201,107,74,.35), 0 0 34px rgba(201,107,74,.16);
+  }
+  .ring svg { width: 26px; height: 26px; fill: none; stroke: var(--oxide); stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  h1 { font-size: 22px; font-weight: 700; letter-spacing: -.2px; line-height: 1.2; }
+  .host {
+    display: inline-block; max-width: 100%; margin-top: 11px; vertical-align: bottom;
+    padding: 3px 9px; border-radius: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font: 600 12.5px Consolas, "Cascadia Mono", monospace; color: var(--oxide-hi);
+    background: rgba(201,107,74,.08); border: 1px solid rgba(201,107,74,.28);
+  }
+  .msg { margin-top: 14px; font-size: 13.5px; line-height: 1.55; color: var(--muted); }
+  .code { margin-top: 10px; font: 11px Consolas, "Cascadia Mono", monospace; letter-spacing: .3px; color: var(--muted); opacity: .72; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .btn {
+    height: 36px; padding: 0 16px; border-radius: 10px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px;
+    font: 600 13px "Segoe UI", system-ui, sans-serif; color: var(--bone);
+    background: rgba(20,23,27,.6); border: 1px solid var(--line);
+    transition: border-color .16s var(--ease-std), box-shadow .2s var(--ease-std), background .16s var(--ease-std), transform .26s var(--ease-spring);
+  }
+  .btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .btn:hover { border-color: var(--oxide); background: #1f242b; box-shadow: 0 0 12px rgba(201,107,74,.4); }
+  .btn:active { transform: scale(.95); }
+  .btn:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
+  .btn.pri {
+    border-color: var(--oxide-dim); color: #fff6f0;
+    background: linear-gradient(180deg, #d07653, #b85b3d);
+    box-shadow: 0 2px 10px rgba(201,107,74,.28), 0 0 18px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.18);
+  }
+  .btn.pri:hover { border-color: var(--oxide); background: linear-gradient(180deg, #de8460, #c46445); box-shadow: 0 0 18px rgba(201,107,74,.5), 0 0 36px rgba(201,107,74,.2); }
+  .hint { margin-top: 16px; font: 11px Consolas, "Cascadia Mono", monospace; letter-spacing: .2px; color: var(--muted); opacity: .7; }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  @media (max-width: 430px) {
+    body { padding: 20px 12px; }
+    .card { padding: 22px 18px 20px; border-radius: 16px; }
+    h1 { font-size: 19px; }
+    .ring { width: 48px; height: 48px; margin-bottom: 14px; }
+    .actions .btn { flex: 1 1 auto; justify-content: center; }
+  }
+  /* squeezed page column (Fe Control open on a small window, or zoomed) */
+  @media (max-width: 300px) {
+    body { padding: 12px 8px; }
+    .card { padding: 16px 12px 14px; border-radius: 14px; }
+    .ring { width: 42px; height: 42px; margin-bottom: 12px; }
+    .ring svg { width: 22px; height: 22px; }
+    h1 { font-size: 16px; }
+    .host { margin-top: 8px; padding: 2px 7px; font-size: 11px; }
+    .msg { margin-top: 10px; font-size: 12px; line-height: 1.45; }
+    .code { margin-top: 8px; font-size: 10px; }
+    .actions { gap: 8px; margin-top: 16px; }
+    .actions .btn { flex: 1 1 100%; height: auto; min-height: 34px; padding: 7px 10px; white-space: normal; line-height: 1.2; justify-content: center; }
+    .hint { margin-top: 12px; font-size: 10px; line-height: 1.4; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="ring"><svg viewBox="0 0 24 24"><path d="M4 4l16 16"/><path d="M8.5 5.5A8 8 0 0 1 20 12c0 1.2-.3 2.4-.8 3.4M15.5 18.5A8 8 0 0 1 4 12c0-1.2.3-2.4.8-3.4"/><path d="M12 9v4"/><circle cx="12" cy="15.8" r=".6" fill="currentColor" stroke="none"/></svg></div>
+    <h1>This site can't be reached</h1>
+    <div class="host">@@HOST@@</div>
+    <p class="msg">@@MSG@@</p>
+    <div class="code">@@CODE@@</div>
+    <div class="actions">
+      <button class="btn pri" id="retry" type="button" title="Try this address again">
+        <svg viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2.34 5.66M20 11V6m0 5h-5"/></svg>Try again
+      </button>
+      <button class="btn" id="home" type="button" title="Go to the Home page">
+        <svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h4.5v-5.5h4V20h4.5V10"/></svg>Go home
+      </button>
+    </div>
+    <div class="hint">Check the address or your connection, then try again.</div>
+  </div>
+</div>
+<script>
+(function () {
+  function post(m) { try { window.ipc.postMessage(m); } catch (e) {} }
+  document.getElementById('retry').onclick = function () { post('retry|'); };
+  document.getElementById('home').onclick = function () { post('nav|home'); };
+  addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && !e.defaultPrevented && e.target === document.body) { e.preventDefault(); post('retry|'); }
+  });
+})();
+</script>
+</body>
+</html>
+"#;
+
+/// The in-tab offline page for a failed navigation to `url`.
+fn offline_page_html(url: &str, status: i32) -> String {
+    let title = host_of(url)
+        .map(std::borrow::Cow::into_owned)
+        .unwrap_or_else(|| url.to_string());
+    let shown = authority_of(url);
+    let (msg, code) = offline_copy(status, &shown);
+    OFFLINE_PAGE
+        .replace("@@TITLE@@", &html_esc(&title))
+        .replace("@@HOST@@", &html_esc(&shown))
+        .replace("@@MSG@@", &html_esc(&msg))
+        .replace("@@CODE@@", &html_esc(code))
 }
 
 /// Home page of the search engine picked in Settings (empty address bar).
@@ -6682,6 +7124,7 @@ mod tests {
             hist_url: String::new(),
             is_home: false,
             internal: String::new(),
+            offline: false,
             zoom: 1.0,
             last_active,
             spare: false,
@@ -7184,6 +7627,25 @@ mod tests {
             vec!["github.com", "wikipedia.org"]
         );
         assert!(rail_keys(",,, ,").is_empty());
+    }
+
+    #[test]
+    fn offline_page_escapes_the_failed_address() {
+        let html = offline_page_html("http://exa<mple.com:8080/a?b=1&c=2", 12);
+        assert!(html.contains("<title>exa&lt;mple.com</title>"));
+        assert!(html.contains(">exa&lt;mple.com:8080</div>"));
+        assert!(html.contains("ERR_CONNECTION_REFUSED"));
+        assert!(html.contains("post('retry|')"));
+        assert!(html.contains("post('nav|home')"));
+        assert!(!html.contains("<mple"));
+        assert!(!html.contains("@@"));
+        let (msg, code) = offline_copy(13, "nowhere.invalid");
+        assert!(msg.contains("couldn't find nowhere.invalid"));
+        assert_eq!(code, "ERR_NAME_NOT_RESOLVED");
+        assert_eq!(
+            authority_of("https://user:pw@www.example.com:8443/x?y=1#z"),
+            "www.example.com:8443"
+        );
     }
 
     #[test]
