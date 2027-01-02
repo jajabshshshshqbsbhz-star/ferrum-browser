@@ -49,7 +49,7 @@
   ::-webkit-scrollbar-thumb:active { background-color: var(--oxide-hi); }
 
   body { display: grid; grid-template-columns: 48px 1fr; grid-template-rows: 46px 28px 1fr; }
-  #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
+  #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; border: none; border-radius: 0; background: transparent; }
   /* Off the Home page the WebGL shader is stopped and hidden; this cheap
      compositor-only ambient (two soft gradient blobs drifting on transform)
      takes its place - no WebGL, no per-frame JS, no fragment shader.
@@ -754,7 +754,10 @@
   .meter .val small { font-size: 11px; color: var(--muted); font-weight: 400; letter-spacing: .4px; }
   .track { height: 6px; border-radius: 3px; background: #0a0d10; overflow: hidden; box-shadow: inset 0 1px 2px rgba(0,0,0,.6), 0 1px 0 rgba(255,255,255,.03); }
   .track .fill { height: 100%; width: 0%; border-radius: 3px; background: linear-gradient(90deg, var(--oxide-dim), var(--oxide), var(--oxide-hi)); box-shadow: 0 0 8px rgba(201,107,74,.55), 0 0 20px rgba(201,107,74,.22); transition: width .5s var(--ease-dec); }
-  canvas { width: 100%; height: 26px; display: block; border-radius: 8px; background: linear-gradient(180deg, #0a0d10, #0d1014); border: 1px solid rgba(255,255,255,.05); }
+  /* scoped to the Fe Control charts only - never the full-window #bg shader canvas
+     (a global `canvas` rule gave #bg an 8px rounded corner + border, which cut the
+     window's bottom-right corner and showed white behind it) */
+  #cpuChart, #ramChart { width: 100%; height: 26px; display: block; border-radius: 8px; background: linear-gradient(180deg, #0a0d10, #0d1014); border: 1px solid rgba(255,255,255,.05); }
 
   .procs { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); display: flex; justify-content: space-between; letter-spacing: .2px; }
   .pstats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
