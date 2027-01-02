@@ -2601,8 +2601,8 @@ fn sheet_shell_html() -> String {
            for(var k in frames)frames[k].style.display=(k===kind&&loaded[k])?'block':'none';\n\
            if(loaded[kind])enter(kind);\n\
          };\n\
-         window.__feSheetSettings=function(a,h,s,e,hl,cc,g,sh,ms){\n\
-           settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0,histlimit:hl|0,cookieclear:!!cc,gpu:!!g,shader:!!sh,memorysaver:!!ms};\n\
+         window.__feSheetSettings=function(a,h,s,e,hl,cc,g,sh,ms,hb){\n\
+           settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0,histlimit:hl|0,cookieclear:!!cc,gpu:!!g,shader:!!sh,memorysaver:!!ms,homebookmarks:!!hb};\n\
            var w=win('settings');\n\
            if(w&&w.__fePageSync){try{w.__fePageSync(settingsSync);}catch(err){}}\n\
            warm('settings');\n\
@@ -2789,6 +2789,9 @@ fn ensure_sheet_view(
                         broadcast_setting(&sheet_cl);
                         if arg.starts_with("engine:") {
                             broadcast_engine(&tabs_cl);
+                        }
+                        if arg.starts_with("homebookmarks:") {
+                            broadcast_home_bookmarks(&tabs_cl);
                         }
                     }
                     // Settings → "Show warnings again": re-enable the CPU limit
@@ -3258,6 +3261,9 @@ fn materialize_tab(
                         broadcast_setting(&sheet_cl);
                         if arg.starts_with("engine:") {
                             broadcast_engine(&tabs_cl);
+                        }
+                        if arg.starts_with("homebookmarks:") {
+                            broadcast_home_bookmarks(&tabs_cl);
                         }
                     }
                     // History page: remove a single entry
@@ -4825,6 +4831,8 @@ static SETTING_GPU: AtomicBool = AtomicBool::new(true);
 static SETTING_SHADER: AtomicBool = AtomicBool::new(true);
 /// "Memory saver": inactive tabs turn back into ghosts (off = keep them warm).
 static SETTING_MEMORY: AtomicBool = AtomicBool::new(true);
+/// "Bookmarks on Home": show the bookmark chip strip under the Home tiles.
+static SETTING_HOME_BOOKMARKS: AtomicBool = AtomicBool::new(true);
 /// 0 = Google, 1 = DuckDuckGo, 2 = Bing
 static SEARCH_ENGINE: AtomicU8 = AtomicU8::new(0);
 
@@ -4913,6 +4921,8 @@ struct Settings {
     gpu: bool,
     shader: bool,
     memory: bool,
+    /// Show the bookmark chip strip on the Home page.
+    home_bookmarks: bool,
     /// 0 = Google, 1 = DuckDuckGo, 2 = Bing
     engine: u8,
     history_limit: usize,
@@ -4928,6 +4938,7 @@ impl Default for Settings {
             gpu: true,
             shader: true,
             memory: true,
+            home_bookmarks: true,
             engine: 0,
             history_limit: HISTORY_LIMIT_DEFAULT,
         }
@@ -4959,6 +4970,7 @@ impl Settings {
             "gpu" => self.gpu = on,
             "shader" => self.shader = on,
             "memorysaver" => self.memory = on,
+            "homebookmarks" => self.home_bookmarks = on,
             "engine" => self.engine = engine_from_slug(value),
             "historylimit" => self.history_limit = parse_history_limit(value),
             _ => return false,
@@ -4969,7 +4981,7 @@ impl Settings {
     /// Body of settings.txt (always the full key set, in a stable order).
     fn to_file(self) -> String {
         format!(
-            "autofill={}\nhistory={}\nsession={}\nengine={}\nhistorylimit={}\ncookieclear={}\ngpu={}\nshader={}\nmemorysaver={}\n",
+            "autofill={}\nhistory={}\nsession={}\nengine={}\nhistorylimit={}\ncookieclear={}\ngpu={}\nshader={}\nmemorysaver={}\nhomebookmarks={}\n",
             self.autofill as u8,
             self.history as u8,
             self.session as u8,
@@ -4979,14 +4991,15 @@ impl Settings {
             self.gpu as u8,
             self.shader as u8,
             self.memory as u8,
+            self.home_bookmarks as u8,
         )
     }
 
-    /// Argument list for the `__feSheetSettings(a,h,s,e,hl,cc,g,sh,ms)` JS
-    /// hook - order must match the function signature in chrome.html.
+    /// Argument list for the `__feSheetSettings(a,h,s,e,hl,cc,g,sh,ms,hb)` JS
+    /// hook - order must match the function signature in main.rs.
     fn js_args(&self) -> String {
         format!(
-            "{},{},{},{},{},{},{},{},{}",
+            "{},{},{},{},{},{},{},{},{},{}",
             self.autofill,
             self.history,
             self.session,
@@ -4995,7 +5008,8 @@ impl Settings {
             self.cookie_clear,
             self.gpu,
             self.shader,
-            self.memory
+            self.memory,
+            self.home_bookmarks
         )
     }
 }
@@ -5010,6 +5024,7 @@ fn settings_snapshot() -> Settings {
         gpu: SETTING_GPU.load(Ordering::Relaxed),
         shader: SETTING_SHADER.load(Ordering::Relaxed),
         memory: SETTING_MEMORY.load(Ordering::Relaxed),
+        home_bookmarks: SETTING_HOME_BOOKMARKS.load(Ordering::Relaxed),
         engine: SEARCH_ENGINE.load(Ordering::Relaxed).min(2),
         history_limit: history_limit(),
     }
@@ -5024,6 +5039,7 @@ fn store_settings(s: &Settings) {
     SETTING_GPU.store(s.gpu, Ordering::Relaxed);
     SETTING_SHADER.store(s.shader, Ordering::Relaxed);
     SETTING_MEMORY.store(s.memory, Ordering::Relaxed);
+    SETTING_HOME_BOOKMARKS.store(s.home_bookmarks, Ordering::Relaxed);
     SEARCH_ENGINE.store(s.engine.min(2), Ordering::Relaxed);
     HISTORY_LIMIT.store(
         s.history_limit.clamp(HISTORY_LIMIT_MIN, HISTORY_LIMIT_MAX),
@@ -5536,7 +5552,15 @@ fn fill_template(src: &str, vars: &[(&str, &str)]) -> String {
 /// The built-in Home page, with the search placeholder baked for the engine.
 fn home_page_html() -> String {
     let ph = search_placeholder();
-    fill_template(include_str!("home.html"), &[("PLACEHOLDER", ph.as_str())])
+    let show_bm = if SETTING_HOME_BOOKMARKS.load(Ordering::Relaxed) {
+        "true"
+    } else {
+        "false"
+    };
+    fill_template(
+        include_str!("home.html"),
+        &[("PLACEHOLDER", ph.as_str()), ("SHOW_BOOKMARKS", show_bm)],
+    )
 }
 
 /// Search engine changed: update the placeholder on every open Home tab
@@ -5554,6 +5578,25 @@ fn broadcast_engine(tabs: &Shared<TabsState>) {
         let _ = view.evaluate_script(&format!(
             "window.ferrumEngine && window.ferrumEngine(\"{}\")",
             js_str(&ph)
+        ));
+    }
+}
+
+/// Settings → Appearance → "Bookmarks on Home": show or hide the chip strip on
+/// every open Home page the moment the switch flips (new Home tabs bake the
+/// value through home_page_html).
+fn broadcast_home_bookmarks(tabs: &Shared<TabsState>) {
+    let on = SETTING_HOME_BOOKMARKS.load(Ordering::Relaxed);
+    let views: Vec<Rc<WebView>> = tabs
+        .borrow()
+        .tabs
+        .iter()
+        .filter(|t| t.internal == "home")
+        .filter_map(|t| t.view.clone())
+        .collect();
+    for view in views {
+        let _ = view.evaluate_script(&format!(
+            "window.ferrumShowBookmarks && window.ferrumShowBookmarks({on})"
         ));
     }
 }
@@ -5642,6 +5685,8 @@ fn settings_template_vars(s: &Settings, vault_count: &str) -> Vec<(&'static str,
         ("SHADER_ARIA", tf(s.shader).to_string()),
         ("MEMORY_CLASS", onoff(s.memory).to_string()),
         ("MEMORY_ARIA", tf(s.memory).to_string()),
+        ("HOMEBOOKMARKS_CLASS", onoff(s.home_bookmarks).to_string()),
+        ("HOMEBOOKMARKS_ARIA", tf(s.home_bookmarks).to_string()),
     ]
 }
 
@@ -6847,6 +6892,7 @@ mod tests {
     fn settings_parse_defaults_and_roundtrip() {
         let d = Settings::default();
         assert!(d.autofill && d.history && d.session && d.gpu && d.shader && d.memory);
+        assert!(d.home_bookmarks);
         assert!(!d.cookie_clear);
         assert_eq!(d.engine, 0);
         assert_eq!(d.history_limit, HISTORY_LIMIT_DEFAULT);
@@ -6881,11 +6927,15 @@ mod tests {
         assert!(!m.memory);
         assert!(m.set_kv("memorysaver", "1"));
         assert!(m.memory);
+        assert!(m.set_kv("homebookmarks", "0"));
+        assert!(!m.home_bookmarks);
+        assert!(m.set_kv("homebookmarks", "1"));
+        assert!(m.home_bookmarks);
     }
 
     #[test]
     fn settings_js_args_follow_the_hook_order() {
-        // must match __feSheetSettings(a,h,s,e,hl,cc,g,sh,ms) in chrome.html
+        // must match __feSheetSettings(a,h,s,e,hl,cc,g,sh,ms,hb) in main.rs
         let s = Settings {
             autofill: false,
             history: true,
@@ -6894,16 +6944,17 @@ mod tests {
             gpu: false,
             shader: true,
             memory: false,
+            home_bookmarks: false,
             engine: 2,
             history_limit: 10_000,
         };
         assert_eq!(
             s.js_args(),
-            "false,true,false,2,10000,true,false,true,false"
+            "false,true,false,2,10000,true,false,true,false,false"
         );
         assert_eq!(
             Settings::default().js_args(),
-            "true,true,true,0,10000,false,true,true,true"
+            "true,true,true,0,10000,false,true,true,true,true"
         );
     }
 
@@ -6942,6 +6993,7 @@ mod tests {
             gpu: false,
             shader: true,
             memory: false,
+            home_bookmarks: false,
             engine: 2,
             history_limit: 50_000,
         };
@@ -6973,6 +7025,8 @@ mod tests {
         assert_eq!(get("SHADER_ARIA"), "true");
         assert_eq!(get("MEMORY_CLASS"), "off");
         assert_eq!(get("MEMORY_ARIA"), "false");
+        assert_eq!(get("HOMEBOOKMARKS_CLASS"), "off");
+        assert_eq!(get("HOMEBOOKMARKS_ARIA"), "false");
     }
 
     /// Every `{{NAME}}` placeholder in a template, in source order.

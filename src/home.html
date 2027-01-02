@@ -1009,20 +1009,25 @@
   })();
 
   // ---- bookmarks strip (the star in the address bar saves pages) ----
+  // Settings → Appearance → "Bookmarks on Home" can hide the strip: baked at
+  // load (SHOW_BOOKMARKS) and switched live via ferrumShowBookmarks.
   var bm = document.getElementById('bm');
   var bmRow = document.getElementById('bmRow');
   var bmSig = '';
+  var showBm = {{SHOW_BOOKMARKS}};
+  var bmList = [];
   window.ferrumBookmarks = function (list) {
-    list = list || [];
+    bmList = list || [];
     // tab switches / pageshow re-ask for bookmarks: only rebuild when the list
-    // actually changed - otherwise every chip replays its rise animation
-    var sig = JSON.stringify(list);
+    // or the show switch actually changed - otherwise every chip replays its
+    // rise animation
+    var sig = (showBm ? '1' : '0') + JSON.stringify(bmList);
     if (sig === bmSig) return;
     bmSig = sig;
     var first = bm.hidden; // stagger the chips only when the strip first appears
     bmRow.innerHTML = '';
-    if (!list.length) { bm.hidden = true; return; }
-    list.forEach(function (b, i) {
+    if (!showBm || !bmList.length) { bm.hidden = true; return; }
+    bmList.forEach(function (b, i) {
       var host = b.h || '';
       var a = document.createElement('div');
       a.className = 'bm-chip';
@@ -1068,6 +1073,13 @@
       bmRow.appendChild(a);
     });
     bm.hidden = false;
+  };
+  window.ferrumShowBookmarks = function (on) {
+    on = !!on;
+    if (showBm === on) return;
+    showBm = on;
+    bmSig = ''; // force a repaint with the new visibility
+    window.ferrumBookmarks(bmList);
   };
   send('bookmarks|get');
   // the shell asks for a refresh when this Home tab is brought back to front

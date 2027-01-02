@@ -761,6 +761,16 @@
             <button class="switch {{SHADER_CLASS}}" id="swShader" role="switch" aria-checked="{{SHADER_ARIA}}" aria-label="Home glow"><span class="knob"></span></button>
           </div>
         </div>
+        <div class="row">
+          <div class="txt">
+            <div class="t">Bookmarks on Home</div>
+            <div class="s">Show your bookmarks as a strip of chips under the speed-dial tiles on the Home page.</div>
+          </div>
+          <div class="ctl">
+            <span class="state {{HOMEBOOKMARKS_CLASS}}" id="homeBmState"></span>
+            <button class="switch {{HOMEBOOKMARKS_CLASS}}" id="swHomeBm" role="switch" aria-checked="{{HOMEBOOKMARKS_ARIA}}" aria-label="Bookmarks on Home"><span class="knob"></span></button>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -899,7 +909,8 @@
       : key === 'session' ? 'sessionState'
       : key === 'gpu' ? 'gpuState'
       : key === 'shader' ? 'shaderState'
-      : key === 'memorysaver' ? 'memoryState' : '');
+      : key === 'memorysaver' ? 'memoryState'
+      : key === 'homebookmarks' ? 'homeBmState' : '');
     if (st) { st.textContent = on ? 'On' : 'Off'; st.classList.toggle('on', on); }
   }
   function wireSwitch(id, key) {
@@ -922,6 +933,7 @@
   wireSwitch('swGpu', 'gpu');
   wireSwitch('swShader', 'shader');
   wireSwitch('swMemory', 'memorysaver');
+  wireSwitch('swHomeBm', 'homebookmarks');
   // Rust calls this when the Fe Control panel flips a switch while Settings is
   // open, so the two UIs can never disagree
   window.ferrumApplySetting = function (key, on) {
@@ -931,7 +943,8 @@
       : key === 'session' ? document.getElementById('swSession')
       : key === 'gpu' ? document.getElementById('swGpu')
       : key === 'shader' ? document.getElementById('swShader')
-      : key === 'memorysaver' ? document.getElementById('swMemory') : null;
+      : key === 'memorysaver' ? document.getElementById('swMemory')
+      : key === 'homebookmarks' ? document.getElementById('swHomeBm') : null;
     if (!el) return;
     el.classList.toggle('on', !!on);
     el.classList.toggle('off', !on);
@@ -1650,6 +1663,7 @@
     if (o.gpu !== undefined) window.ferrumApplySetting('gpu', !!o.gpu);
     if (o.shader !== undefined) window.ferrumApplySetting('shader', !!o.shader);
     if (o.memorysaver !== undefined) window.ferrumApplySetting('memorysaver', !!o.memorysaver);
+    if (o.homebookmarks !== undefined) window.ferrumApplySetting('homebookmarks', !!o.homebookmarks);
     var eng = ['google', 'ddg', 'bing'][o.engine | 0] || 'google';
     segBtns.forEach(function (b) { b.classList.toggle('on', b.dataset.engine === eng); });
     moveSeg();
