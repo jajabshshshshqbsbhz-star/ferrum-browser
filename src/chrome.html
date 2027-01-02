@@ -915,6 +915,9 @@
   /* the check that replaces the pencil pops in with a small spring */
   .rail-edit.on svg { animation: railCheck .3s var(--ease-spring); }
   @keyframes railCheck { from { opacity: 0; transform: scale(.45) rotate(-40deg); } }
+  /* leaving edit mode swaps in a fresh pencil svg, so it pops back the same way */
+  .rail-edit:not(.on) svg { animation: railPencilIn .26s var(--ease-spring); }
+  @keyframes railPencilIn { from { opacity: 0; transform: scale(.45) rotate(40deg); } }
   body.rail-editing .rail-sites button { cursor: grab; }
   @media (prefers-reduced-motion: no-preference) {
     body.rail-editing .rail-sites button:not(.rail-drag) { animation: railWiggle .3s ease-in-out infinite alternate; }
@@ -997,6 +1000,10 @@
   body.rail-editing .dl-toast { opacity: 0 !important; visibility: hidden !important; pointer-events: none; }
   .dl-toast:hover { border-color: var(--oxide); }
   .dl-toast svg { width: 12px; height: 12px; flex: none; fill: none; stroke: var(--oxide-hi); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+  /* every state change swaps the glyph (arrow -> check -> warning), so the fresh
+     svg pops in with a quick spring like the address bar icon */
+  .dl-toast svg { animation: dlIcoIn .26s var(--ease-spring); }
+  @keyframes dlIcoIn { from { opacity: 0; transform: scale(.45) rotate(-18deg); } }
   .dl-toast b { font-weight: 600; flex: none; }
   .dl-toast .dl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
   .dl-toast .dl-go { flex: none; margin-left: 2px; font: 600 9px Consolas, "Cascadia Mono", monospace; color: var(--muted); border: 1px solid rgba(255,240,230,.14); border-radius: 4px; padding: 1px 4px; }
@@ -2991,7 +2998,18 @@
     clearTimeout(zoomOutTimer);
     zoomChip.classList.remove('out');
     var txt = pct + '%';
-    if (zoomChip.textContent !== txt) zoomChip.textContent = txt;
+    var wasShown = !zoomChip.hidden;
+    if (zoomChip.textContent !== txt) {
+      zoomChip.textContent = txt;
+      // a value change while the chip is already on screen bumps the number so
+      // every Ctrl+wheel / Ctrl+plus step reads as feedback (a fresh show plays
+      // chipIn; a WAAPI bump leaves the CSS animation list untouched)
+      if (wasShown && !(pct === 100 && !flash) && !reduceMotionMq.matches && zoomChip.animate) {
+        try {
+          zoomChip.animate([{ transform: 'scale(.88)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+        } catch (e) {}
+      }
+    }
     if (pct === 100 && !flash) { hideZoomChip(); return; }
     zoomChip.hidden = false;
     if (pct === 100) {

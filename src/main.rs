@@ -8883,4 +8883,22 @@ mod tests {
             assert!(ch.contains(needle), "chrome.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_twelve_tweaks_are_wired() {
+        // the download toast's glyph pops on each state swap, the rail pencil
+        // pops back when edit mode ends, and the zoom chip bumps when its
+        // percentage changes while already on screen
+        let ch = include_str!("chrome.html");
+        for needle in [
+            ".dl-toast svg { animation: dlIcoIn .26s var(--ease-spring); }",
+            "@keyframes dlIcoIn { from { opacity: 0; transform: scale(.45) rotate(-18deg); } }",
+            ".rail-edit:not(.on) svg { animation: railPencilIn .26s var(--ease-spring); }",
+            "@keyframes railPencilIn { from { opacity: 0; transform: scale(.45) rotate(40deg); } }",
+            "if (wasShown && !(pct === 100 && !flash) && !reduceMotionMq.matches && zoomChip.animate) {",
+            "zoomChip.animate([{ transform: 'scale(.88)' }, { transform: 'none' }], { duration: 220, easing: 'cubic-bezier(.34,1.56,.64,1)' });",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+    }
 }
