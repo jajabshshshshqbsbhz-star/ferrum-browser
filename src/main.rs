@@ -4092,15 +4092,41 @@ fn tree_pids() -> Vec<u32> {
     unsafe { collect_descendants(GetCurrentProcessId(), &pairs) }
 }
 
+/// Memory counters for one process handle (PROCESS_MEMORY_COUNTERS_EX2):
+/// working set, private bytes (commit) and the private working set - the
+/// exact number behind Task Manager's "Memory" column and the RAM meter.
+struct ProcMem {
+    ws: u64,
+    private: u64,
+    priv_ws: u64,
+}
+
+/// Read the three memory counters of one process handle in a single
+/// GetProcessMemoryInfo call (None when the query fails, e.g. exited process).
+fn proc_mem(h: HANDLE) -> Option<ProcMem> {
+    let mut pmc: PROCESS_MEMORY_COUNTERS_EX2 = unsafe { std::mem::zeroed() };
+    let ok = unsafe {
+        GetProcessMemoryInfo(
+            h,
+            &mut pmc as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
+            std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32,
+        )
+    };
+    if ok != 1 {
+        return None;
+    }
+    Some(ProcMem {
+        ws: pmc.WorkingSetSize as u64,
+        private: pmc.PrivateUsage as u64,
+        priv_ws: pmc.PrivateWorkingSetSize as u64,
+    })
+}
+
 /// One pass over the tree: working set, private bytes, Task Manager's private
 /// working set and CPU seconds. Each process handle is opened once for all
-/// four. `PrivateWorkingSetSize` (PROCESS_MEMORY_COUNTERS_EX2, Win8+) is the
-/// exact counter behind Task Manager's "Memory" column and the old PDH
-/// "\Process(*)\Working Set - Private" query - read straight from the handle
-/// we already opened instead of running two wildcard PDH array collects
-/// (~2 ms of Strings + maps) every second.
+/// four; the memory counters come from one `proc_mem` (EX2) read - the same
+/// helper the trimmer uses, so the meter and "freed" always agree.
 fn tree_totals(pids: &[u32]) -> (u64, u64, u64, f64) {
-    use windows_sys::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX2;
     let mut ws = 0u64;
     let mut private = 0u64;
     let mut priv_ws = 0u64;
@@ -4110,18 +4136,10 @@ fn tree_totals(pids: &[u32]) -> (u64, u64, u64, f64) {
         if h.is_null() {
             continue;
         }
-        let mut pmc: PROCESS_MEMORY_COUNTERS_EX2 = unsafe { std::mem::zeroed() };
-        let ok = unsafe {
-            GetProcessMemoryInfo(
-                h,
-                &mut pmc as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
-                std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32,
-            )
-        };
-        if ok == 1 {
-            ws += pmc.WorkingSetSize as u64;
-            private += pmc.PrivateUsage as u64;
-            priv_ws += pmc.PrivateWorkingSetSize as u64;
+        if let Some(m) = proc_mem(h) {
+            ws += m.ws;
+            private += m.private;
+            priv_ws += m.priv_ws;
         }
         let mut create = FILETIME::default();
         let mut exit = FILETIME::default();
@@ -4154,38 +4172,40 @@ fn self_ws() -> u64 {
     }
 }
 
-/// Drop every tree process's working set, measuring each process right
-/// after its own trim so faulted-back pages don't hide the result.
+/// Drop every tree process's working set and return how much Task Manager's
+/// memory number fell: the private-working-set delta, summed per process.
+/// (Measuring plain WorkingSetSize counted shared pages once per process, so
+/// a trim that freed 190 MB of private memory reported "freed 562 MB" - ~3x
+/// what the RAM pill actually dropped.) Each process is measured right after
+/// its own trim so pages faulting back in elsewhere don't hide the result.
 /// (EmptyWorkingSet silently fails without PROCESS_QUERY_INFORMATION
-/// alongside PROCESS_SET_QUOTA — verified live: 0/8 vs 8/8 processes.)
+/// alongside PROCESS_SET_QUOTA - verified live: 0/8 vs 8/8 processes.)
 fn trim_tree() -> u64 {
-    let pids = tree_pids();
+    trim_pids(&tree_pids())
+}
+
+/// Trim an already-snapshotted pid list. The Instant loop reuses one tree
+/// snapshot per meter tick instead of paying the ~2 ms
+/// NtQuerySystemInformation call on every 100 ms pass.
+fn trim_pids(pids: &[u32]) -> u64 {
     let mut freed: u64 = 0;
-    for &pid in &pids {
+    for &pid in pids {
         let h = unsafe { OpenProcess(PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA, 0, pid) };
         if h.is_null() {
             continue;
         }
-        let read_ws = |h: HANDLE| -> u64 {
-            let mut pmc: PROCESS_MEMORY_COUNTERS = unsafe { std::mem::zeroed() };
-            let ok = unsafe {
-                GetProcessMemoryInfo(
-                    h,
-                    &mut pmc,
-                    std::mem::size_of::<PROCESS_MEMORY_COUNTERS>() as u32,
-                )
-            };
-            if ok == 1 {
-                pmc.WorkingSetSize as u64
+        let before = proc_mem(h);
+        if unsafe { EmptyWorkingSet(h) } == 1
+            && let Some(before) = before
+            && let Some(after) = proc_mem(h)
+        {
+            // the private working set is what the RAM pill / Task Manager show;
+            // fall back to plain working set if the EX2 counter is unavailable
+            freed += if before.priv_ws > 0 || after.priv_ws > 0 {
+                before.priv_ws.saturating_sub(after.priv_ws)
             } else {
-                0
-            }
-        };
-        let before = read_ws(h);
-        let ok = unsafe { EmptyWorkingSet(h) };
-        if ok == 1 {
-            let after = read_ws(h);
-            freed += before.saturating_sub(after);
+                before.ws.saturating_sub(after.ws)
+            };
         }
         unsafe { CloseHandle(h) };
     }
@@ -4208,6 +4228,7 @@ fn start_instant_trim_loop() {
         let mut seen_gen = 0u64;
         let mut trims_left = 0u32;
         let mut idle = true;
+        let mut pids: Vec<u32> = Vec::new();
         loop {
             // Idle (Instant mode off, or the tree is under the limit): poll
             // slowly - 4 wakeups/s instead of 10 - and only switch to the
@@ -4224,6 +4245,7 @@ fn start_instant_trim_loop() {
                 idle = false;
                 seen_gen = INSTANT_TRIM_GEN.load(Ordering::Relaxed);
                 trims_left = 10;
+                pids = tree_pids();
             } else {
                 std::thread::sleep(Duration::from_millis(100));
                 if INSTANT_TRIM_OVER.load(Ordering::Relaxed) == 0 {
@@ -4234,14 +4256,17 @@ fn start_instant_trim_loop() {
             }
             let tick = INSTANT_TRIM_GEN.load(Ordering::Relaxed);
             if tick != seen_gen {
+                // fresh meter reading: new trim budget and one fresh process
+                // snapshot for the whole tick (used to query per trim)
                 seen_gen = tick;
-                trims_left = 10; // fresh budget: one trim per 100 ms for this tick
+                trims_left = 10;
+                pids = tree_pids();
             }
             if trims_left == 0 {
                 continue;
             }
             trims_left -= 1;
-            let freed = trim_tree();
+            let freed = trim_pids(&pids);
             // already lean: wait for the next meter reading instead of spinning
             if freed < 2 * 1024 * 1024 {
                 trims_left = 0;
@@ -5864,7 +5889,7 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject,
 };
 use windows_sys::Win32::System::ProcessStatus::{
-    EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
+    EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX2,
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
@@ -6314,6 +6339,25 @@ mod tests {
         assert!(!tree.contains(&2));
         assert!(!tree.contains(&13));
         assert_eq!(tree.iter().filter(|&&p| p == 10).count(), 1);
+    }
+
+    #[test]
+    fn proc_mem_and_trim_handle_self_process() {
+        // one EX2 read: the private working set sits inside the working set
+        let m = proc_mem(unsafe { GetCurrentProcess() }).expect("memory counters for self");
+        assert!(m.ws > 0, "working set is never zero for a live process");
+        assert!(
+            m.priv_ws > 0 && m.priv_ws <= m.ws,
+            "private WS {} must be within WS {}",
+            m.priv_ws,
+            m.ws
+        );
+        // trimming an empty list is a no-op; trimming self must not fail or
+        // corrupt the handle path, and memory keeps reporting afterwards
+        assert_eq!(trim_pids(&[]), 0);
+        let _ = trim_pids(&[std::process::id()]);
+        let m2 = proc_mem(unsafe { GetCurrentProcess() }).expect("memory counters after trim");
+        assert!(m2.ws > 0);
     }
 
     #[test]
