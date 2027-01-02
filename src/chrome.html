@@ -810,6 +810,7 @@
   .rail-sites button.active:hover .glyph { transform: scale(1.08); }
   /* pinned bottom utilities (History / Downloads sheets) */
   .rail-util {
+    position: relative;
     width: 32px; height: 32px; border-radius: 10px; padding: 0;
     display: flex; align-items: center; justify-content: center;
     color: #aab1b9; overflow: hidden;
@@ -825,6 +826,34 @@
     color: var(--oxide-hi); border-color: rgba(201,107,74,.42);
     background: linear-gradient(180deg, rgba(201,107,74,.15), rgba(201,107,74,.05));
     box-shadow: 0 0 14px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.06);
+  }
+  /* live download state on the dock's Downloads button: an oxide bob + bottom
+     sweep while a file is in flight, a green dot when it lands, a red dot when
+     it fails (the tab-strip toast below names the file) */
+  .rail-util.dl-busy {
+    color: var(--oxide-hi); border-color: rgba(201,107,74,.55);
+    background: linear-gradient(180deg, rgba(201,107,74,.20), rgba(201,107,74,.06));
+    box-shadow: 0 0 16px rgba(201,107,74,.30), inset 0 1px 0 rgba(255,255,255,.08);
+  }
+  .rail-util.dl-busy svg { animation: dlBob 1.05s ease-in-out infinite; }
+  @keyframes dlBob { 0%, 100% { transform: translateY(-1.6px); } 50% { transform: translateY(1.6px); } }
+  .rail-util.dl-busy::after {
+    content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px;
+    background: linear-gradient(90deg, transparent, var(--oxide-hi), transparent);
+    animation: dlSweep 1.15s linear infinite;
+  }
+  @keyframes dlSweep { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+  .rail-util.dl-ok { color: #cfe8cf; border-color: rgba(127,174,122,.58); box-shadow: 0 0 14px rgba(127,174,122,.32), inset 0 1px 0 rgba(255,255,255,.07); }
+  .rail-util.dl-err { color: #f0c4bd; border-color: rgba(179,57,42,.65); box-shadow: 0 0 14px rgba(179,57,42,.35), inset 0 1px 0 rgba(255,255,255,.07); }
+  .rail-util.dl-ok::before, .rail-util.dl-err::before {
+    content: ''; position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%;
+    background: #8fc48a; box-shadow: 0 0 6px rgba(127,174,122,.95);
+    animation: dlPop .32s var(--ease-spring);
+  }
+  .rail-util.dl-err::before { background: #e06a55; box-shadow: 0 0 6px rgba(224,106,85,.95); }
+  @keyframes dlPop { from { transform: scale(0); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .rail-util.dl-busy svg, .rail-util.dl-busy::after, .rail-util.dl-ok::before, .rail-util.dl-err::before { animation: none; }
   }
   /* lil pencil: toggles sidebar shortcut edit mode - only the site icons
      reorder; the History / Downloads dock stays pinned and never reacts */
@@ -900,6 +929,37 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 1px 0 rgba(0,0,0,.35);
   }
   .rail-hint .rh-dot { color: #6f7780; }
+  /* download toast: right end of the tab strip (the one chrome row the page
+     webview never covers) - names the file while it downloads, then confirms
+     the landed / failed state; clicking it opens the Downloads sheet. Steps
+     aside while the rail-edit guide is using the same spot. */
+  .dl-toast {
+    position: fixed; top: 49px; right: 10px; z-index: 58;
+    height: 22px; box-sizing: border-box; max-width: min(330px, calc(100vw - 70px));
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 10px 0 8px; border-radius: 8px;
+    background: linear-gradient(180deg, rgba(30,35,44,.95), rgba(15,18,24,.97));
+    border: 1px solid rgba(201,107,74,.40);
+    box-shadow: 0 6px 18px rgba(0,0,0,.46), 0 0 14px rgba(201,107,74,.14), inset 0 1px 0 rgba(255,255,255,.09);
+    color: var(--bone); font-size: 11px; letter-spacing: .1px; white-space: nowrap;
+    cursor: pointer; opacity: 0; visibility: hidden;
+    transform: translateX(10px) scale(.96); transform-origin: right center;
+    transition: opacity .16s var(--ease), transform .26s var(--ease-spring), visibility 0s linear .26s, border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+  .dl-toast.show {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity .18s var(--ease), transform .3s var(--ease-spring), visibility 0s, border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+  body.rail-editing .dl-toast { opacity: 0 !important; visibility: hidden !important; pointer-events: none; }
+  .dl-toast:hover { border-color: var(--oxide); }
+  .dl-toast svg { width: 12px; height: 12px; flex: none; fill: none; stroke: var(--oxide-hi); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
+  .dl-toast b { font-weight: 600; flex: none; }
+  .dl-toast .dl-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+  .dl-toast .dl-go { flex: none; margin-left: 2px; font: 600 9px Consolas, "Cascadia Mono", monospace; color: var(--muted); border: 1px solid rgba(255,240,230,.14); border-radius: 4px; padding: 1px 4px; }
+  .dl-toast.ok { border-color: rgba(127,174,122,.48); box-shadow: 0 6px 18px rgba(0,0,0,.46), 0 0 14px rgba(127,174,122,.16), inset 0 1px 0 rgba(255,255,255,.09); }
+  .dl-toast.ok svg { stroke: #9ecfa0; }
+  .dl-toast.err { border-color: rgba(179,57,42,.62); box-shadow: 0 6px 18px rgba(0,0,0,.46), 0 0 14px rgba(179,57,42,.20), inset 0 1px 0 rgba(255,255,255,.09); }
+  .dl-toast.err svg { stroke: #f08c7a; }
 
   /* ---------- Fe Control panel ---------- */
   .panel {
@@ -1274,6 +1334,10 @@
     <span><kbd>↑</kbd><kbd>↓</kbd></span>
     <span class="rh-dot">·</span>
     <span><kbd>Esc</kbd> to finish</span>
+  </div>
+
+  <div class="dl-toast" id="dlToast" role="status" aria-live="polite" aria-hidden="true" title="Open Downloads">
+    <span id="dlIco"></span><b id="dlHead"></b><span class="dl-name" id="dlName"></span><span class="dl-go">Open</span>
   </div>
 
   <div class="panel" id="panel">
@@ -3655,6 +3719,85 @@
   if (railHist) railHist.onclick = function () { send('open|history'); };
   var railDl = document.getElementById('railDl');
   if (railDl) railDl.onclick = function () { send('open|downloads'); };
+
+  // ---- download feedback ------------------------------------------------
+  // Rust posts every download here (Msg::Download: 0 start, 1 landed, 2 failed).
+  // The dock's Downloads button carries the live state and a toast at the right
+  // end of the tab strip names the file; clicking the toast opens the sheet.
+  (function () {
+    var toast = document.getElementById('dlToast');
+    var head = document.getElementById('dlHead');
+    var nameEl = document.getElementById('dlName');
+    var ico = document.getElementById('dlIco');
+    if (!toast || !head || !nameEl || !ico) return;
+    var ICON_DL = '<svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>';
+    var ICON_OK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+    var ICON_ERR = '<svg viewBox="0 0 24 24"><path d="M12 5l9 15H3L12 5z"/><path d="M12 10v4"/><circle cx="12" cy="17" r=".7" fill="currentColor" stroke="none"/></svg>';
+    // names of the downloads currently in flight: WebView2 re-fires the
+    // started event on every retry of the same URL, so a plain counter grew
+    // without ever draining; a name set absorbs those retries
+    var live = {}, hideTimer = 0, flashTimer = 0, shownKey = '';
+    function inflight() {
+      var n = 0;
+      for (var k in live) if (live[k]) n++;
+      return n;
+    }
+    function hide() {
+      clearTimeout(hideTimer); hideTimer = 0;
+      toast.classList.remove('show');
+      toast.setAttribute('aria-hidden', 'true');
+    }
+    function show(state, text, file, icon) {
+      var key = state + '|' + file;
+      clearTimeout(hideTimer);
+      // a retry of the download already on the toast just re-arms the timer,
+      // the slide-in only replays for a new file or a new state
+      if (state === 0 && key === shownKey && toast.classList.contains('show')) {
+        hideTimer = setTimeout(hide, 4200);
+        return;
+      }
+      shownKey = key;
+      ico.innerHTML = icon;
+      head.textContent = text;
+      nameEl.textContent = file;
+      toast.classList.toggle('ok', state === 1);
+      toast.classList.toggle('err', state === 2);
+      toast.classList.remove('show');
+      void toast.offsetWidth; // restart the slide-in on quick back-to-back events
+      toast.classList.add('show');
+      toast.setAttribute('aria-hidden', 'false');
+      hideTimer = setTimeout(hide, state === 0 ? 4200 : state === 1 ? 5200 : 5800);
+    }
+    window.ferrumDownload = function (file, state) {
+      file = String(file || 'file');
+      state = Number(state) || 0;
+      if (state === 0) live[file] = true;
+      else delete live[file];
+      var busy = inflight() > 0;
+      if (railDl) {
+        if (state === 0) {
+          railDl.classList.remove('dl-ok', 'dl-err');
+          railDl.classList.add('dl-busy');
+          clearTimeout(flashTimer);
+        } else {
+          if (!busy) railDl.classList.remove('dl-busy');
+          railDl.classList.remove('dl-ok', 'dl-err');
+          railDl.classList.add(state === 1 ? 'dl-ok' : 'dl-err');
+          clearTimeout(flashTimer);
+          flashTimer = setTimeout(function () {
+            if (inflight() === 0) railDl.classList.remove('dl-ok', 'dl-err');
+          }, 2800);
+        }
+      }
+      if (state === 0) show(0, 'Downloading', file, ICON_DL);
+      else if (state === 1) show(1, 'Downloaded', file, ICON_OK);
+      else show(2, 'Download failed', file, ICON_ERR);
+    };
+    toast.onclick = function () {
+      hide();
+      send('open|downloads');
+    };
+  })();
 
   // Mouse clicks on chrome buttons / switches shouldn't leave focus parked on
   // them: a later Enter or Space would click the same control again (e.g. the
