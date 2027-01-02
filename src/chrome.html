@@ -2999,7 +2999,12 @@
     panelVer: document.getElementById('panelVer')
   };
   // pressing the version in Fe Control opens the version update screen
-  if (S.panelVer) S.panelVer.onclick = function () { send('whatsnew|'); };
+  if (S.panelVer) S.panelVer.onclick = function () {
+    // close Fe Control first so the What's-new dialog opens over a full-width
+    // Home page instead of sitting squeezed beside a still-open panel
+    togglePanel(false);
+    send('whatsnew|');
+  };
   // live limiter state for the footer badge (only true while a limit is ON)
   var LIM_ON = { cpu: false, ram: false };
   var lastCpuTxt = '', lastRamTxt = '', lastBreakTxt = '';
