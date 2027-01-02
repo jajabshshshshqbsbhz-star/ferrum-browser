@@ -179,8 +179,10 @@
        on every tab / button animation, stalling input for 150-500 ms */
   }
   .cell {
-    width: 36px; height: 36px;
-    border: 1px solid rgba(255,255,255,.09); border-radius: 10px;
+    /* 40px wide: the same width as the glass rail capsule below it, so the
+       left column reads as one aligned strip */
+    width: 40px; height: 40px;
+    border: 1px solid rgba(255,255,255,.09); border-radius: 11px;
     /* solid corner backdrop with a soft top sheen - the corner is opaque, so
        a blur pass here was pure cost */
     background: linear-gradient(180deg, #252b34 0%, #1a1f26 56%, #151920 100%);
@@ -626,32 +628,33 @@
   .rail {
     grid-area: 3 / 1;
     display: flex; flex-direction: column; align-items: center;
-    margin: 6px 3px 7px 3px;
+    /* same 40px column as the Fe tile above (4px side margins), floating a
+       touch closer to the tab strip and the bottom edge */
+    margin: 6px 4px 7px 4px;
     padding: 9px 0 9px; gap: 5px;
-    border-radius: 21px;
-    border: 1px solid rgba(255,242,234,.11);
-    /* Glass tuned to blend with the page behind it (no backdrop-filter pass):
-       the tint is nearly clear in the middle so the Home shader - or the
-       warm-ember / slate stage off-Home - carries the colour, with only
-       warm-white speculars along the rim and a faint grain on top. */
+    border-radius: 20px;
+    border: 1px solid rgba(255,236,222,.07);
+    /* Glass that melts into the page behind it (no backdrop-filter pass):
+       the tint is almost clear so the Home shader - or the warm ember / slate
+       stage off-Home - carries the colour; only a whisper of warm-white
+       specular on the top arc and right rim, plus a faint grain. */
     background:
-      radial-gradient(110% 18% at 34% 0%, rgba(255,238,226,.20), transparent 72%),
-      linear-gradient(90deg, rgba(255,240,230,.09) 0%, rgba(255,240,230,0) 8%, rgba(255,240,230,0) 66%, rgba(255,240,230,.05) 84%, rgba(255,240,230,.10) 93%, rgba(255,246,240,.34) 100%),
-      linear-gradient(180deg, rgba(255,240,230,.06) 0%, rgba(255,240,230,0) 6%, rgba(255,240,230,0) 92%, rgba(255,240,230,.05) 100%),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.022'/%3E%3C/svg%3E"),
-      linear-gradient(180deg, rgba(26,24,26,.22) 0%, rgba(14,13,15,.06) 42%, rgba(6,6,8,.24) 100%);
+      radial-gradient(110% 16% at 34% 0%, rgba(255,236,222,.14), transparent 70%),
+      linear-gradient(90deg, rgba(255,236,222,.05) 0%, rgba(255,236,222,0) 7%, rgba(255,236,222,0) 70%, rgba(255,236,222,.06) 86%, rgba(255,236,222,.20) 100%),
+      linear-gradient(180deg, rgba(255,236,222,.05) 0%, rgba(255,236,222,0) 5%, rgba(255,236,222,0) 93%, rgba(255,236,222,.04) 100%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.02'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, rgba(24,20,18,.16) 0%, rgba(14,12,11,.03) 45%, rgba(8,7,7,.14) 100%);
     background-size: auto, auto, auto, 120px 120px, auto;
     background-repeat: no-repeat, no-repeat, no-repeat, repeat, no-repeat;
     box-shadow:
-      inset 0 1px 0 rgba(255,240,230,.26),
-      inset 0 -1px 0 rgba(255,240,230,.08),
-      inset 1px 0 0 rgba(255,240,230,.07),
-      inset -1px 0 0 rgba(255,240,230,.10),
-      inset 0 0 18px rgba(255,240,230,.022),
-      inset 0 -18px 22px -18px rgba(0,0,0,.40),
-      0 10px 26px rgba(0,0,0,.48),
-      0 2px 6px rgba(0,0,0,.40),
-      0 0 22px rgba(201,107,74,.08);
+      inset 0 1px 0 rgba(255,236,222,.16),
+      inset 0 -1px 0 rgba(255,236,222,.05),
+      inset 1px 0 0 rgba(255,236,222,.05),
+      inset -1px 0 0 rgba(255,236,222,.07),
+      inset 0 0 16px rgba(255,236,222,.015),
+      inset 0 -16px 20px -16px rgba(0,0,0,.22),
+      0 4px 14px rgba(0,0,0,.22),
+      0 1px 3px rgba(0,0,0,.20);
     position: relative;
     overflow-y: auto; overflow-x: hidden;
     scrollbar-width: none;
