@@ -262,8 +262,10 @@
   /* floating back-to-top */
   .totop {
     overflow: hidden;
-    position: fixed; right: 26px; bottom: 26px; z-index: 20;
-    width: 40px; height: 40px; border-radius: 50%;
+    /* tucked into the right gutter: small enough that it clears the row
+       controls (switches, Delete / Folder / trash) instead of sitting on them */
+    position: fixed; right: 6px; bottom: 10px; z-index: 20;
+    width: 34px; height: 34px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     color: var(--bone); background: rgba(20,23,27,.85); border: 1px solid var(--line);
     box-shadow: 0 10px 26px rgba(0,0,0,.45);

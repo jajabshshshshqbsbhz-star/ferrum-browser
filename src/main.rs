@@ -9037,4 +9037,24 @@ mod tests {
             assert_eq!(h.finish(), reference(&data), "len {len}");
         }
     }
+
+    #[test]
+    fn back_to_top_button_clears_row_controls() {
+        // the floating back-to-top button of all three sheets sits tucked into
+        // the right gutter (34px, right 6 / bottom 10) so it no longer overlaps
+        // right-aligned switches and row actions at the default 1100px window
+        for (name, src) in [
+            ("history.html", include_str!("history.html")),
+            ("downloads.html", include_str!("downloads.html")),
+            ("settings.html", include_str!("settings.html")),
+        ] {
+            for needle in [
+                "position: fixed; right: 6px; bottom: 10px; z-index: 20;",
+                "width: 34px; height: 34px; border-radius: 50%;",
+                "clears the row\n       controls (switches, Delete / Folder / trash) instead of sitting on them */",
+            ] {
+                assert!(src.contains(needle), "{name} missing {needle}");
+            }
+        }
+    }
 }
