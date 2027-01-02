@@ -369,6 +369,20 @@
   }
   .pillstat b { color: var(--oxide-hi); font-weight: 600; }
   .pillstat.good b { color: var(--good); }
+  /* the Shortcuts row pills double as buttons (F11 / Ctrl+H / Ctrl+J) */
+  button.pillact {
+    cursor: pointer;
+    transition: color .16s var(--ease-std), border-color .16s var(--ease-std), background .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .2s var(--ease-spring);
+  }
+  button.pillact:hover {
+    color: var(--bone); border-color: var(--oxide-dim);
+    background: rgba(201,107,74,.10);
+    box-shadow: 0 0 12px rgba(201,107,74,.16);
+    transform: translateY(-1px);
+  }
+  button.pillact:hover b { color: var(--oxide-hi); }
+  button.pillact:active { transform: translateY(0) scale(.96); transition-duration: .05s; }
+  button.pillact:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   /* segmented control (search engine) */
   .seg {
     position: relative;
@@ -820,7 +834,11 @@
             <div class="t">Shortcuts</div>
             <div class="s">F11 toggles borderless fullscreen over the taskbar. Ctrl+H opens History, Ctrl+J opens Downloads, Ctrl+Shift+D duplicates the tab. Esc stops a loading page.</div>
           </div>
-          <div class="ctl"><span class="pillstat"><b>F11</b> fullscreen</span><span class="pillstat"><b>Ctrl+H</b> history</span><span class="pillstat"><b>Ctrl+J</b> downloads</span></div>
+          <div class="ctl">
+            <button class="pillstat pillact" type="button" data-sc="fullscreen" title="Toggle fullscreen"><b>F11</b> fullscreen</button>
+            <button class="pillstat pillact" type="button" data-sc="history" title="Open History"><b>Ctrl+H</b> history</button>
+            <button class="pillstat pillact" type="button" data-sc="downloads" title="Open Downloads"><b>Ctrl+J</b> downloads</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1259,6 +1277,11 @@
       }, 1800);
     };
   }
+  // Shortcuts row pills double as buttons: F11 fullscreen, Ctrl+H History,
+  // Ctrl+J Downloads (same actions the keys fire)
+  document.querySelectorAll('.pillact').forEach(function (b) {
+    b.addEventListener('click', function () { send('shortcut|' + b.dataset.sc); });
+  });
   document.getElementById('openDownloads').onclick = function () { send('nav|downloads'); };
   document.getElementById('openGitHub').onclick = function () {
     send('nav|https://github.com/jajabshshshshqbsbhz-star/ferrum');
