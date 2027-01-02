@@ -8573,4 +8573,29 @@ mod tests {
             assert!(h.contains(needle), "home.html missing {needle}");
         }
     }
+
+    #[test]
+    fn micro_motion_tweaks_are_wired() {
+        // reload <-> stop glyph pop, tab tile hue ease + pop, RAM dot glow fade
+        let ch = include_str!("chrome.html");
+        for needle in [
+            "#reload .rl-ico { animation: icoPop .26s var(--ease-spring); }",
+            "#reload.stop .st-ico { display: inline; animation: icoPop .26s var(--ease-spring); }",
+            "@keyframes icoPop { from { opacity: 0; transform: scale(.45) rotate(-70deg); } to { opacity: 1; transform: none; } }",
+            ".tab .t-fav.fx { animation: favPop .34s var(--ease-spring); }",
+            "@keyframes favPop { from { opacity: .35; transform: scale(.72); } }",
+            "transition: background .35s var(--ease-std), box-shadow .35s var(--ease-std); flex: none; }",
+            "rec.fav.classList.add('fx');",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        // Home clear button pop
+        let h = include_str!("home.html");
+        for needle in [
+            ".search .qclear:not([hidden]) { animation: qcIn .24s var(--ease-spring); }",
+            "@keyframes qcIn { from { opacity: 0; transform: scale(.5); } }",
+        ] {
+            assert!(h.contains(needle), "home.html missing {needle}");
+        }
+    }
 }

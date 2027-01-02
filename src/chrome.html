@@ -293,10 +293,15 @@
   #back:hover svg { transform: translateX(-2px); }
   #fwd:hover svg { transform: translateX(2px); }
   #reload:hover svg { transform: rotate(90deg); }
-  /* while the active page loads, Reload becomes Stop (X) */
+  /* while the active page loads, Reload becomes Stop (X); the two glyphs
+     swap with a quick spring pop instead of a hard cut (a display flip
+     restarts the animation, so it plays on every reload <-> stop change) */
+  #reload .rl-ico, #reload .st-ico { transform-box: view-box; transform-origin: 50% 50%; }
+  #reload .rl-ico { animation: icoPop .26s var(--ease-spring); }
   #reload .st-ico { display: none; }
   #reload.stop .rl-ico { display: none; }
-  #reload.stop .st-ico { display: inline; }
+  #reload.stop .st-ico { display: inline; animation: icoPop .26s var(--ease-spring); }
+  @keyframes icoPop { from { opacity: 0; transform: scale(.45) rotate(-70deg); } to { opacity: 1; transform: none; } }
   #reload.stop:hover { color: var(--oxide-hi); }
   #reload.stop:hover svg { transform: scale(1.1); }
   #home:hover svg { transform: translateY(-2px); }
@@ -359,7 +364,7 @@
     box-shadow: inset 0 1px 0 rgba(255,240,230,.08), 0 1px 2px rgba(0,0,0,.22);
     letter-spacing: .2px;
   }
-  .ram .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8), 0 0 14px rgba(201,107,74,.45); transition: background .3s ease; flex: none; }
+  .ram .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8), 0 0 14px rgba(201,107,74,.45); transition: background .35s var(--ease-std), box-shadow .35s var(--ease-std); flex: none; }
   .ram b { font-weight: 600; color: var(--bone); }
   .ram.calm .dot { background: var(--good); box-shadow: 0 0 6px rgba(127,174,122,.8), 0 0 12px rgba(127,174,122,.35); }
   /* the RAM pill is also a shortcut to Fe Control */
@@ -581,11 +586,14 @@
     font: 700 9px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
     opacity: .72; filter: saturate(.85);
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 1px 3px rgba(0,0,0,.25);
-    transition: opacity .16s var(--ease-std), filter .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .3s var(--ease-spring);
+    transition: opacity .16s var(--ease-std), filter .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .3s var(--ease-spring), background .3s var(--ease-std), color .3s var(--ease-std);
   }
   .tab .t-fav svg { width: 10.5px; height: 10.5px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .tab:hover .t-fav, .tab.active .t-fav { opacity: 1; filter: none; }
   .tab.active .t-fav { box-shadow: inset 0 0 0 1px rgba(232,151,122,.38), 0 0 10px rgba(201,107,74,.28); transform: scale(1.05); }
+  /* navigating swaps the tile glyph + hue: a tiny spring pop marks the change */
+  .tab .t-fav.fx { animation: favPop .34s var(--ease-spring); }
+  @keyframes favPop { from { opacity: .35; transform: scale(.72); } }
   /* loading bead: pulses on the tile while the page loads — visible on
      background tabs too, so you can tell WHICH tab is still working */
   .tab.loading .t-fav::after {
@@ -2264,7 +2272,14 @@
     var kind = t.internal || (url ? '' : 'home');
     var key = url || ('@' + kind);
     if (rec.favKey === key) return;
+    var prevKey = rec.favKey;
     rec.favKey = key;
+    // a changed glyph (navigation, not the first paint) pops in with a tiny spring
+    if (prevKey) {
+      rec.fav.classList.remove('fx');
+      void rec.fav.offsetWidth;
+      rec.fav.classList.add('fx');
+    }
     if (TAB_ICONS[kind]) {
       rec.fav.innerHTML = TAB_ICONS[kind];
       var tint = TAB_TINT[kind] || TAB_TINT.home;
