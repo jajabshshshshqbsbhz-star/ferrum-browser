@@ -9039,6 +9039,25 @@ mod tests {
     }
 
     #[test]
+    fn search_clear_button_springs_in_on_every_search_box() {
+        // Settings was the one search box whose clear (x) button popped in
+        // without the spring - Home, History and Downloads all animate it
+        for (name, src) in [
+            ("home.html", include_str!("home.html")),
+            ("history.html", include_str!("history.html")),
+            ("downloads.html", include_str!("downloads.html")),
+            ("settings.html", include_str!("settings.html")),
+        ] {
+            for needle in [
+                ".search .qclear:not([hidden]) { animation: qcIn .24s var(--ease-spring); }",
+                "@keyframes qcIn { from { opacity: 0; transform: scale(.5); } }",
+            ] {
+                assert!(src.contains(needle), "{name} missing {needle}");
+            }
+        }
+    }
+
+    #[test]
     fn back_to_top_button_clears_row_controls() {
         // the floating back-to-top button of all three sheets sits tucked into
         // the right gutter (34px, right 6 / bottom 10) so it no longer overlaps
