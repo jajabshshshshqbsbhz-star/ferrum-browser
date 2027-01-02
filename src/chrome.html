@@ -2013,8 +2013,10 @@
   // address bar: never overwrite what the user is typing; apply the real URL
   // when the field loses focus. Esc cancels the edit.
   var addrDirty = false, addrPending = null, lastUrl = '';
-  addr.addEventListener('focus', function () { addr.select(); });
-  addr.addEventListener('input', function () { addrDirty = true; });
+  addr.addEventListener('focus', function () { addr.select(); paintAddrIcon(addr.value); });
+  // the leading icon follows what is being typed (magnifier for a search,
+  // globe/lock for a URL) and snaps back to the page's own icon on blur
+  addr.addEventListener('input', function () { addrDirty = true; paintAddrIcon(addr.value); });
   addr.addEventListener('blur', function () {
     var wasDirty = addrDirty;
     addrDirty = false;
@@ -2024,6 +2026,8 @@
       // clicked away without pressing Enter → revert to the real URL, like Chrome
       addr.value = lastUrl;
     }
+    // after Enter / Esc / revert the icon matches whatever the bar now shows
+    paintAddrIcon(addr.value);
   });
   addr.addEventListener('keydown', function (e) {
     if (e.key === 'Enter') {
@@ -2629,9 +2633,20 @@
     globe: '<circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.4 3.6 5 3.6 8s-1.1 5.6-3.6 8c-2.5-2.4-3.6-5-3.6-8S9.5 6.4 12 4z"/>'
   };
   var addrIconEl = document.getElementById('addrIcon');
+  // what the text in the bar would navigate to: https -> lock, http or a bare
+  // host / IP / other scheme -> globe, anything else -> search magnifier
+  function addrIconKind(u) {
+    var s = (u || '').trim();
+    if (/^https:\/\//i.test(s)) return 'lock';
+    if (/^http:\/\//i.test(s)) return 'globe';
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s)) return 'globe';
+    if (/^(localhost|(\d{1,3}\.){3}\d{1,3})(:\d+)?([\/?#].*)?$/i.test(s)) return 'globe';
+    if (/^[^\s\/?#:]+\.[a-z]{2,}(:\d+)?([\/?#].*)?$/i.test(s)) return 'globe';
+    return 'search';
+  }
   function paintAddrIcon(u) {
     if (!addrIconEl) return;
-    var kind = /^https:\/\//i.test(u || '') ? 'lock' : /^http:\/\//i.test(u || '') ? 'globe' : 'search';
+    var kind = addrIconKind(u);
     if (addrIconEl.dataset.kind === kind) return;
     var had = !!addrIconEl.dataset.kind;
     addrIconEl.dataset.kind = kind;
