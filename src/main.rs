@@ -449,6 +449,23 @@ fn main() -> wry::Result<()> {
         .build(&event_loop)
         .expect("create window");
 
+    // DWM was cross-fading the window when it was hidden/closed: the dark
+    // last frame lingered ~70 ms and then faded to whatever window sat behind
+    // (~150 ms) - seen as "the browser turns white when it closes" whenever a
+    // light window was behind. Force-disable DWM transitions on this window:
+    // hiding it now vanishes immediately (verified by pixel sampling: dark ->
+    // background in ~11 ms with no fade; plain windows without the attribute
+    // faded ~190 ms).
+    unsafe {
+        let disable: i32 = 1;
+        DwmSetWindowAttribute(
+            window.hwnd() as _,
+            DWMWA_TRANSITIONS_FORCEDISABLED as u32,
+            &disable as *const _ as *const std::ffi::c_void,
+            std::mem::size_of::<i32>() as u32,
+        );
+    }
+
     let s = window.inner_size();
     let (w, h) = (s.width, s.height);
 
@@ -5879,6 +5896,7 @@ fn init_script() -> String {
 
 // windows-sys imports (raw FFI)
 use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_TRANSITIONS_FORCEDISABLED, DwmSetWindowAttribute};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
     JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_JOB_MEMORY,

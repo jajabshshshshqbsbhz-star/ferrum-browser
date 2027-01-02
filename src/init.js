@@ -174,68 +174,92 @@
     };
   })();
 
-  // ---- fullscreen toast (F11): lives inside the visible page so it renders
-  // just under the chrome bar, over any site's content. Bigger than a status
-  // chip, right-aligned, pointer-events none, auto-hides after 2.8 s. ----
+  // ---- fullscreen toggle feedback (F11): a soft edge glow across the visible
+  // page + a quiet bottom-centre hint. Both live in shadow DOM (no page CSS
+  // can touch them), pointer-events none. The hint fades/slides up gently and
+  // auto-hides after 2.4 s; the old top-right spring pop is gone. ----
   (function () {
     var host = null, toast = null, hideTimer = 0;
+    var veilHost = null, veilEl = null, veilTimer = 0;
     var CSS = ''
-      + '.fs { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 13px 0 11px;'
-      + ' background: rgba(27,31,37,.97); border: 1px solid rgba(201,107,74,.55); border-radius: 11px;'
-      + ' box-shadow: 0 8px 24px rgba(0,0,0,.45), 0 0 26px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.06);'
-      + ' color: #e8e6e3; font: 600 13px "Segoe UI", system-ui, sans-serif; letter-spacing: .1px; white-space: nowrap;'
-      + ' opacity: 0; visibility: hidden; transform: translateY(-10px) scale(.92); transform-origin: right top;'
+      + '.fs { display: flex; align-items: center; gap: 9px; height: 36px; padding: 0 14px 0 12px;'
+      + ' background: rgba(18,21,25,.94); border: 1px solid rgba(201,107,74,.42); border-radius: 12px;'
+      + ' box-shadow: 0 10px 30px rgba(0,0,0,.5), 0 0 24px rgba(201,107,74,.14), inset 0 1px 0 rgba(255,255,255,.07);'
+      + ' color: #e8e6e3; font: 600 12.5px "Segoe UI", system-ui, sans-serif; letter-spacing: .1px; white-space: nowrap;'
+      + ' opacity: 0; visibility: hidden; transform: translateY(10px) scale(.97);'
       + ' transition: opacity .18s cubic-bezier(.3,0,.8,.15), transform .22s cubic-bezier(.3,0,.8,.15), visibility 0s linear .22s; }'
-      + '.fs.show { opacity: 1; visibility: visible; transform: none; transition: opacity .16s cubic-bezier(.2,0,0,1), transform .42s cubic-bezier(.34,1.56,.64,1), visibility 0s; }'
-      + '.fs svg { width: 16px; height: 16px; flex: none; stroke: #e8977a; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }'
-      + '.fs kbd { font: 11px Consolas, "Cascadia Mono", monospace; color: #98a0a8; border: 1px solid #2a3038; border-radius: 6px; padding: 2px 7px; background: rgba(0,0,0,.22); }'
+      + '.fs.show { opacity: 1; visibility: visible; transform: none; transition: opacity .2s cubic-bezier(.2,0,0,1), transform .4s cubic-bezier(.22,1,.36,1), visibility 0s; }'
+      + '.fs svg { width: 15px; height: 15px; flex: none; stroke: #e8977a; fill: none; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }'
+      + '.fs kbd { font: 11px Consolas, "Cascadia Mono", monospace; color: #98a0a8; border: 1px solid #2a3038; border-radius: 6px; padding: 2px 7px; background: rgba(0,0,0,.24); }'
       + '@media (prefers-reduced-motion: reduce) { .fs { transition: none; } }';
     var HTML = '<div class="fs" role="status" aria-live="polite">'
       + '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>'
       + '<span>Fullscreen</span><kbd>F11 to exit</kbd></div>';
-    function place() {
-      if (!host) return;
-      // keep the toast 14px off the true window edge: fixed `right` is measured
-      // from the layout viewport, which a visible scrollbar narrows by its lane
-      var sbw = Math.max(0, (window.innerWidth || 0) - ((document.documentElement && document.documentElement.clientWidth) || 0));
-      host.style.right = Math.max(0, 14 - sbw) + 'px';
+    var VEIL_CSS = ''
+      + '.veil { position: fixed; inset: 0; opacity: 0;'
+      + ' box-shadow: inset 0 0 0 1px rgba(232,151,122,.42), inset 0 0 90px rgba(201,107,74,.13); }'
+      + '.veil.go { animation: go .8s cubic-bezier(.22,1,.36,1); }'
+      + '@keyframes go { 0% { opacity: 0; } 18% { opacity: 1; } 100% { opacity: 0; } }'
+      + '@media (prefers-reduced-motion: reduce) { .veil { animation: none !important; } }';
+    function adopt(root, css) {
+      try {
+        // constructable stylesheet -> not blocked by strict page CSP
+        var sheet = new CSSStyleSheet();
+        sheet.replaceSync(css);
+        root.adoptedStyleSheets = root.adoptedStyleSheets.concat(sheet);
+      } catch (e) {
+        try { var st = document.createElement('style'); st.textContent = css; root.appendChild(st); } catch (e2) {}
+      }
     }
     function ensure() {
       if (host && host.isConnected) return;
       host = document.createElement('div');
       host.id = '__feFsToastHost';
-      host.style.cssText = 'all: initial; position: fixed; top: 10px; right: 14px; z-index: 2147483647; pointer-events: none;';
+      host.style.cssText = 'all: initial; position: fixed; left: 0; right: 0; bottom: 26px; display: flex; justify-content: center; z-index: 2147483647; pointer-events: none;';
       var root = host.attachShadow ? host.attachShadow({ mode: 'open' }) : host;
       root.innerHTML = HTML;
-      try {
-        // constructable stylesheet -> not blocked by strict page CSP
-        var sheet = new CSSStyleSheet();
-        sheet.replaceSync(CSS);
-        root.adoptedStyleSheets = root.adoptedStyleSheets.concat(sheet);
-      } catch (e) {
-        try { var st = document.createElement('style'); st.textContent = CSS; root.appendChild(st); } catch (e2) {}
-      }
+      adopt(root, CSS);
       var fsHostRoot = document.body || document.documentElement;
       if (!fsHostRoot) { host = null; return; }
       fsHostRoot.appendChild(host);
       toast = root.querySelector('.fs');
-      window.addEventListener('resize', place);
-      place();
+    }
+    function ensureVeil() {
+      if (veilHost && veilHost.isConnected) return;
+      veilHost = document.createElement('div');
+      veilHost.id = '__feFsVeilHost';
+      veilHost.style.cssText = 'all: initial; position: fixed; inset: 0; z-index: 2147483646; pointer-events: none;';
+      var root = veilHost.attachShadow ? veilHost.attachShadow({ mode: 'open' }) : veilHost;
+      root.innerHTML = '<div class="veil"></div>';
+      adopt(root, VEIL_CSS);
+      var r = document.body || document.documentElement;
+      if (!r) { veilHost = null; return; }
+      r.appendChild(veilHost);
+      veilEl = root.querySelector('.veil');
+    }
+    function pulseVeil() {
+      if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+      ensureVeil();
+      if (!veilEl) return;
+      clearTimeout(veilTimer);
+      veilEl.classList.remove('go');
+      void veilEl.offsetWidth;
+      veilEl.classList.add('go');
+      veilTimer = setTimeout(function () { if (veilEl) veilEl.classList.remove('go'); }, 900);
     }
     window.__feFsToast = function (show) {
       clearTimeout(hideTimer);
+      pulseVeil();
       if (!show) {
         if (toast) toast.classList.remove('show');
         return;
       }
       ensure();
       if (!toast) return;
-      place();
-      requestAnimationFrame(place);
       toast.classList.remove('show');
       void toast.offsetWidth;
       toast.classList.add('show');
-      hideTimer = setTimeout(function () { if (toast) toast.classList.remove('show'); }, 2800);
+      hideTimer = setTimeout(function () { if (toast) toast.classList.remove('show'); }, 2400);
     };
   })();
 

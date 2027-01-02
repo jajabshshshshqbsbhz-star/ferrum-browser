@@ -135,37 +135,26 @@
   body.paused .edge::after { animation-play-state: paused; }
 
   /* ---------- fullscreen toggle transition ---------- */
-  /* entering / leaving fullscreen: a bright comet sweeps the molten edge (it must
-     play even if the window is briefly unfocused), the edge blooms, the chrome
-     bars drop in from above, the rail slides in and the tab strip flashes a warm hairline */
+  /* One short molten glint sweeping the top edge + a soft bloom; the page-side
+     veil and bottom toast (init.js) carry the rest. The old version also
+     dropped the whole toolbar / tab strip / rail in from 18px and flashed the
+     tab strip on BOTH enter and exit - it read as a stutter, not a transition. */
   body.fs-enter .edge::after, body.fs-exit .edge::after {
-    animation: fsSweep 1s var(--ease-dec);
+    animation: fsSweep .8s cubic-bezier(.3,0,.2,1);
     animation-play-state: running;
-    filter: brightness(1.35);
   }
   @keyframes fsSweep {
     0% { transform: translateX(-120%); opacity: 0; }
-    12% { opacity: 1; }
-    72% { opacity: 1; }
+    10% { opacity: 1; }
+    70% { opacity: 1; }
     100% { transform: translateX(433%); opacity: 0; }
   }
-  body.fs-enter .edge { animation: fsEdge 1.15s var(--ease-dec); }
+  body.fs-enter .edge { animation: fsEdge .85s var(--ease-dec); }
+  body.fs-exit .edge { animation: fsEdge .7s var(--ease-dec); }
   @keyframes fsEdge {
     0% { box-shadow: 0 0 8px rgba(201,107,74,.40), 0 0 22px rgba(201,107,74,.22), 0 3px 26px rgba(201,107,74,.10); }
-    22% { box-shadow: 0 0 20px rgba(232,151,122,.95), 0 0 56px rgba(201,107,74,.55), 0 5px 54px rgba(201,107,74,.28); }
+    25% { box-shadow: 0 0 16px rgba(232,151,122,.80), 0 0 44px rgba(201,107,74,.42), 0 5px 44px rgba(201,107,74,.20); }
     100% { box-shadow: 0 0 8px rgba(201,107,74,.40), 0 0 22px rgba(201,107,74,.22), 0 3px 26px rgba(201,107,74,.10); }
-  }
-  /* bars settle in: 18px drop with a fade and a warm flash along the tab strip */
-  body.fs-enter .corner, body.fs-enter .bar, body.fs-enter .tabs,
-  body.fs-exit .corner, body.fs-exit .bar, body.fs-exit .tabs { animation: fsTop .55s var(--ease-dec); }
-  body.fs-enter .tabs, body.fs-exit .tabs { animation: fsTop .55s var(--ease-dec), fsFlash .95s var(--ease-dec); }
-  body.fs-enter .rail, body.fs-exit .rail { animation: fsSide .5s var(--ease-dec); }
-  @keyframes fsTop { 0% { transform: translateY(-18px); opacity: .15; } 55% { opacity: 1; } 100% { transform: none; opacity: 1; } }
-  @keyframes fsSide { 0% { transform: translateX(-18px); opacity: .15; } 55% { opacity: 1; } 100% { transform: none; opacity: 1; } }
-  @keyframes fsFlash {
-    0% { box-shadow: inset 0 -1px 0 rgba(232,151,122,0), 0 0 0 rgba(201,107,74,0); }
-    25% { box-shadow: inset 0 -1px 0 rgba(232,151,122,.85), 0 12px 36px rgba(201,107,74,.30); }
-    100% { box-shadow: inset 0 -1px 0 rgba(232,151,122,0), 0 0 0 rgba(201,107,74,0); }
   }
 
   /* ---------- corner: Fe cell ---------- */
@@ -2518,12 +2507,12 @@
   // the visible page by Rust so it sits just under the chrome bar, over any content)
   var isFullscreen = false;
   var fsPulseTimer = 0, fsPulseAt = 0, fsPulseCls = '';
-  var FS_PULSE_MS = 1200;
+  var FS_PULSE_MS = 900;
   function fsPulse(cls) {
-    // spamming F11: play the sweep + bars settle at most once per second, so rapid
-    // toggles don't strobe; a throttled toggle still clears the stale opposite class
+    // spamming F11: one glint per pulse window, so rapid toggles don't strobe;
+    // a throttled toggle still clears the stale opposite class
     var now = performance.now();
-    if (now - fsPulseAt < 950) {
+    if (now - fsPulseAt < 650) {
       if (fsPulseCls && fsPulseCls !== cls) {
         document.body.classList.remove(fsPulseCls);
         fsPulseCls = '';
