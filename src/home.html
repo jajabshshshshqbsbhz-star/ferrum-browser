@@ -742,6 +742,14 @@
     var body = document.getElementById('updBody');
     var box = document.getElementById('upd');
     var card = box.querySelector('.upd-card');
+    // Footer note: "Shown once for vX" only while this is the automatic
+    // first-run popup; a manual re-open from the version chip reads "vX"
+    var noteEl = document.getElementById('updNote');
+    var noteVer = '', noteTail = '';
+    function paintNote() {
+      if (!noteEl || !noteVer) return;
+      noteEl.textContent = (data.show && !seen ? 'Shown once for v' : 'v') + noteVer + noteTail;
+    }
     // soft bottom fade while there is more to scroll inside the dialog body
     function updateUpdFade() {
       if (!box.classList.contains('show')) return;
@@ -902,10 +910,10 @@
         for (var i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (y[i] || 0) - (x[i] || 0);
         return 0;
       });
-      var note = document.getElementById('updNote');
-      if (note && now) {
-        note.textContent = 'Shown once for v' + now.v +
-          (older.length ? ' · ' + older.length + ' earlier releases above' : '');
+      if (now) {
+        noteVer = now.v;
+        noteTail = older.length ? ' · ' + older.length + ' earlier releases above' : '';
+        paintNote();
       }
       if (older.length) {
         var sec = el('div', 'upd-sec');
@@ -950,10 +958,10 @@
       if (!box.classList.contains('show')) return;
       box.classList.remove('show');
       if (box.contains(document.activeElement)) document.activeElement.blur();
-      if (!seen) { seen = true; send('update|seen'); }
+      if (!seen) { seen = true; send('update|seen'); paintNote(); }
     }
     window.ferrumUpdate = function (show) {
-      if (show) buildBody();
+      if (show) { buildBody(); paintNote(); }
       box.classList.toggle('show', !!show);
       if (show) {
         body.scrollTop = 0;
