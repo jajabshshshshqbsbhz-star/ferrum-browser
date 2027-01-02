@@ -148,8 +148,12 @@ enum Msg {
     /// A spam burst of tab opens/closes went quiet: build the active tab's
     /// webview (it was deferred so the strip could keep up) and settle focus.
     Settle,
-    /// The chrome document finished loading its script: push the first layout.
+    /// The chrome document finished loading its script: push the first layout
+    /// and reveal the window (it starts hidden so the cold WebView2 start
+    /// never shows an empty frame).
     ChromeReady,
+    /// Fallback: reveal the window if ChromeReady never arrived.
+    EnsureShown,
     /// The user closed the find bar: give the keyboard back to the page
     /// (unless Fe Control still wants it).
     FindClosed,
@@ -436,6 +440,10 @@ fn main() -> wry::Result<()> {
         .with_window_icon(fe_icon.clone())
         .with_taskbar_icon(fe_icon)
         .with_decorations(false)
+        // start hidden: the engine takes ~600 ms to bring up the chrome UI,
+        // and a visible window during that time is an empty frame. ChromeReady
+        // (or the EnsureShown fallback) shows it the moment the UI has painted.
+        .with_visible(false)
         .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 860.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(720.0, 480.0))
         .build(&event_loop)
@@ -832,6 +840,12 @@ fn main() -> wry::Result<()> {
         std::thread::sleep(Duration::from_millis(1600));
         let _ = proxy_pt.send_event(Msg::PrewarmTab);
     });
+    // reveal-the-window fallback if the chrome layer never signals ready
+    let proxy_show = proxy.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(2600));
+        let _ = proxy_show.send_event(Msg::EnsureShown);
+    });
 
     // ---------------- stats thread (1 Hz) --------------------------------
     let job_ok_th = job_ok.clone();
@@ -839,16 +853,15 @@ fn main() -> wry::Result<()> {
         let cores = std::thread::available_parallelism()
             .map(|n| n.get() as f64)
             .unwrap_or(8.0);
-        // One persistent PDH query (it used to open/close the query and re-add
-        // both wildcard counters every second). Tree pids are snapshotted once
-        // per tick and every process handle is opened once, for RAM + CPU.
-        let pdh = PdhPrivateWs::new();
-        let mut last_cpu = tree_totals(&tree_pids()).2;
+        // Tree pids come from one NtQuerySystemInformation call per tick and
+        // every process handle is opened once for RAM + CPU; the private
+        // working set comes from the same handle (no PDH wildcard arrays).
+        let mut last_cpu = tree_totals(&tree_pids()).3;
         let mut last_t = std::time::Instant::now();
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let pids = tree_pids();
-            let (ws, priv_total, cpu_now) = tree_totals(&pids);
+            let (ws, priv_total, priv_ws, cpu_now) = tree_totals(&pids);
             let now_t = std::time::Instant::now();
             let elapsed = now_t.duration_since(last_t).as_secs_f64().max(0.001);
             let pct = (((cpu_now - last_cpu) / (elapsed * cores)) * 100.0).max(0.0);
@@ -856,10 +869,11 @@ fn main() -> wry::Result<()> {
             last_t = now_t;
 
             let procs = pids.len() as u32;
-            // Task Manager's "Memory" number: private working set via PDH.
-            // (Plain WS sums count shared DLL pages once per process — that's
-            // why the pill read ~2x what Task Manager showed.)
-            let ram = pdh.as_ref().and_then(|p| p.sample(&pids)).unwrap_or(ws);
+            // Task Manager's "Memory" number: private working set (plain WS
+            // sums count shared DLL pages once per process - that's why the
+            // pill read ~2x what Task Manager showed). Fall back to plain WS
+            // if the EX2 counter is unavailable.
+            let ram = if priv_ws > 0 { priv_ws } else { ws };
             // publish the tree totals for the ghost-tab / memory-saver sweep
             TREE_WS.store(ws, Ordering::Relaxed);
             TREE_PRIVATE.store(priv_total, Ordering::Relaxed);
@@ -1086,6 +1100,20 @@ fn main() -> wry::Result<()> {
             Event::UserEvent(Msg::ChromeReady) => {
                 let s = window.inner_size();
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                // first paint is ready: reveal the window (hidden since creation
+                // so nothing empty is ever shown) and hand it keyboard focus
+                if !window.is_visible() && !CLOSING_DOWN.load(Ordering::Relaxed) {
+                    window.set_visible(true);
+                    window.set_focus();
+                }
+            }
+            Event::UserEvent(Msg::EnsureShown) => {
+                // safety net: if the chrome layer never reports ready, show the
+                // window anyway instead of leaving the app invisible
+                if !window.is_visible() && !CLOSING_DOWN.load(Ordering::Relaxed) {
+                    window.set_visible(true);
+                    window.set_focus();
+                }
             }
             Event::UserEvent(Msg::Panel(open)) => {
                 panel_open.set(open);
@@ -3972,64 +4000,137 @@ fn collect_descendants(me: u32, pairs: &[(u32, u32)]) -> Vec<u32> {
     tree
 }
 
-fn tree_pids() -> Vec<u32> {
-    unsafe {
-        let snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
-        if snap == INVALID_HANDLE_VALUE {
-            return Vec::new();
-        }
-        let mut pairs: Vec<(u32, u32)> = Vec::new();
-        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
-        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
-        if Process32FirstW(snap, &mut entry) == 1 {
-            loop {
-                pairs.push((entry.th32ProcessID, entry.th32ParentProcessID));
-                if Process32NextW(snap, &mut entry) != 1 {
-                    break;
-                }
-            }
-        }
-        CloseHandle(snap);
-        collect_descendants(GetCurrentProcessId(), &pairs)
-    }
+/// Prefix of SYSTEM_PROCESS_INFORMATION (Win64) - only the fields needed to
+/// walk the process list are declared; the offsets follow the Windows SDK
+/// struct (NextEntryOffset, thread counts, times, UNICODE_STRING ImageName,
+/// BasePriority, UniqueProcessId, InheritedFromUniqueProcessId).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct SystemProcessInfoHead {
+    next_entry_offset: u32,
+    number_of_threads: u32,
+    working_set_private_size: i64,
+    hard_fault_count: u32,
+    number_of_threads_high_watermark: u32,
+    cycle_time: u64,
+    create_time: i64,
+    user_time: i64,
+    kernel_time: i64,
+    image_name: [u8; 16], // UNICODE_STRING { Length, MaximumLength, Buffer }
+    base_priority: i32,
+    _reserved: i32,
+    unique_process_id: usize,
+    inherited_from_unique_process_id: usize,
 }
 
-/// One pass over the tree: working set, private bytes (what Task Manager counts
-/// — shared DLL pages aren't double-counted) and CPU seconds. Each process
-/// handle is opened once for all three (it used to be up to four times).
-fn tree_totals(pids: &[u32]) -> (u64, u64, f64) {
+/// Parse the SYSTEM_PROCESS_INFORMATION list returned by the kernel into
+/// (pid, parent pid) pairs. Pure helper (unit-tested with a synthetic buffer).
+fn parse_process_pairs(buf: &[u8]) -> Vec<(u32, u32)> {
+    let mut out = Vec::with_capacity(256);
+    let mut off = 0usize;
+    while off + std::mem::size_of::<SystemProcessInfoHead>() <= buf.len() {
+        // SAFETY: bounds checked above; read_unaligned keeps this sound for
+        // any buffer alignment (the kernel's buffer is 8-byte aligned).
+        let e = unsafe {
+            std::ptr::read_unaligned(buf.as_ptr().add(off) as *const SystemProcessInfoHead)
+        };
+        out.push((
+            e.unique_process_id as u32,
+            e.inherited_from_unique_process_id as u32,
+        ));
+        let next = e.next_entry_offset as usize;
+        if next == 0 {
+            break;
+        }
+        match off.checked_add(next) {
+            Some(n) if n > off => off = n,
+            _ => break, // malformed entry: never spin on a bad offset
+        }
+    }
+    out
+}
+
+/// Every process as (pid, parent pid) in one NtQuerySystemInformation call.
+fn process_pairs() -> Vec<(u32, u32)> {
+    use windows_sys::Wdk::System::SystemInformation::{
+        NtQuerySystemInformation, SystemProcessInformation,
+    };
+    let mut buf: Vec<u8> = vec![0u8; 256 * 1024];
+    for _ in 0..6 {
+        let mut needed: u32 = 0;
+        let status = unsafe {
+            NtQuerySystemInformation(
+                SystemProcessInformation,
+                buf.as_mut_ptr() as *mut std::ffi::c_void,
+                buf.len() as u32,
+                &mut needed,
+            )
+        };
+        // STATUS_INFO_LENGTH_MISMATCH: grow to what the kernel asked for
+        if status as u32 == 0xC000_0004 {
+            buf.resize(needed as usize + 64 * 1024, 0);
+            continue;
+        }
+        if status != 0 {
+            return Vec::new();
+        }
+        return parse_process_pairs(&buf);
+    }
+    Vec::new()
+}
+
+/// The browser's process tree (own pid + all descendants). The old Toolhelp
+/// snapshot walked every process with one Process32NextW call each; this is a
+/// single kernel query (3.5 ms -> ~2 ms per tick on this machine, where the
+/// system-wide query itself dominates).
+fn tree_pids() -> Vec<u32> {
+    let pairs = process_pairs();
+    unsafe { collect_descendants(GetCurrentProcessId(), &pairs) }
+}
+
+/// One pass over the tree: working set, private bytes, Task Manager's private
+/// working set and CPU seconds. Each process handle is opened once for all
+/// four. `PrivateWorkingSetSize` (PROCESS_MEMORY_COUNTERS_EX2, Win8+) is the
+/// exact counter behind Task Manager's "Memory" column and the old PDH
+/// "\Process(*)\Working Set - Private" query - read straight from the handle
+/// we already opened instead of running two wildcard PDH array collects
+/// (~2 ms of Strings + maps) every second.
+fn tree_totals(pids: &[u32]) -> (u64, u64, u64, f64) {
+    use windows_sys::Win32::System::ProcessStatus::PROCESS_MEMORY_COUNTERS_EX2;
     let mut ws = 0u64;
     let mut private = 0u64;
+    let mut priv_ws = 0u64;
     let mut cpu = 0f64;
     for &pid in pids {
         let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
         if h.is_null() {
             continue;
         }
-        let mut pmc: PROCESS_MEMORY_COUNTERS_EX = unsafe { std::mem::zeroed() };
+        let mut pmc: PROCESS_MEMORY_COUNTERS_EX2 = unsafe { std::mem::zeroed() };
         let ok = unsafe {
             GetProcessMemoryInfo(
                 h,
                 &mut pmc as *mut _ as *mut PROCESS_MEMORY_COUNTERS,
-                std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+                std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32,
             )
         };
         if ok == 1 {
             ws += pmc.WorkingSetSize as u64;
             private += pmc.PrivateUsage as u64;
+            priv_ws += pmc.PrivateWorkingSetSize as u64;
         }
         let mut create = FILETIME::default();
         let mut exit = FILETIME::default();
         let mut kernel = FILETIME::default();
         let mut user = FILETIME::default();
-        if unsafe { GetProcessTimes(h, &mut create, &mut exit, &mut kernel, &mut user) } == 1 {
+        if unsafe { GetProcessTimes(h, &mut create, &mut exit, &mut kernel, &mut user) } != 0 {
             let k = ((kernel.dwHighDateTime as u64) << 32) | kernel.dwLowDateTime as u64;
             let u = ((user.dwHighDateTime as u64) << 32) | user.dwLowDateTime as u64;
             cpu += (k + u) as f64 / 10_000_000.0;
         }
         unsafe { CloseHandle(h) };
     }
-    (ws, private, cpu)
+    (ws, private, priv_ws, cpu)
 }
 
 /// Working set of this process (the shell) — pseudo handle, no OpenProcess.
@@ -4046,123 +4147,6 @@ fn self_ws() -> u64 {
         pmc.WorkingSetSize as u64
     } else {
         0
-    }
-}
-
-/// Task Manager's "Memory" column for the tree: sum of each process's PRIVATE
-/// working set ("\Process(*)\Working Set - Private" via PDH), matched to our
-/// pids by "\Process(*)\ID Process". The query + wildcard counters are created
-/// ONCE and only collected once per second (the old code opened a fresh PDH
-/// query and re-added both counters every tick — measurable CPU every second).
-struct PdhPrivateWs {
-    query: windows_sys::Win32::System::Performance::PDH_HQUERY,
-    ws: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
-    pid: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
-}
-
-impl PdhPrivateWs {
-    fn new() -> Option<Self> {
-        use windows_sys::Win32::System::Performance::*;
-        unsafe {
-            let mut query: PDH_HQUERY = std::ptr::null_mut();
-            if PdhOpenQueryW(std::ptr::null(), 0, &mut query) != 0 {
-                return None;
-            }
-            let ws_path: Vec<u16> = "\\Process(*)\\Working Set - Private\0"
-                .encode_utf16()
-                .collect();
-            let pid_path: Vec<u16> = "\\Process(*)\\ID Process\0".encode_utf16().collect();
-            let mut ws: PDH_HCOUNTER = std::ptr::null_mut();
-            let mut pid: PDH_HCOUNTER = std::ptr::null_mut();
-            let a = PdhAddEnglishCounterW(query, ws_path.as_ptr(), 0, &mut ws);
-            let b = PdhAddEnglishCounterW(query, pid_path.as_ptr(), 0, &mut pid);
-            if a != 0 || b != 0 {
-                PdhCloseQuery(query);
-                return None;
-            }
-            Some(Self { query, ws, pid })
-        }
-    }
-
-    fn sample(&self, pids: &[u32]) -> Option<u64> {
-        use windows_sys::Win32::System::Performance::*;
-        unsafe {
-            if PdhCollectQueryData(self.query) != 0 {
-                return None;
-            }
-            let ws_arr = read_pdh_array(self.ws)?;
-            let pid_arr = read_pdh_array(self.pid)?;
-            let mut pid_of: std::collections::HashMap<String, u32> =
-                std::collections::HashMap::with_capacity(pid_arr.len());
-            for (name, v) in pid_arr {
-                pid_of.insert(name, v as u32);
-            }
-            let mut total: u64 = 0;
-            for (name, v) in ws_arr {
-                if let Some(pid) = pid_of.get(&name)
-                    && pids.contains(pid)
-                {
-                    total += v.max(0.0) as u64;
-                }
-            }
-            Some(total)
-        }
-    }
-}
-
-impl Drop for PdhPrivateWs {
-    fn drop(&mut self) {
-        unsafe { windows_sys::Win32::System::Performance::PdhCloseQuery(self.query) };
-    }
-}
-
-fn read_pdh_array(
-    counter: windows_sys::Win32::System::Performance::PDH_HCOUNTER,
-) -> Option<Vec<(String, f64)>> {
-    use windows_sys::Win32::System::Performance::*;
-    unsafe {
-        let mut size: u32 = 0;
-        let mut count: u32 = 0;
-        let st = PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut size,
-            &mut count,
-            std::ptr::null_mut(),
-        );
-        if st != PDH_MORE_DATA && st != 0 {
-            return None;
-        }
-        if size == 0 {
-            return Some(Vec::new());
-        }
-        // u64-backed buffer → 8-byte aligned, as PDH_FMT_COUNTERVALUE_ITEM_W requires
-        let mut buf: Vec<u64> = vec![0u64; (size as usize).div_ceil(8)];
-        let st2 = PdhGetFormattedCounterArrayW(
-            counter,
-            PDH_FMT_DOUBLE,
-            &mut size,
-            &mut count,
-            buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W,
-        );
-        if st2 != 0 {
-            return None;
-        }
-        let items = buf.as_ptr() as *const PDH_FMT_COUNTERVALUE_ITEM_W;
-        let mut out = Vec::with_capacity(count as usize);
-        for i in 0..count as usize {
-            let it = &*items.add(i);
-            if it.szName.is_null() {
-                continue;
-            }
-            let mut len = 0usize;
-            while *it.szName.add(len) != 0 {
-                len += 1;
-            }
-            let name = String::from_utf16_lossy(std::slice::from_raw_parts(it.szName, len));
-            out.push((name, it.FmtValue.Anonymous.doubleValue));
-        }
-        Some(out)
     }
 }
 
@@ -4344,7 +4328,26 @@ fn dir_size_over(p: &std::path::Path, cap: u64) -> bool {
 /// Disk saver: clear the regenerable WebView2 caches once they grow past a cap.
 /// Wiping them on every launch threw away the V8 code cache and made the first
 /// loads of heavy sites slower for no real disk benefit.
+///
+/// The size check themselves walk every cache file before the engine even
+/// starts (~40 ms on a lived-in profile), so they run at most once a day: the
+/// last check is stamped in %APPDATA%\ferrum\cache-check.txt and the other
+/// launches skip the walk. 96 MB is still plenty of headroom for a day.
 fn clean_webview_caches(exe_dir: &std::path::Path) {
+    const CHECK_EVERY: u64 = 24 * 60 * 60;
+    let stamp = data_file("cache-check.txt");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    if let Some(p) = &stamp
+        && let Ok(t) = std::fs::read_to_string(p)
+        && let Ok(last) = t.trim().parse::<u64>()
+        && now >= last
+        && now - last < CHECK_EVERY
+    {
+        return;
+    }
     let exe_name = std::env::current_exe()
         .ok()
         .and_then(|p| p.file_name().map(|n| n.to_string_lossy().to_string()))
@@ -4358,6 +4361,9 @@ fn clean_webview_caches(exe_dir: &std::path::Path) {
         if p.exists() && dir_size_over(&p, 96 * 1024 * 1024) {
             let _ = std::fs::remove_dir_all(&p);
         }
+    }
+    if let Some(p) = &stamp {
+        write_atomic(p, now.to_string().as_bytes());
     }
 }
 
@@ -5843,10 +5849,7 @@ fn init_script() -> String {
 }
 
 // windows-sys imports (raw FFI)
-use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE, INVALID_HANDLE_VALUE};
-use windows_sys::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
-};
+use windows_sys::Win32::Foundation::{CloseHandle, FILETIME, HANDLE};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_CPU_RATE_CONTROL_ENABLE,
     JOB_OBJECT_CPU_RATE_CONTROL_HARD_CAP, JOB_OBJECT_LIMIT_JOB_MEMORY,
@@ -5857,7 +5860,7 @@ use windows_sys::Win32::System::JobObjects::{
     TerminateJobObject,
 };
 use windows_sys::Win32::System::ProcessStatus::{
-    EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
+    EmptyWorkingSet, GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS,
 };
 use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetProcessTimes, OpenProcess,
@@ -6473,6 +6476,76 @@ mod tests {
             }
         }
         names
+    }
+
+    #[test]
+    #[ignore] // timings only: cargo test --release -- --ignored --nocapture
+    fn bench_stats_hot_paths() {
+        let pids = tree_pids();
+        let _ = tree_totals(&pids);
+        let n = 60u32;
+        let t = std::time::Instant::now();
+        let mut pairs = Vec::new();
+        for _ in 0..n {
+            pairs = process_pairs();
+        }
+        let pq = t.elapsed() / n;
+        let t = std::time::Instant::now();
+        let mut pids = Vec::new();
+        for _ in 0..n {
+            pids = unsafe { collect_descendants(GetCurrentProcessId(), &pairs) };
+        }
+        let cd = t.elapsed() / n;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let _ = tree_totals(&pids);
+        }
+        let tt = t.elapsed() / n;
+        let t = std::time::Instant::now();
+        for _ in 0..n {
+            let _ = self_ws();
+        }
+        let sw = t.elapsed() / n;
+        println!(
+            "stats tick: process_pairs={pq:?} collect={cd:?} tree_totals={tt:?} self_ws={sw:?} (pairs={}, pids={})",
+            pairs.len(),
+            pids.len()
+        );
+    }
+
+    #[test]
+    fn process_list_parser_reads_entries_and_ignores_bad_offsets() {
+        let sz = std::mem::size_of::<SystemProcessInfoHead>();
+        let mut buf = vec![0u8; sz * 2 + 16];
+        let mut e1: SystemProcessInfoHead = unsafe { std::mem::zeroed() };
+        e1.next_entry_offset = (sz + 8) as u32; // padded entry: next starts 8 bytes later
+        e1.unique_process_id = 100;
+        e1.inherited_from_unique_process_id = 4;
+        unsafe {
+            std::ptr::write_unaligned(buf.as_mut_ptr() as *mut SystemProcessInfoHead, e1);
+        }
+        let mut e2: SystemProcessInfoHead = unsafe { std::mem::zeroed() };
+        e2.next_entry_offset = 0;
+        e2.unique_process_id = 200;
+        e2.inherited_from_unique_process_id = 100;
+        unsafe {
+            std::ptr::write_unaligned(
+                buf.as_mut_ptr().add(sz + 8) as *mut SystemProcessInfoHead,
+                e2,
+            );
+        }
+        // trailing 8 bytes shorter than an entry: ignored
+        assert_eq!(parse_process_pairs(&buf), vec![(100, 4), (200, 100)]);
+        // empty / undersized buffers yield no entries
+        assert!(parse_process_pairs(&[]).is_empty());
+        assert!(parse_process_pairs(&buf[..sz - 1]).is_empty());
+        // a zero next-offset terminates; a truncated tail is ignored
+        let mut e3: SystemProcessInfoHead = unsafe { std::mem::zeroed() };
+        e3.next_entry_offset = u32::MAX / 2; // beyond the buffer
+        e3.unique_process_id = 7;
+        let mut bad = vec![0u8; sz];
+        unsafe { std::ptr::write_unaligned(bad.as_mut_ptr() as *mut SystemProcessInfoHead, e3) };
+        assert_eq!(parse_process_pairs(&bad), vec![(7, 0)]);
     }
 
     #[test]
