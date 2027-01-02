@@ -8947,4 +8947,30 @@ mod tests {
             "details.rel summary:active { background: rgba(255,255,255,.075); } /* deeper pressed tint on earlier-release rows; eases back on release */"
         ));
     }
+
+    #[test]
+    fn motion_pass_fifteen_tweaks_are_wired() {
+        // rail edit drag: the dashed drop slot pops in and the dropped icon
+        // glides from the release spot into its slot; History / Downloads search
+        // boxes warm on hover like Settings'; modal confirm buttons ease their
+        // hover brightness
+        let ch = include_str!("chrome.html");
+        for needle in [
+            "animation: gapIn .18s var(--ease-dec) backwards; /* the dashed drop slot pops in */",
+            "@keyframes gapIn { from { opacity: 0; transform: scale(.86); } }",
+            "var drop = b.getBoundingClientRect(); // where the floating icon was let go",
+            "b.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(1.12)' }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });",
+            "transition: background .18s var(--ease-std), color .18s var(--ease-std), opacity .18s var(--ease-std), transform .3s var(--ease-spring), box-shadow .18s var(--ease-std), filter .16s var(--ease-std);",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        for (name, src) in [
+            ("history.html", include_str!("history.html")),
+            ("downloads.html", include_str!("downloads.html")),
+        ] {
+            assert!(src.contains(
+                ".search:hover { border-color: rgba(255,255,255,.2); } /* same warm rim as the Settings / Home search boxes */"
+            ), "{name} missing search hover");
+        }
+    }
 }

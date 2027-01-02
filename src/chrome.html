@@ -943,7 +943,9 @@
     border: 1.5px dashed rgba(255,255,255,.55);
     background: rgba(8,11,16,.30);
     box-shadow: inset 0 2px 7px rgba(0,0,0,.42);
+    animation: gapIn .18s var(--ease-dec) backwards; /* the dashed drop slot pops in */
   }
+  @keyframes gapIn { from { opacity: 0; transform: scale(.86); } }
   /* one-line guide for rail edit mode: says how to reorder (drag or arrow
      keys) and how to finish (Esc). It lives at the right end of the tab strip
      because the chrome layer is covered by the page webview everywhere below
@@ -1356,6 +1358,8 @@
     width: auto; height: 34px; padding: 0 16px; border-radius: 10px; position: relative; overflow: hidden;
     font-family: inherit; font-size: 12.5px; font-weight: 500; border: 1px solid var(--line);
     color: var(--muted); background: transparent;
+    /* same as the toolbar buttons plus filter, so the primary button's hover brightness eases */
+    transition: background .18s var(--ease-std), color .18s var(--ease-std), opacity .18s var(--ease-std), transform .3s var(--ease-spring), box-shadow .18s var(--ease-std), filter .16s var(--ease-std);
   }
   .modal-actions button:hover { color: var(--bone); background: var(--steel-hi); }
   .modal-actions #warnYes, .modal-actions #atWarnYes {
@@ -3787,12 +3791,22 @@
     railDrag = null;
     document.body.classList.remove('rail-dragging');
     var b = d.el;
+    var drop = b.getBoundingClientRect(); // where the floating icon was let go
     if (commit) railEl.insertBefore(b, d.gap);
     else if (d.startNext && d.startNext.parentNode === railEl) railEl.insertBefore(b, d.startNext);
     else railEl.insertBefore(b, d.gap);
     if (d.gap.parentNode) d.gap.remove();
     b.classList.remove('rail-drag');
     b.style.left = b.style.top = b.style.width = b.style.height = '';
+    // glide the dropped icon from the release spot into its slot instead of
+    // teleporting (WAAPI so it outranks the edit-mode wiggle for the flight)
+    if (b.animate && !reduceMotionMq.matches) {
+      var home = b.getBoundingClientRect();
+      var dx = drop.left - home.left, dy = drop.top - home.top;
+      if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+        b.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px) scale(1.12)' }, { transform: 'none' }], { duration: 200, easing: 'cubic-bezier(.2,.8,.2,1)' });
+      }
+    }
     railSuppressClick = true;
     setTimeout(function () { railSuppressClick = false; }, 80);
     if (commit) commitRailOrder();
