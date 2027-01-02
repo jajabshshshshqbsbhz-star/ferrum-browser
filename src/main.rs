@@ -8865,4 +8865,22 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn motion_pass_eleven_tweaks_are_wired() {
+        // tab close x twist on hover like the other closes, the download toast's
+        // Open pill pulses green when a file lands, and the Fe Control trim button
+        // pops when the trim result lands
+        let ch = include_str!("chrome.html");
+        for needle in [
+            ".tab .t-x svg { width: 8.5px; height: 8.5px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .34s var(--ease-spring); }",
+            ".tab .t-x:hover svg { transform: rotate(90deg); } /* tab closes twist too, like every other close x in Ferrum */",
+            ".dl-toast.ok.show .dl-go { animation: dlOpenPulse .8s var(--ease-dec) .16s; }",
+            "@keyframes dlOpenPulse {",
+            ".trim.flash { background: linear-gradient(180deg, #5f9a5c, #4c7f49); border-color: var(--good); color: #fff; box-shadow: 0 0 18px rgba(127,174,122,.4); animation: trimDone .5s var(--ease-spring); }",
+            "@keyframes trimDone { 0% { transform: scale(.96); } 45% { transform: scale(1.035); } 100% { transform: none; } }",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+    }
 }

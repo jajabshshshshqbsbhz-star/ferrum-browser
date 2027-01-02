@@ -726,7 +726,8 @@
   .tab:hover .t-x, .tab.active .t-x { opacity: .8; }
   .tab.active .t-x { color: #b7a9a0; }
   .tab .t-x:hover { background: #b3392a; color: #fff; opacity: 1; transform: scale(1.08); }
-  .tab .t-x svg { width: 8.5px; height: 8.5px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .tab .t-x svg { width: 8.5px; height: 8.5px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .34s var(--ease-spring); }
+  .tab .t-x:hover svg { transform: rotate(90deg); } /* tab closes twist too, like every other close x in Ferrum */
 
   /* the + sits right after the last tab inside the scrolled row (scrolls with
      the tabs) - a quiet ghost button like the resting tabs, warming to oxide
@@ -1003,6 +1004,14 @@
   .dl-toast.ok svg { stroke: #9ecfa0; }
   .dl-toast.err { border-color: rgba(179,57,42,.62); box-shadow: 0 6px 18px rgba(0,0,0,.46), 0 0 14px rgba(179,57,42,.20), inset 0 1px 0 rgba(255,255,255,.09); }
   .dl-toast.err svg { stroke: #f08c7a; }
+  /* when a download lands, the little Open pill warms and glows once (the green
+     sibling of the undo toast's pill pulse); re-adding .show replays it once
+     per landing */
+  .dl-toast.ok.show .dl-go { animation: dlOpenPulse .8s var(--ease-dec) .16s; }
+  @keyframes dlOpenPulse {
+    0%, 100% { color: var(--muted); border-color: rgba(255,240,230,.14); box-shadow: 0 0 0 rgba(127,174,122,0); }
+    40% { color: #cfe8cf; border-color: rgba(127,174,122,.62); box-shadow: 0 0 10px rgba(127,174,122,.38); }
+  }
   /* tab-undo toast: shares the right end of the tab strip with the download
      toast (each steps aside for the other). Pops in when a tab is closed and
      brings it back on click - the visible, mouse-friendly Ctrl+Shift+T. */
@@ -1203,7 +1212,9 @@
   .trim:active::after { animation: none; opacity: 0; }
   .trim:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   .trim:disabled { opacity: .6; cursor: default; filter: none; box-shadow: none; }
-  .trim.flash { background: linear-gradient(180deg, #5f9a5c, #4c7f49); border-color: var(--good); color: #fff; box-shadow: 0 0 18px rgba(127,174,122,.4); }
+  /* the green "freed N MB" result pops once with a quick spring when a trim lands */
+  .trim.flash { background: linear-gradient(180deg, #5f9a5c, #4c7f49); border-color: var(--good); color: #fff; box-shadow: 0 0 18px rgba(127,174,122,.4); animation: trimDone .5s var(--ease-spring); }
+  @keyframes trimDone { 0% { transform: scale(.96); } 45% { transform: scale(1.035); } 100% { transform: none; } }
   .trim.ghost { height: 32px; background: rgba(20,23,27,.4); border-color: var(--line); color: var(--bone); font-weight: 500; box-shadow: inset 0 1px 0 rgba(255,255,255,.04); }
   .trim.ghost:hover:not(:disabled) { background: var(--steel-hi); border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); filter: none; }
 
