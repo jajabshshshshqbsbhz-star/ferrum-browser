@@ -801,7 +801,9 @@
      close button stay in reach while the cards below scroll underneath */
   .phead { display: flex; align-items: flex-start; gap: 8px; padding: 12px 10px 10px 14px; position: sticky; top: 0; z-index: 3;
     margin: 0 -8px 5px -14px;
-    background: linear-gradient(180deg, rgba(23,27,33,.97) 0%, rgba(18,22,27,.95) 86%, rgba(18,22,27,.88) 100%);
+    /* fully opaque through the bottom edge: a fading bottom let big bright
+       card values (CPU %, RAM MB) ghost through the header while scrolling */
+    background: linear-gradient(180deg, #171b21 0%, #141920 100%);
     box-shadow: 0 1px 0 rgba(255,240,230,.05), 0 8px 14px -8px rgba(0,0,0,.45); }
   .phead::after {
     content: ''; position: absolute; left: 14px; right: 10px; bottom: 0; height: 1px;
