@@ -3135,9 +3135,14 @@ fn materialize_tab(
                             }
                             apply_internal_state(&tabs_cl, id, arg);
                             do_nav(&v, arg, chrome.as_deref());
+                            let is_internal =
+                                matches!(arg, "home" | "history" | "settings" | "downloads");
+                            if !is_internal {
+                                push_tab_loading(chrome.as_deref(), id);
+                            }
                             push_tabs(&ch_cl, &tabs_cl);
                             if let Some(c) = &chrome {
-                                if matches!(arg, "home" | "history" | "settings" | "downloads") {
+                                if is_internal {
                                     let _ = c.evaluate_script(
                                         "window.ferrumUrl && window.ferrumUrl(\"\")",
                                     );
@@ -3343,6 +3348,10 @@ fn materialize_tab(
     } else {
         ""
     };
+    // a tab born straight onto a URL (tile, Ctrl+click, restored site) is
+    // already loading: light its bead / Stop button now, not when the server
+    // decides to answer
+    let starts_web = !start_url.is_empty();
     let page = internal_page_html(&internal);
     let built = if let Some(html) = page {
         builder.with_html(&html).build_as_child(window)
@@ -3361,6 +3370,9 @@ fn materialize_tab(
         }
     };
     apply_view_surface(&view, surface_kind);
+    if starts_web {
+        push_tab_loading(chrome_slot.borrow().as_deref(), id);
+    }
     // The builder was created with with_visible(false) + with_focused(false), so
     // the view starts hidden and unfocused without extra COM calls. The layout
     // pass that follows makes the active tab's view visible (and guarantees a
@@ -3517,6 +3529,18 @@ fn layout_tabs(
     js.push_str(");");
     let _ = chrome.evaluate_script(&js);
     save_session(tabs);
+}
+
+/// Light the loading bead / Stop button / molten edge the moment the browser
+/// itself starts a web navigation (address bar, Home search, tiles, Reload):
+/// init.js only reports `load|1` once the new document starts arriving, so a
+/// slow server used to sit with no visible feedback for seconds.
+fn push_tab_loading(chrome: Option<&WebView>, id: u64) {
+    if let Some(c) = chrome {
+        let _ = c.evaluate_script(&format!(
+            "window.ferrumTabLoad && window.ferrumTabLoad({id}, true)"
+        ));
+    }
 }
 
 /// Push Back / Forward availability for the active view to the chrome arrows.
@@ -3688,10 +3712,14 @@ fn nav_active(tabs: &Shared<TabsState>, arg: &str, chrome: Option<&WebView>, she
     if let Some(v) = view {
         apply_internal_state(tabs, active, arg);
         do_nav(&v, arg, chrome);
+        let is_internal = matches!(arg, "home" | "history" | "settings" | "downloads");
+        if !is_internal {
+            push_tab_loading(chrome, active);
+        }
         if let Some(c) = chrome {
             push_tabs_to(c, tabs);
             push_page_mode(c, tabs, sheet);
-            if matches!(arg, "home" | "history" | "settings" | "downloads") {
+            if is_internal {
                 let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
             }
         }
@@ -3735,6 +3763,7 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
                 let _ = v.load_html(&html);
             }
             None => {
+                push_tab_loading(chrome, active);
                 let _ = v.evaluate_script("location.reload()");
             }
         }

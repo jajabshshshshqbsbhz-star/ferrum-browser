@@ -1977,8 +1977,18 @@
     reloadBtn.title = busy ? 'Stop loading' : 'Reload (Ctrl+R)';
     reloadBtn.setAttribute('aria-label', busy ? 'Stop loading' : 'Reload');
   }
+  // safety net for the eager loading signal Rust sends when IT starts a
+  // navigation: if no document ever arrives (failed DNS, aborted, download
+  // link) the bead / Stop button clear themselves instead of pulsing forever
+  var loadWatch = {};
   window.ferrumTabLoad = function (id, on) {
     loadingTabs[id] = !!on;
+    clearTimeout(loadWatch[id]);
+    if (on) {
+      loadWatch[id] = setTimeout(function () {
+        if (loadingTabs[id]) window.ferrumTabLoad(id, false);
+      }, 15000);
+    }
     var rec = tabEls[id];
     if (rec && rec.loading !== !!on) {
       rec.loading = !!on;
