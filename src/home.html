@@ -388,6 +388,7 @@
     font: 600 12.5px "Segoe UI", system-ui, sans-serif; cursor: pointer; letter-spacing: .15px;
     transition: background .16s var(--ease-std), color .16s var(--ease-std); }
   .rel-more:hover { background: rgba(201,107,74,.09); color: var(--bone); }
+  .rel-more:active { background: rgba(201,107,74,.16); } /* deeper pressed tint; eases back on release */
   .rel-more:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
   .rel-more svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
     transition: transform .28s var(--ease-dec), stroke .16s var(--ease-std); }
@@ -419,8 +420,9 @@
   .upd-sec .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
   .upd-all { background: rgba(201,107,74,.07); border: 1px solid rgba(201,107,74,.26); padding: 4px 11px; border-radius: 99px; cursor: pointer;
     font: 600 10px Consolas, "Cascadia Mono", monospace; letter-spacing: .5px; color: var(--oxide-hi);
-    transition: background .15s var(--ease-std), border-color .15s var(--ease-std), box-shadow .15s var(--ease-std); }
+    transition: background .15s var(--ease-std), border-color .15s var(--ease-std), box-shadow .15s var(--ease-std), transform .2s var(--ease-spring); }
   .upd-all:hover { background: rgba(201,107,74,.17); border-color: rgba(201,107,74,.45); box-shadow: 0 0 12px rgba(201,107,74,.16); }
+  .upd-all:active { transform: scale(.93); } /* press-in like the dialog's Got it button */
   .upd-all:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   details.rel { border: 1px solid rgba(255,255,255,.07); border-radius: 12px; background: rgba(255,255,255,.022); margin-bottom: 8px; overflow: hidden;
     transition: border-color .18s var(--ease-std), background .18s var(--ease-std); }

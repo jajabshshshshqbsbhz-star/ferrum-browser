@@ -8901,4 +8901,30 @@ mod tests {
             assert!(ch.contains(needle), "chrome.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_thirteen_tweaks_are_wired() {
+        // the minimize dash now reacts on hover like the other window controls,
+        // What's-new's expand-all pill and "show more" row press in, and
+        // History's "show N more" button presses in like the sheet buttons
+        let ch = include_str!("chrome.html");
+        assert!(ch.contains(
+            "#wmin:hover svg { transform: translateY(2px); } /* the minimize dash dips, like the toolbar Home arrow lifts */"
+        ));
+        let h = include_str!("home.html");
+        for needle in [
+            ".rel-more:active { background: rgba(201,107,74,.16); } /* deeper pressed tint; eases back on release */",
+            "transition: background .15s var(--ease-std), border-color .15s var(--ease-std), box-shadow .15s var(--ease-std), transform .2s var(--ease-spring); }",
+            ".upd-all:active { transform: scale(.93); } /* press-in like the dialog's Got it button */",
+        ] {
+            assert!(h.contains(needle), "home.html missing {needle}");
+        }
+        let his = include_str!("history.html");
+        for needle in [
+            "transition: border-color .16s var(--ease-std), color .16s var(--ease-std), background .16s var(--ease-std), transform .2s var(--ease-spring);",
+            ".morebox:active { transform: scale(.992); } /* press-in like the sheet buttons */",
+        ] {
+            assert!(his.contains(needle), "history.html missing {needle}");
+        }
+    }
 }

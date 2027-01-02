@@ -297,9 +297,10 @@
     border-radius: 10px; border: 1px dashed var(--line);
     background: rgba(255,255,255,.02); color: var(--muted);
     font: 600 12.5px "Segoe UI", system-ui, sans-serif; cursor: pointer;
-    transition: border-color .16s var(--ease-std), color .16s var(--ease-std), background .16s var(--ease-std);
+    transition: border-color .16s var(--ease-std), color .16s var(--ease-std), background .16s var(--ease-std), transform .2s var(--ease-spring);
   }
   .morebox:hover { border-color: var(--oxide-dim); color: var(--bone); background: rgba(201,107,74,.07); }
+  .morebox:active { transform: scale(.992); } /* press-in like the sheet buttons */
   .morebox:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
   .morebox .more-n { font: 600 10.5px Consolas, "Cascadia Mono", monospace; opacity: .7; }
   .morebox { animation: moreIn .2s var(--ease-dec) backwards; }

@@ -310,6 +310,7 @@
   #gauge:hover svg { transform: rotate(-10deg); }
   .win button svg { transition: transform .34s var(--ease-spring); }
   #wmax:hover svg { transform: scale(1.12); }
+  #wmin:hover svg { transform: translateY(2px); } /* the minimize dash dips, like the toolbar Home arrow lifts */
   /* the maximize glyph swaps to Restore (and back) with a quick pop */
   #wmaxicon.swap { animation: winSwap .26s var(--ease-spring); }
   @keyframes winSwap { from { opacity: .2; transform: scale(.7); } to { opacity: 1; transform: none; } }
