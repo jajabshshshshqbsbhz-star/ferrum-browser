@@ -517,6 +517,20 @@
     .foot { padding: 12px 16px 10px; }
     .foot-hints { display: none; } /* version stays; hints would wrap into noise */
   }
+  /* ultra-narrow content (Fe Control panel open on a small window): one tile
+     column and a compact search pill so the speed-dial never clips sideways */
+  @media (max-width: 300px) {
+    .wrap { padding-top: 3vh; }
+    .brand { gap: 4px; margin-bottom: 12px; }
+    .brand .fe { font-size: 30px; }
+    .brand .tag { display: none; }
+    .search { height: 38px; padding: 0 12px; margin-bottom: 16px; }
+    .search svg { width: 15px; height: 15px; margin-right: 8px; }
+    .search input { font-size: 12px; }
+    .grid { grid-template-columns: 100px; gap: 10px; }
+    .bm { width: 88vw; }
+    .foot { padding: 10px 10px 8px; }
+  }
 </style>
 </head>
 <body>
