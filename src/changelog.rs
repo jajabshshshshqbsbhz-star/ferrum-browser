@@ -438,6 +438,11 @@ pub(crate) const UPDATES: &[Release] = &[
                 "A slow page cancels cleanly - no blank page, no stuck spinner",
             ),
             (
+                "palette",
+                "Sidebar shortcut editor",
+                "A little pencil button lets you drag site icons into your own order",
+            ),
+            (
                 "gauge",
                 "Fe Control polish",
                 "Sticky opaque header, tidy limit rows and clearer trim results",

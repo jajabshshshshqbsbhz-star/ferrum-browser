@@ -772,6 +772,43 @@
     background: linear-gradient(180deg, rgba(201,107,74,.15), rgba(201,107,74,.05));
     box-shadow: 0 0 14px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.06);
   }
+  /* lil pencil: toggles sidebar shortcut edit mode - only the site icons
+     reorder; the History / Downloads dock stays pinned and never reacts */
+  .rail-edit {
+    flex: none; width: 24px; height: 24px; padding: 0; margin: 0 0 1px;
+    border-radius: 7px; display: flex; align-items: center; justify-content: center;
+    color: #7e868f; background: transparent; border: none; box-shadow: none;
+    transition: color .16s var(--ease-std), background .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .2s var(--ease-spring);
+  }
+  .rail-edit svg { width: 13px; height: 13px; display: block; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-edit:hover { color: var(--bone); background: rgba(255,255,255,.085); box-shadow: inset 0 0 0 1px rgba(255,240,230,.11); }
+  .rail-edit:active { transform: scale(.9); }
+  .rail-edit.on {
+    color: var(--oxide-hi); background: rgba(201,107,74,.16);
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.42), 0 0 12px rgba(201,107,74,.18);
+  }
+  .rail-edit.on:hover { color: var(--oxide-hi); background: rgba(201,107,74,.24); box-shadow: inset 0 0 0 1px rgba(201,107,74,.55), 0 0 14px rgba(201,107,74,.24); }
+  body.rail-editing .rail-sites button { cursor: grab; }
+  @media (prefers-reduced-motion: no-preference) {
+    body.rail-editing .rail-sites button:not(.rail-drag) { animation: railWiggle .3s ease-in-out infinite alternate; }
+    body.rail-editing .rail-sites button:nth-child(2n):not(.rail-drag) { animation-delay: -.12s; }
+    body.rail-editing .rail-sites button:nth-child(3n):not(.rail-drag) { animation-delay: -.22s; }
+  }
+  @keyframes railWiggle { from { transform: rotate(-3.5deg); } to { transform: rotate(3.5deg); } }
+  .rail-sites button.rail-drag {
+    position: fixed; z-index: 80; margin: 0;
+    pointer-events: none; animation: none !important; cursor: grabbing;
+    background: rgba(255,255,255,.12);
+    box-shadow: inset 0 0 0 1px rgba(255,240,230,.18), 0 12px 24px rgba(0,0,0,.55), 0 0 16px var(--glow);
+    transform: scale(1.1);
+  }
+  .rail-sites button.rail-drag .glyph { transform: scale(1.06); }
+  body.rail-editing.rail-dragging, body.rail-editing.rail-dragging * { cursor: grabbing !important; }
+  .rail-gap {
+    flex: none; width: 30px; height: 30px; border-radius: 9px;
+    border: 1px dashed rgba(255,240,230,.26); background: rgba(255,255,255,.03);
+    box-shadow: inset 0 0 8px rgba(0,0,0,.18);
+  }
 
   /* ---------- Fe Control panel ---------- */
   .panel {
@@ -1112,6 +1149,7 @@
   <div class="rail" id="rail">
     <div class="rail-sites" id="railTop"></div>
     <div class="rail-spacer"></div>
+    <button class="rail-edit" id="railEdit" type="button" title="Edit sidebar shortcuts" aria-label="Edit sidebar shortcuts" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3z"/><path d="M13.5 8.5l2 2"/></svg></button>
     <div class="rail-sep" aria-hidden="true"></div>
     <div class="rail-utils">
       <button class="rail-util" id="railHist" title="History (Ctrl+H)" aria-label="History"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg></button>
@@ -1927,6 +1965,7 @@
     else if (mod && (k === '-' || k === '_' || code === 'NumpadSubtract')) name = 'zoomout';
     else if (mod && (k === '0' || code === 'Numpad0')) name = 'zoomreset';
     else if (e.key === 'Escape') {
+      if (railEditing) { setRailEditing(false); return; }
       if (findOpen) { closeFind(); return; }
       if (panel.classList.contains('open')) { togglePanel(false); return; }
       if (sheetOpen) { send('sheet|close'); return; }
@@ -3266,16 +3305,132 @@
     ['GitHub',    icon('github'),  'https://github.com',           '#24292e', '150,170,190', 'github.com'],
     ['Wikipedia', '<span class="wtxt">W</span>', 'https://www.wikipedia.org', '#101418', '200,210,220', 'wikipedia.org']
   ];
-  items.forEach(function (it) {
+  // saved order (pencil edit mode) wins; unknown/missing hosts fall back to
+  // the default list so the rail can never lose a shortcut
+  var RAIL_SAVED = {{RAIL_ORDER}};
+  var railByHost = {};
+  items.forEach(function (it) { railByHost[it[5]] = it; });
+  var railOrdered = [];
+  (Array.isArray(RAIL_SAVED) ? RAIL_SAVED : []).forEach(function (h) {
+    if (railByHost[h]) { railOrdered.push(railByHost[h]); delete railByHost[h]; }
+  });
+  items.forEach(function (it) { if (railByHost[it[5]]) railOrdered.push(it); });
+  railOrdered.forEach(function (it) {
     var b = document.createElement('button');
+    b.type = 'button';
     b.title = it[0];
     b.setAttribute('aria-label', it[0]);
     b.dataset.host = it[5];
     b.style.setProperty('--brand', 'rgb(' + it[4] + ')');
     b.style.setProperty('--glow', 'rgba(' + it[4] + ',.5)');
     b.innerHTML = '<span class="glyph" style="background:' + it[3] + '">' + it[1] + '</span>';
-    b.onclick = function () { send('newnav|' + it[2]); };
+    b.onclick = function () {
+      if (railEditing || railSuppressClick) return;
+      send('newnav|' + it[2]);
+    };
     railEl.appendChild(b);
+  });
+
+  // ---- sidebar shortcut edit mode (the lil pencil) -----------------------
+  // Only the site shortcuts move; History / Downloads stay pinned at the
+  // bottom in .rail-utils, outside #railTop, so they can never be dragged.
+  var railEdit = document.getElementById('railEdit');
+  var railEditing = false;
+  var railDrag = null;
+  var railSuppressClick = false;
+  var RAIL_PENCIL = '<svg viewBox="0 0 24 24"><path d="M4 20h4L18.5 9.5a2.12 2.12 0 0 0-3-3L5 17v3z"/><path d="M13.5 8.5l2 2"/></svg>';
+  var RAIL_CHECK = '<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
+  function commitRailOrder() {
+    var keys = Array.prototype.map.call(railEl.children, function (b) { return b.dataset.host || ''; })
+      .filter(function (h) { return h; });
+    send('railorder|' + keys.join(','));
+  }
+  function endRailDrag(commit) {
+    if (!railDrag) return;
+    var d = railDrag;
+    railDrag = null;
+    document.body.classList.remove('rail-dragging');
+    var b = d.el;
+    if (commit) railEl.insertBefore(b, d.gap);
+    else if (d.startNext && d.startNext.parentNode === railEl) railEl.insertBefore(b, d.startNext);
+    else railEl.insertBefore(b, d.gap);
+    if (d.gap.parentNode) d.gap.remove();
+    b.classList.remove('rail-drag');
+    b.style.left = b.style.top = b.style.width = b.style.height = '';
+    railSuppressClick = true;
+    setTimeout(function () { railSuppressClick = false; }, 80);
+    if (commit) commitRailOrder();
+  }
+  function setRailEditing(on) {
+    on = !!on;
+    if (railEditing === on) return;
+    if (!on && railDrag) endRailDrag(false);
+    railEditing = on;
+    document.body.classList.toggle('rail-editing', on);
+    if (!railEdit) return;
+    railEdit.classList.toggle('on', on);
+    railEdit.innerHTML = on ? RAIL_CHECK : RAIL_PENCIL;
+    railEdit.title = on ? 'Done - stop moving shortcuts' : 'Edit sidebar shortcuts';
+    railEdit.setAttribute('aria-label', railEdit.title);
+    railEdit.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  function moveRailGap(clientY) {
+    if (!railDrag) return;
+    var gap = railDrag.gap, el = railDrag.el;
+    var kids = Array.prototype.slice.call(railEl.children).filter(function (c) { return c !== el && c !== gap; });
+    var prev = kids.map(function (c) { return c.getBoundingClientRect().top; });
+    var target = null;
+    for (var i = 0; i < kids.length; i++) {
+      var r = kids[i].getBoundingClientRect();
+      if (clientY < r.top + r.height / 2) { target = kids[i]; break; }
+    }
+    if (target === gap.nextElementSibling) return;
+    if (target) railEl.insertBefore(gap, target); else railEl.appendChild(gap);
+    kids.forEach(function (c, j) {
+      var dy = prev[j] - c.getBoundingClientRect().top;
+      if (dy && c.animate) c.animate([{ transform: 'translateY(' + dy + 'px)' }, { transform: 'none' }], { duration: 160, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    });
+  }
+  if (railEdit) railEdit.onclick = function () { setRailEditing(!railEditing); };
+  railEl.addEventListener('pointerdown', function (e) {
+    if (!railEditing || e.button !== 0 || railDrag) return;
+    var b = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!b || b.parentNode !== railEl) return;
+    e.preventDefault();
+    var r = b.getBoundingClientRect();
+    var gap = document.createElement('div');
+    gap.className = 'rail-gap';
+    railEl.insertBefore(gap, b.nextSibling);
+    b.classList.add('rail-drag');
+    b.style.left = r.left + 'px';
+    b.style.top = r.top + 'px';
+    b.style.width = r.width + 'px';
+    b.style.height = r.height + 'px';
+    railDrag = { el: b, gap: gap, offY: e.clientY - r.top, startX: e.clientX, startY: e.clientY, startNext: gap.nextSibling };
+    document.body.classList.add('rail-dragging');
+  });
+  window.addEventListener('pointermove', function (e) {
+    if (!railDrag) return;
+    var rr = railEl.getBoundingClientRect();
+    var h = railDrag.el.offsetHeight;
+    var y = Math.max(rr.top - 6, Math.min(rr.bottom - h + 6, e.clientY - railDrag.offY));
+    railDrag.el.style.top = y + 'px';
+    moveRailGap(e.clientY);
+  });
+  window.addEventListener('pointerup', function () { if (railDrag) endRailDrag(true); });
+  window.addEventListener('pointercancel', function () { if (railDrag) endRailDrag(false); });
+  window.addEventListener('blur', function () { if (railDrag) endRailDrag(false); });
+  railEl.addEventListener('keydown', function (e) {
+    if (!railEditing || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+    var b = e.target && e.target.closest ? e.target.closest('button') : null;
+    if (!b || b.parentNode !== railEl || railDrag) return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.key === 'ArrowUp' && b.previousElementSibling) railEl.insertBefore(b, b.previousElementSibling);
+    else if (e.key === 'ArrowDown' && b.nextElementSibling) railEl.insertBefore(b.nextElementSibling, b);
+    else return;
+    b.focus();
+    commitRailOrder();
   });
   // pinned bottom utility shortcuts: History / Downloads sheets (active synced in ferrumSheet)
   var railHist = document.getElementById('railHist');

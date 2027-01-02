@@ -504,16 +504,22 @@ fn main() -> wry::Result<()> {
 
     // Settings -> Home glow is baked into the chrome layer at load so a saved
     // "off" starts straight in the ambient background (no first-second shader).
+    // The saved sidebar shortcut order rides along so the rail paints in the
+    // user's arrangement from the first frame.
+    let rail_order = rail_order_json();
     let chrome_html = fill_template(
         include_str!("chrome.html"),
-        &[(
-            "SHADER_ALLOWED",
-            if SETTING_SHADER.load(Ordering::Relaxed) {
-                "true"
-            } else {
-                "false"
-            },
-        )],
+        &[
+            (
+                "SHADER_ALLOWED",
+                if SETTING_SHADER.load(Ordering::Relaxed) {
+                    "true"
+                } else {
+                    "false"
+                },
+            ),
+            ("RAIL_ORDER", rail_order.as_str()),
+        ],
     );
     // init script = update-popup data (window.__FE_UPDATE__) + page hooks
     let init = format!("{}\n{}", update_popup_script(), init_script());
@@ -614,6 +620,8 @@ fn main() -> wry::Result<()> {
                         "whatsnew" => {
                             let _ = proxy_ch.send_event(Msg::OpenWhatsNew);
                         }
+                        // sidebar pencil edit mode: remember the shortcut order
+                        "railorder" => save_rail_order(arg),
                         "nav" => {
                             if sheet_ch.borrow().open {
                                 // typing a URL / Home while a sheet is open: close
@@ -5751,6 +5759,66 @@ fn bookmarks_json() -> String {
     out
 }
 
+// ---- sidebar shortcut order (%APPDATA%\ferrum\rail-order.txt) ------------
+// One host key per line, written when the rail's pencil edit mode commits a
+// new order of the site shortcuts. History / Downloads are pinned in the dock
+// and are never part of this list.
+
+fn rail_order_file() -> Option<std::path::PathBuf> {
+    data_file("rail-order.txt")
+}
+
+/// Keep only clean host-like keys so a hand-edited file can't break the
+/// injected JSON array.
+fn rail_keys(arg: &str) -> Vec<&str> {
+    arg.split(',')
+        .map(str::trim)
+        .filter(|k| {
+            !k.is_empty()
+                && k.len() <= 64
+                && k.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-')
+        })
+        .take(24)
+        .collect()
+}
+
+/// Saved rail order as a JSON array of host keys, injected into chrome.html
+/// at startup (chrome.html falls back to its default list for anything
+/// missing or unknown).
+fn rail_order_json() -> String {
+    let raw = rail_order_file()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .unwrap_or_default();
+    let list = raw.lines().collect::<Vec<_>>().join(",");
+    let mut out = String::from("[");
+    for (i, k) in rail_keys(&list).iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        out.push('"');
+        out.push_str(k);
+        out.push('"');
+    }
+    out.push(']');
+    out
+}
+
+fn save_rail_order(arg: &str) {
+    let keys = rail_keys(arg);
+    if keys.is_empty() {
+        return;
+    }
+    let mut out = String::new();
+    for k in keys {
+        out.push_str(k);
+        out.push('\n');
+    }
+    if let Some(p) = rail_order_file() {
+        write_atomic(&p, out.as_bytes());
+    }
+}
+
 // ---- downloads: saved to %USERPROFILE%\Downloads, logged to downloads.tsv ----
 
 fn downloads_dir() -> &'static std::path::Path {
@@ -6941,8 +7009,11 @@ mod tests {
             vars.iter().map(|(k, _)| k.to_string()).collect();
         assert_eq!(placeholders(include_str!("settings.html")), keys);
 
-        // chrome layer: the single baked toggle is filled at startup
-        let chrome = fill_template(include_str!("chrome.html"), &[("SHADER_ALLOWED", "false")]);
+        // chrome layer: the baked toggles are filled at startup
+        let chrome = fill_template(
+            include_str!("chrome.html"),
+            &[("SHADER_ALLOWED", "false"), ("RAIL_ORDER", "[]")],
+        );
         assert!(
             placeholders(&chrome).is_empty(),
             "unfilled chrome.html placeholders: {:?}",
@@ -6970,5 +7041,16 @@ mod tests {
         // must move together on every release bump.
         assert_eq!(APP_VERSION, env!("CARGO_PKG_VERSION"));
         assert_eq!(UPDATES.last().expect("changelog is empty").0, APP_VERSION);
+    }
+
+    #[test]
+    fn rail_order_keys_are_sanitized() {
+        // commas split, whitespace trims, anything that isn't a host-like key
+        // (markup, slashes, quotes, empty slots) is dropped
+        assert_eq!(
+            rail_keys(" github.com , wikipedia.org,<script>, ,../evil,\"x\""),
+            vec!["github.com", "wikipedia.org"]
+        );
+        assert!(rail_keys(",,, ,").is_empty());
     }
 }
