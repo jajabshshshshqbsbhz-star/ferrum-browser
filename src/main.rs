@@ -8739,4 +8739,33 @@ mod tests {
             "transition: transform .3s var(--ease-spring), filter .28s var(--ease-std), opacity .28s var(--ease-std);"
         ));
     }
+
+    #[test]
+    fn motion_pass_seven_tweaks_are_wired() {
+        // the sheet sidebars ease their search dim like Downloads already did,
+        // History / Downloads sidebar items press in like Settings', and the
+        // find bar's prev/next chevrons ease their no-match dim
+        let ch = include_str!("chrome.html");
+        assert!(ch.contains(
+            "transition: background .18s var(--ease-std), color .18s var(--ease-std), box-shadow .18s var(--ease-std), opacity .18s var(--ease-std), transform .3s var(--ease-spring); }"
+        ));
+        let h = include_str!("history.html");
+        for needle in [
+            "transition: background .16s var(--ease), color .16s var(--ease), box-shadow .16s var(--ease), opacity .18s var(--ease), transform .24s var(--ease-spring);",
+            ".side .item:active { transform: scale(.985); } /* soft press-in like Settings' sidebar */",
+        ] {
+            assert!(h.contains(needle), "history.html missing {needle}");
+        }
+        let d = include_str!("downloads.html");
+        for needle in [
+            "transition: background .16s var(--ease), color .16s var(--ease), opacity .16s var(--ease), transform .24s var(--ease-spring);",
+            ".side .item:active { transform: scale(.985); } /* soft press-in like Settings' sidebar */",
+        ] {
+            assert!(d.contains(needle), "downloads.html missing {needle}");
+        }
+        let s = include_str!("settings.html");
+        assert!(s.contains(
+            "transition: background .18s var(--ease-std), color .18s var(--ease-std), opacity .18s var(--ease-std), transform .24s var(--ease-spring);"
+        ));
+    }
 }

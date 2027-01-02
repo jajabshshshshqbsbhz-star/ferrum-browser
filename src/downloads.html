@@ -173,13 +173,14 @@
     position: relative; overflow: hidden; display: flex; align-items: center; gap: 9px;
     padding: 9px 12px; border-radius: 9px;
     color: var(--muted); text-decoration: none; font-size: 13px; cursor: pointer;
-    transition: background .16s var(--ease), color .16s var(--ease), opacity .16s var(--ease);
+    transition: background .16s var(--ease), color .16s var(--ease), opacity .16s var(--ease), transform .24s var(--ease-spring);
   }
   .side .item svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .3s var(--ease-spring), stroke .16s var(--ease-std); }
   .side .item:hover svg { transform: translateY(2px); }
   .side .item .dl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .side .item .cnt { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; transition: color .16s var(--ease), opacity .16s var(--ease); }
   .side .item:hover { background: rgba(255,255,255,.05); color: var(--bone); }
+  .side .item:active { transform: scale(.985); } /* soft press-in like Settings' sidebar */
   .side .item.dim { opacity: .4; }
   .side .item.dim:hover { opacity: .75; }
   .side .item.dim.active { opacity: 1; }
