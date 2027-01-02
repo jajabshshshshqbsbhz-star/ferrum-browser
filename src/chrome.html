@@ -727,6 +727,7 @@
   .tab:hover .t-x, .tab.active .t-x { opacity: .8; }
   .tab.active .t-x { color: #b7a9a0; }
   .tab .t-x:hover { background: #b3392a; color: #fff; opacity: 1; transform: scale(1.08); }
+  .tab .t-x:active { transform: scale(.9); } /* press-in before the tab collapses away */
   .tab .t-x svg { width: 8.5px; height: 8.5px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; transition: transform .34s var(--ease-spring); }
   .tab .t-x:hover svg { transform: rotate(90deg); } /* tab closes twist too, like every other close x in Ferrum */
 
@@ -2501,8 +2502,8 @@
           strip.insertBefore(gone, anchor);
         }
       });
-      // make sure the active tab is fully visible inside the strip
-      keepActiveTabVisible();
+      // make sure the active tab is fully visible inside the strip (glides over)
+      keepActiveTabVisible(true);
     }
     // FLIP glide: existing tabs animate from their old slot to the new one
     // (a new tab opening at the start/middle pushes them right smoothly)
@@ -2567,18 +2568,25 @@
     strip.classList.toggle('fade-r', max - strip.scrollLeft > 2);
   }
   strip.addEventListener('scroll', updateStripFade, { passive: true });
-  // scroll the active tab fully into view inside the scrollable row
-  var keepActiveTabVisible = function () {
+  // scroll the active tab fully into view inside the scrollable row; switching
+  // to a tab parked off-screen glides the strip over instead of jumping
+  // (resize passes no flag and stays instant; reduced motion stays instant too)
+  var keepActiveTabVisible = function (smooth) {
     if (tabDrag && tabDrag.started) return;
     if (!activeTabId || !tabEls[activeTabId]) return;
     var ae = tabEls[activeTabId].el;
     var ar = ae.getBoundingClientRect(), sr = strip.getBoundingClientRect();
     var leftLim = sr.left + 4, rightLim = sr.right - 2;
+    var target = null;
     if (ar.left < leftLim) {
-      strip.scrollLeft -= (leftLim - ar.left);
+      target = strip.scrollLeft - (leftLim - ar.left);
     } else if (ar.right > rightLim) {
-      strip.scrollLeft += Math.min(ar.right - rightLim, Math.max(0, ar.left - leftLim));
+      target = strip.scrollLeft + Math.min(ar.right - rightLim, Math.max(0, ar.left - leftLim));
     }
+    if (target === null) return;
+    target = Math.max(0, target);
+    if (smooth && !reduceMotionMq.matches && strip.scrollTo) strip.scrollTo({ left: target, behavior: 'smooth' });
+    else strip.scrollLeft = target;
   };
   // a narrower window can leave the active tab scrolled out of view
   var keepOnResize = false;

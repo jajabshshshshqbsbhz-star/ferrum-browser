@@ -8927,4 +8927,24 @@ mod tests {
             assert!(his.contains(needle), "history.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_fourteen_tweaks_are_wired() {
+        // the tab strip glides when the active tab sits off-screen, the tab
+        // close x presses in before the tab collapses, and earlier-release rows
+        // in What's-new get a deeper pressed tint while held
+        let ch = include_str!("chrome.html");
+        for needle in [
+            ".tab .t-x:active { transform: scale(.9); } /* press-in before the tab collapses away */",
+            "var keepActiveTabVisible = function (smooth) {",
+            "if (smooth && !reduceMotionMq.matches && strip.scrollTo) strip.scrollTo({ left: target, behavior: 'smooth' });",
+            "keepActiveTabVisible(true);",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        let h = include_str!("home.html");
+        assert!(h.contains(
+            "details.rel summary:active { background: rgba(255,255,255,.075); } /* deeper pressed tint on earlier-release rows; eases back on release */"
+        ));
+    }
 }
