@@ -33,7 +33,7 @@ use wry::{
     http::Request,
 };
 
-const SIDEBAR_W: u32 = 48;
+const SIDEBAR_W: u32 = 44;
 const TOOLBAR_H: u32 = 46;
 const TABSTRIP_H: u32 = 28;
 const PANEL_W: u32 = 300;

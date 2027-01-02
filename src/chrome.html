@@ -59,7 +59,7 @@
   ::-webkit-scrollbar-thumb:hover { background-color: var(--oxide); }
   ::-webkit-scrollbar-thumb:active { background-color: var(--oxide-hi); }
 
-  body { display: grid; grid-template-columns: 48px 1fr; grid-template-rows: 46px 28px 1fr; }
+  body { display: grid; grid-template-columns: 44px 1fr; grid-template-rows: 46px 28px 1fr; }
   #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; border: none; border-radius: 0; background: transparent; }
   /* Off the Home page the WebGL shader is stopped and hidden; this cheap
      compositor-only ambient (two soft gradient blobs drifting on transform)
@@ -181,10 +181,10 @@
        on every tab / button animation, stalling input for 150-500 ms */
   }
   .cell {
-    /* 40px wide: the same width as the glass rail capsule below it, so the
+    /* 38px wide: the same width as the glass rail capsule below it, so the
        left column reads as one aligned strip */
-    width: 40px; height: 40px;
-    border: 1px solid rgba(255,240,230,.12); border-radius: 11px;
+    width: 38px; height: 38px;
+    border: 1px solid rgba(255,240,230,.12); border-radius: 10px;
     /* translucent glass cap, same family as the rail capsule below: the page
        glow behind the top bar tints the Fe tile too */
     background:
@@ -404,7 +404,7 @@
 
   /* ---------- find in page: its own strip under the tabs (page slides down) ---------- */
   .findbar {
-    position: fixed; top: 74px; left: 48px; right: 0; height: 38px; z-index: 12;
+    position: fixed; top: 74px; left: 44px; right: 0; height: 38px; z-index: 12;
     display: flex; align-items: center; justify-content: center; gap: 6px;
     padding: 0 18px;
     background: linear-gradient(180deg, rgba(25,30,37,.70) 0%, rgba(14,17,21,.70) 100%);
@@ -667,11 +667,11 @@
   .rail {
     grid-area: 3 / 1;
     display: flex; flex-direction: column; align-items: center;
-    /* same 40px column as the Fe tile above (4px side margins), floating a
+    /* same 38px column as the Fe tile above (3px side margins), floating a
        touch closer to the tab strip and the bottom edge */
-    margin: 6px 4px 7px 4px;
-    padding: 9px 0 9px; gap: 5px;
-    border-radius: 20px;
+    margin: 6px 3px 7px 3px;
+    padding: 8px 0 8px; gap: 5px;
+    border-radius: 19px;
     border: 1px solid rgba(255,236,222,.07);
     /* Glass that melts into the page behind it (no backdrop-filter pass):
        the tint is almost clear so the Home shader - or the warm ember / slate
@@ -708,7 +708,7 @@
   .rail-utils { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .rail-sites button {
     --brand: #c96b4a; --glow: rgba(201,107,74,.5);
-    width: 34px; height: 34px; border-radius: 10px;
+    width: 32px; height: 32px; border-radius: 9px;
     display: flex; align-items: center; justify-content: center;
     position: relative;
     background: transparent;
@@ -720,7 +720,7 @@
   }
   .rail-sites button:active { transform: scale(.93); }
   .rail .glyph {
-    width: 27px; height: 27px; border-radius: 8px;
+    width: 26px; height: 26px; border-radius: 7px;
     display: flex; align-items: center; justify-content: center;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.15), 0 2px 7px rgba(0,0,0,.42);
     transition: box-shadow .2s var(--ease), transform .18s var(--ease), filter .2s var(--ease);
@@ -731,8 +731,8 @@
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.2), 0 4px 12px rgba(0,0,0,.5), 0 0 16px var(--glow);
   }
   .rail-sites button:active .glyph { transform: scale(.95); }
-  .rail .glyph svg { width: 18px; height: 18px; display: block; stroke: none; }
-  .rail .glyph .wtxt { font: 700 16px Georgia, "Times New Roman", serif; color: #ecebe8; line-height: 1; transform: translateY(-1px); }
+  .rail .glyph svg { width: 17px; height: 17px; display: block; stroke: none; }
+  .rail .glyph .wtxt { font: 700 15px Georgia, "Times New Roman", serif; color: #ecebe8; line-height: 1; transform: translateY(-1px); }
   /* selection pill tucked inside the capsule's left rim (grows/shrinks) */
   .rail-sites button::after {
     content: ''; position: absolute; left: -2px; top: 50%; height: 0; width: 3px;
@@ -756,7 +756,7 @@
   .rail-sites button.active:hover .glyph { transform: scale(1.08); }
   /* pinned bottom utilities (History / Downloads sheets) */
   .rail-util {
-    width: 34px; height: 34px; border-radius: 10px; padding: 0;
+    width: 32px; height: 32px; border-radius: 9px; padding: 0;
     display: flex; align-items: center; justify-content: center;
     color: #aab1b9; overflow: hidden;
     background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02));
@@ -764,7 +764,7 @@
     box-shadow: inset 0 1px 0 rgba(255,240,230,.07), 0 1px 3px rgba(0,0,0,.18);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .2s var(--ease-spring);
   }
-  .rail-util svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-util svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .rail-util:hover { color: var(--bone); border-color: rgba(255,240,230,.18); background: rgba(255,255,255,.10); transform: translateY(-1px); }
   .rail-util:active { transform: scale(.93); }
   .rail-util.active {
