@@ -412,11 +412,22 @@
   .ck-list { max-height: 264px; overflow-y: auto; }
   .ck-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; }
   .ck-row + .ck-row { border-top: 1px solid rgba(255,255,255,.04); }
-  .ck-row:hover { background: rgba(255,255,255,.025); }
-  .ck-dot { flex: none; width: 7px; height: 7px; border-radius: 99px;
-    background: var(--oxide); box-shadow: 0 0 8px rgba(201,107,74,.35); }
+  .ck-row:hover { background: rgba(255,255,255,.03); }
+  /* local coloured site letter tile (same family as History rows; no remote
+     favicon requests, so listing the jar never leaks sites to a third party) */
+  .ck-ic { width: 24px; height: 24px; border-radius: 7px; flex: none; position: relative; overflow: hidden;
+    background: var(--steel-lo); border: 1px solid rgba(255,255,255,.07);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.06), 0 2px 6px rgba(0,0,0,.25);
+    display: flex; align-items: center; justify-content: center;
+    transition: transform .3s var(--ease-spring), border-color .2s var(--ease-std); }
+  .ck-row:hover .ck-ic { transform: scale(1.07); border-color: rgba(201,107,74,.38); }
+  .ck-ic .ck-fb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    font: 600 11px "Segoe UI", system-ui, sans-serif; }
   .ck-site { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font: 12.5px "Segoe UI", system-ui, sans-serif; color: var(--bone); }
+    font: 13px "Segoe UI", system-ui, sans-serif; color: var(--bone); }
+  /* filter-term highlight inside site names (same oxide mark as History) */
+  .ck-site mark { background: rgba(201,107,74,.34); color: #fff; border-radius: 3px; padding: 0 1px;
+    box-shadow: 0 0 8px rgba(201,107,74,.18); }
   .ck-n { flex: none; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
   .ck-row .btn { height: 24px; padding: 0 9px; font-size: 10.5px; }
   .ck-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 12px; }
@@ -648,7 +659,7 @@
             <div class="s">Cookies remember your sign-ins and site settings. See which sites keep them here, then delete one site's or all of them.</div>
           </div>
           <div class="ctl">
-            <button class="btn" id="cookieBtn">
+            <button class="btn" id="cookieBtn" aria-expanded="false" aria-controls="cookieBox">
               <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M10 9h.01M14.5 10h.01M9 13.5h.01M14 14.5h.01M11.5 16h.01"/></svg>
               Manage cookies
             </button>
@@ -657,11 +668,11 @@
         <div class="ckbox" id="cookieBox" hidden>
           <div class="ck-top">
             <input id="ckq" type="text" class="ck-q" placeholder="Filter sites" spellcheck="false" autocomplete="off" aria-label="Filter cookie sites">
-            <span class="ck-total" id="ckTotal"></span>
-            <button class="btn danger sm" id="ckAll" type="button">Delete all</button>
+            <span class="ck-total" id="ckTotal" aria-live="polite"></span>
+            <button class="btn danger sm" id="ckAll" type="button" title="Remove every cookie from this browser">Delete all</button>
           </div>
           <div class="ck-list" id="ckList" role="list" aria-label="Cookie sites"></div>
-          <div class="ck-empty" id="ckEmpty" hidden>No cookies yet — sites you visit will keep them here.</div>
+          <div class="ck-empty" id="ckEmpty" aria-live="polite" hidden>No cookies yet - sites you visit will keep them here.</div>
         </div>
       </div>
     </section>
@@ -1049,21 +1060,19 @@
     if (text !== undefined && text !== null) n.textContent = text;
     return n;
   }
-  // Totals + empty state only — used by the surgical delete so surviving
-  // rows (and their entrance animation) are never rebuilt mid-action.
-  function paintCkTotals(shown, cookies) {
-    if (shown === undefined) {
-      var q = ckq.value.trim().toLowerCase();
-      shown = 0; cookies = 0;
-      ckSites.forEach(function (s) {
-        cookies += s.n;
-        if (!q || s.d.indexOf(q) !== -1) shown++;
-      });
-    }
+  // Totals + empty state: always derived from ckSites + the filter so the
+  // counter, empty text and Delete-all state can never drift out of sync.
+  function paintCkTotals() {
+    var q = ckq.value.trim().toLowerCase();
+    var total = ckSites.length, cookies = 0, shown = 0, matched = 0;
+    ckSites.forEach(function (s) {
+      cookies += s.n;
+      if (!q || s.d.indexOf(q) !== -1) { shown++; matched += s.n; }
+    });
     ckEmpty.hidden = shown !== 0;
     if (shown) {
       ckEmpty.classList.remove('scanning');
-    } else if (ckSites.length) {
+    } else if (total) {
       // cookies exist, the filter just excludes every site: never claim the
       // jar is empty while the toolbar above counts sites
       var qf = ckq.value.trim();
@@ -1075,25 +1084,56 @@
         : 'Scanning cookies…';
       ckEmpty.classList.toggle('scanning', !ckLoaded);
     }
-    ckAll.disabled = !ckSites.length;
-    if (ckTop) ckTop.hidden = ckLoaded && !ckSites.length;
-    ckTotal.textContent = ckSites.length
-      ? ckSites.length + (ckSites.length === 1 ? ' site' : ' sites') + ' · ' + cookies + (cookies === 1 ? ' cookie' : ' cookies')
-      : '';
+    ckAll.disabled = !total;
+    if (ckTop) ckTop.hidden = ckLoaded && !total;
+    if (!total) {
+      ckTotal.textContent = '';
+    } else if (q) {
+      ckTotal.textContent = shown + ' of ' + total + (total === 1 ? ' site · ' : ' sites · ') +
+        matched + (matched === 1 ? ' cookie' : ' cookies');
+    } else {
+      ckTotal.textContent = total + (total === 1 ? ' site · ' : ' sites · ') +
+        cookies + (cookies === 1 ? ' cookie' : ' cookies');
+    }
+  }
+  function ckTile(site) {
+    var wrap = ckEl('span', 'ck-ic');
+    var clean = (site || '?').replace(/^\.+/, '');
+    var fb = ckEl('span', 'ck-fb', (clean[0] || '?').toUpperCase());
+    var hue = 0;
+    for (var i = 0; i < clean.length; i++) hue = (hue * 31 + clean.charCodeAt(i)) % 360;
+    fb.style.background = 'hsl(' + hue + ', 26%, 25%)';
+    fb.style.color = 'hsl(' + hue + ', 55%, 78%)';
+    wrap.appendChild(fb);
+    return wrap;
+  }
+  // append text with every case-insensitive hit of q wrapped in <mark>
+  function appendHl(parent, text, q) {
+    if (!q) { parent.textContent = text; return; }
+    var low = text.toLowerCase(), from = 0;
+    while (from < text.length) {
+      var at = low.indexOf(q, from);
+      if (at === -1) break;
+      if (at > from) parent.appendChild(document.createTextNode(text.slice(from, at)));
+      parent.appendChild(ckEl('mark', null, text.slice(at, at + q.length)));
+      from = at + q.length;
+    }
+    if (from < text.length) parent.appendChild(document.createTextNode(text.slice(from)));
+    if (!parent.firstChild) parent.textContent = text;
   }
   function paintCkRows() {
     var q = ckq.value.trim().toLowerCase();
     var frag = document.createDocumentFragment();
-    var shown = 0, cookies = 0;
+    var shown = 0;
     ckSites.forEach(function (s) {
-      cookies += s.n;
       if (q && s.d.indexOf(q) === -1) return;
       var row = ckEl('div', 'ck-row');
       row.style.setProperty('--i', shown); // capped stagger in CSS
       row.setAttribute('role', 'listitem');
-      row.appendChild(ckEl('span', 'ck-dot'));
-      var site = ckEl('span', 'ck-site', s.d);
+      row.appendChild(ckTile(s.d));
+      var site = ckEl('span', 'ck-site');
       site.title = s.d;
+      appendHl(site, s.d, q);
       row.appendChild(site);
       row.appendChild(ckEl('span', 'ck-n', s.n + (s.n === 1 ? ' cookie' : ' cookies')));
       var del = ckEl('button', 'btn danger sm', 'Delete');
@@ -1105,13 +1145,14 @@
     });
     ckList.textContent = '';
     ckList.appendChild(frag);
-    paintCkTotals(shown, cookies);
+    paintCkTotals();
   }
   cookieBtn.onclick = function () {
     if (ckClosing) { clearTimeout(ckClosing); ckClosing = 0; }
     if (cookieBox.hidden) {
       cookieBox.classList.remove('closing');
       cookieBox.hidden = false;
+      cookieBtn.setAttribute('aria-expanded', 'true');
       if (ckq.value) ckq.value = ''; // each open starts with the full list
       ckLoaded = false; // fresh scan on every open — it only costs when you look
       send('cookies|list');
@@ -1121,6 +1162,7 @@
       paintCkTotals();
       try { ckq.focus(); } catch (e) {}
     } else {
+      cookieBtn.setAttribute('aria-expanded', 'false');
       cookieBox.classList.add('closing');
       ckClosing = setTimeout(function () {
         cookieBox.hidden = true;
@@ -1130,6 +1172,19 @@
     }
   };
   ckq.addEventListener('input', paintCkRows);
+  // Esc in the filter: clear the text first, then close the panel - it never
+  // closes the whole Settings sheet while the cookie manager is open
+  ckq.addEventListener('keydown', function (e) {
+    if (e.key !== 'Escape') return;
+    e.preventDefault();
+    e.stopPropagation();
+    if (ckq.value) {
+      ckq.value = '';
+      paintCkRows();
+    } else {
+      cookieBtn.click();
+    }
+  });
   // per-site delete: the row slides out and the totals drop with it — the
   // Rust push repaints the exact same survivors, so nothing flickers
   ckList.addEventListener('click', function (e) {

@@ -2705,6 +2705,9 @@ fn show_sheet_view(
 /// completion dispatch) and hand the Settings page the per-site rows.
 fn push_cookie_sites(view: &Rc<WebView>) {
     let Some(mgr) = cookies::manager_from(view) else {
+        // no cookie manager available (engine not ready / shutting down):
+        // answer with an empty jar so Settings never sits on "Scanning cookies."
+        let _ = view.evaluate_script("window.__feSheetCookies && window.__feSheetCookies([]);");
         return;
     };
     let v = view.clone();

@@ -70,6 +70,33 @@ fn is_site_key(d: &str) -> bool {
     }
 }
 
+/// Allocation-free [`site_key`] equality for the delete path: true when
+/// normalising `domain` (trim, drop leading dots, fold case) equals `key`.
+/// Non-ASCII domains fall back to the allocating normaliser so Unicode
+/// lowercasing stays byte-identical to [`site_key`].
+fn domain_is_site(domain: &str, key: &str) -> bool {
+    if !domain.is_ascii() {
+        return site_key(domain) == key;
+    }
+    let b = domain.as_bytes();
+    let mut s = 0;
+    let mut e = b.len();
+    while s < e && b[s].is_ascii_whitespace() {
+        s += 1;
+    }
+    while e > s && b[e - 1].is_ascii_whitespace() {
+        e -= 1;
+    }
+    while s < e && b[s] == b'.' {
+        s += 1;
+    }
+    let d = &b[s..e];
+    d.len() == key.len()
+        && d.iter()
+            .zip(key.as_bytes())
+            .all(|(d, k)| d.to_ascii_lowercase() == *k)
+}
+
 /// `[{"d":"site","n":12},...]` — the payload the Settings page renders.
 pub(crate) fn sites_json(sites: &[(String, usize)]) -> String {
     use std::fmt::Write as _;
@@ -172,7 +199,7 @@ pub(crate) fn delete_site<F: FnOnce(Vec<(String, usize)>) + 'static>(
                         if d.is_empty() {
                             continue;
                         }
-                        if site_key(&d) == key {
+                        if domain_is_site(&d, &key) {
                             let _ = mgr2.DeleteCookie(&c);
                         } else {
                             domains.push(d);
@@ -262,5 +289,52 @@ mod tests {
         let j = sites_json(&[(s("ex\"ample.com"), 3)]);
         assert_eq!(j, "[{\"d\":\"ex\\\"ample.com\",\"n\":3}]");
         assert_eq!(sites_json(&[]), "[]");
+    }
+
+    #[test]
+    fn domain_is_site_matches_site_key_exactly() {
+        // the delete path's allocation-free check must agree with site_key on
+        // every input, including dirty domains and non-ASCII case folding
+        let keys = [
+            "google.com",
+            "site.org",
+            "127.0.0.1",
+            "xn--80ak6aa92e.com",
+            "éxample.com",
+            "",
+        ];
+        for d in [
+            "google.com",
+            ".google.com",
+            "GOOGLE.COM",
+            " .Google.Com ",
+            "..google.com",
+            "site.org",
+            ".site.org",
+            "notgoogle.com",
+            "mail.google.com",
+            "google.com.evil",
+            "127.0.0.1",
+            "127.0.0.1 ",
+            "xn--80ak6aa92e.com",
+            "XN--80AK6AA92E.COM",
+            "éxample.com",
+            "ÉXAMPLE.COM",
+            ".Éxample.com",
+            "",
+            " . ",
+            "sub.site.org",
+            "\tgoogle.com\n",
+        ] {
+            for k in keys {
+                assert_eq!(
+                    domain_is_site(d, k),
+                    site_key(d) == k,
+                    "domain {d:?} vs key {k:?}"
+                );
+            }
+        }
+        assert!(domain_is_site(".Google.COM", "google.com"));
+        assert!(!domain_is_site("mail.google.com", "google.com"));
     }
 }
