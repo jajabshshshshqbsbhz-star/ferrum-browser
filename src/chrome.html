@@ -219,7 +219,7 @@
   button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; }
 
   /* ---------- touch ripple (Material / YouTube-style press feedback) ---------- */
-  .bar button, .cell, .tab, .newtab, .panel button, .zoomchip, .dlbtn, .findbar .fbtn, .modal-actions button {
+  .bar button, .cell, .tab, .newtab, .panel button, .zoomchip, .findbar .fbtn, .modal-actions button {
     position: relative; overflow: hidden;
   }
   .rip {
@@ -348,7 +348,7 @@
   }
   .pill .star:disabled { opacity: .25; cursor: default; }
 
-  /* ---------- zoom chip + downloads chip (toolbar right) ---------- */
+  /* ---------- zoom chip (toolbar right) ---------- */
   .zoomchip {
     width: auto; height: 24px; padding: 0 8px; border-radius: 8px;
     font: 600 11px Consolas, "Cascadia Mono", monospace; letter-spacing: .2px;
@@ -361,22 +361,6 @@
   .zoomchip:hover { background: rgba(201,107,74,.24); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); }
   .zoomchip[hidden] { display: none; }
   @keyframes chipIn { from { opacity: 0; transform: translateY(4px) scale(.82); } to { opacity: 1; transform: none; } }
-  .dlbtn { width: 30px; height: 30px; border-radius: 8px; gap: 6px; padding: 0 7px; }
-  .dlbtn .dl-label { display: none; font: 11px Consolas, "Cascadia Mono", monospace; color: currentColor; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dlbtn.busy, .dlbtn.done, .dlbtn.fail { width: auto; }
-  .dlbtn.busy .dl-label, .dlbtn.done .dl-label, .dlbtn.fail .dl-label { display: inline-block; animation: lblIn .26s var(--ease-dec) both; }
-  @keyframes lblIn { from { opacity: 0; transform: translateX(-5px); } to { opacity: 1; transform: none; } }
-  .dlbtn.busy { color: var(--oxide-hi); }
-  .dlbtn.busy svg { animation: dlBounce .9s ease-in-out infinite; }
-  .dlbtn.done { color: var(--good); }
-  .dlbtn.done svg { filter: drop-shadow(0 0 5px rgba(127,174,122,.55)); }
-  .dlbtn.fail { color: #e07868; }
-  /* downloads chip stays lit while the Downloads sheet is open */
-  .dlbtn.on { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
-  .dlbtn.on svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
-  /* selected state stays clickable: hovering hints that clicking closes the sheet */
-  .dlbtn.on:hover { color: var(--oxide-hi); background: #262d37; box-shadow: inset 0 0 0 1px var(--oxide), 0 0 16px rgba(201,107,74,.26); }
-  @keyframes dlBounce { 0%,100% { transform: translateY(0); } 50% { transform: translateY(2.5px); } }
 
   /* ---------- find in page (floats over the right end of the tab strip) ---------- */
   .findbar {
@@ -412,7 +396,6 @@
   /* ---------- fullscreen toast (right end of the tab strip, auto-hides) ---------- */
   /* ---------- narrow windows: keep the toolbar on one line ---------- */
   @media (max-width: 920px) {
-    .dlbtn .dl-label { max-width: 72px; }
     .ram { padding: 5px 9px; }
     .bar { gap: 7px; }
   }
@@ -742,7 +725,11 @@
   .panel.open h2 .live { animation: pulse 2s ease-in-out infinite; }
   @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .35; } }
   .panel .sub { font-family: Consolas, monospace; font-size: 10px; color: var(--muted); margin-top: 4px; }
-  .panel .sub b { color: var(--oxide-hi); font-weight: 600; padding: 0 5px; border: 1px solid rgba(201,107,74,.28); border-radius: 5px; background: rgba(201,107,74,.08); }
+  .panel .sub b, .panel .sub .verlink { color: var(--oxide-hi); font-weight: 600; padding: 0 5px; border: 1px solid rgba(201,107,74,.28); border-radius: 5px; background: rgba(201,107,74,.08); }
+  .panel .sub .verlink { cursor: pointer; font-family: inherit; letter-spacing: inherit; line-height: 1.5;
+    transition: color .16s var(--ease-std), background .16s var(--ease-std), border-color .16s var(--ease-std), box-shadow .16s var(--ease-std); }
+  .panel .sub .verlink:hover { color: var(--bone); background: rgba(201,107,74,.2); border-color: var(--oxide); box-shadow: 0 0 12px rgba(201,107,74,.22); }
+  .panel .sub .verlink:focus-visible { outline: 1px solid var(--oxide); outline-offset: 1px; }
   .pclose { width: 26px; height: 26px; border-radius: 8px; flex: none; color: var(--muted); background: rgba(20,23,27,.5); border: 1px solid var(--line); padding: 0; }
   .pclose svg { width: 11px; height: 11px; stroke-width: 2.2; }
   .pclose:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3); }
@@ -981,10 +968,6 @@
     </div>
     <div class="right">
       <button class="zoomchip" id="zoomChip" title="Reset zoom (Ctrl+0)" hidden>100%</button>
-      <button class="dlbtn" id="dlBtn" title="Downloads" aria-label="Downloads" aria-pressed="false">
-        <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
-        <span class="dl-label" id="dlLabel"></span>
-      </button>
       <button class="gauge" id="gauge" title="Fe Control — CPU / RAM limits" aria-label="Fe Control" aria-pressed="false">
         <svg viewBox="0 0 24 24"><path d="M4.5 17a8 8 0 1115 0"/><path d="M12 17l4-5"/><circle cx="12" cy="17" r="1.4"/></svg>
       </button>
@@ -1024,7 +1007,7 @@
     <div class="phead">
       <div class="ptitle">
         <h2><span class="live"></span>Fe Control</h2>
-        <div class="sub">live from the rust core · <b id="panelVer">v0.3.6</b></div>
+        <div class="sub">live from the rust core · <button class="verlink" id="panelVer" type="button" title="See what's new in Ferrum" aria-label="See what's new in Ferrum">v0.3.6</button></div>
       </div>
       <button class="pclose" id="panelClose" title="Close (Esc)" aria-label="Close Fe Control">
         <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -1176,7 +1159,7 @@
     if (e.button !== 0) return;
     if (reduceMotionMq.matches) return;
     var host = e.target && e.target.closest && e.target.closest(
-      '.bar button, .rail button, .cell, .tab, .newtab, .panel button, .zoomchip, .dlbtn, .findbar .fbtn, .modal-actions button'
+      '.bar button, .rail button, .cell, .tab, .newtab, .panel button, .zoomchip, .findbar .fbtn, .modal-actions button'
     );
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
@@ -2407,37 +2390,7 @@
   };
   zoomChip.onclick = function () { send('zoom|reset'); };
 
-  // ---------- downloads chip ----------
-  var dlBtn = document.getElementById('dlBtn');
-  var dlLabel = document.getElementById('dlLabel');
-  var dlTimer = null;
-  window.ferrumDownload = function (name, state) {
-    clearTimeout(dlTimer);
-    dlBtn.classList.remove('busy', 'done', 'fail');
-    void dlBtn.offsetWidth;
-    if (state === 0) {
-      dlBtn.classList.add('busy');
-      dlLabel.textContent = name;
-      dlBtn.title = 'Downloading ' + name + '\u2026';
-    } else if (state === 1) {
-      dlBtn.classList.add('done');
-      dlLabel.textContent = name;
-      dlBtn.title = 'Downloaded: ' + name + ' \u2014 click to open Downloads';
-    } else {
-      dlBtn.classList.add('fail');
-      dlLabel.textContent = name;
-      dlBtn.title = 'Download failed: ' + name;
-    }
-    if (state !== 0) {
-      dlTimer = setTimeout(function () {
-        dlBtn.classList.remove('busy', 'done', 'fail');
-        dlLabel.textContent = '';
-        dlBtn.title = dlBtn.classList.contains('on') ? 'Close Downloads' : 'Downloads';
-      }, 5000);
-    }
-  };
-  // click while Downloads is showing = close it (same toggle as the Fe cell)
-  dlBtn.onclick = function () { send('open|downloads'); };
+  // (downloads live in the sidebar dock + Ctrl+J; no toolbar chip)
   // Hover / keyboard-focus intent: start building the hidden Settings /
   // History / Downloads shell while the pointer is still on its opener, so
   // the click opens an already-loaded shell instead of paying the cold
@@ -2449,8 +2402,8 @@
     el.addEventListener('focus', function () { send('sheet|prewarm'); });
   }
   prewarmSheet(cellEl);
-  prewarmSheet(dlBtn);
   prewarmSheet(document.getElementById('histBtn'));
+  prewarmSheet(document.getElementById('railDl'));
   // Hover / focus on the + button: quietly build the spare Home tab so the
   // click opens it in ~13 ms even after the idle sweep dropped the spare.
   var newtabBtn = document.getElementById('newtab');
@@ -2619,10 +2572,6 @@
     var ct = kind === 'settings' ? 'Close settings' : 'Ferrum settings';
     if (cellEl.title !== ct) cellEl.title = ct;
     cellEl.setAttribute('aria-pressed', kind === 'settings' ? 'true' : 'false');
-    dlBtn.classList.toggle('on', kind === 'downloads');
-    dlBtn.setAttribute('aria-pressed', kind === 'downloads' ? 'true' : 'false');
-    var dt = kind === 'downloads' ? 'Close Downloads' : 'Downloads';
-    if (dlBtn.title !== dt) dlBtn.title = dt;
     if (railHist) railHist.classList.toggle('active', kind === 'history');
     if (railDl) {
       railDl.classList.toggle('active', kind === 'downloads');
@@ -2690,6 +2639,8 @@
     jobBadge: document.getElementById('jobBadge'),
     panelVer: document.getElementById('panelVer')
   };
+  // pressing the version in Fe Control opens the version update screen
+  if (S.panelVer) S.panelVer.onclick = function () { send('whatsnew|'); };
   // live limiter state for the footer badge (only true while a limit is ON)
   var LIM_ON = { cpu: false, ram: false };
   var lastCpuTxt = '', lastRamTxt = '', lastBreakTxt = '';

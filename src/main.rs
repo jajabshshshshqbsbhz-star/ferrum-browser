@@ -575,6 +575,10 @@ fn main() -> wry::Result<()> {
                                 let _ = proxy_ch.send_event(Msg::Sheet(arg.to_string()));
                             }
                         }
+                        // version chip in Fe Control -> show the What's-new screen
+                        "whatsnew" => {
+                            let _ = proxy_ch.send_event(Msg::OpenWhatsNew);
+                        }
                         "nav" => {
                             if sheet_ch.borrow().open {
                                 // typing a URL / Home while a sheet is open: close
