@@ -142,13 +142,17 @@
     display: grid; grid-template-columns: 216px 1fr; gap: 34px;
     align-items: start;
   }
-  .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
+  .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px;
+    /* long day lists scroll inside the sticky sidebar instead of running off
+       the bottom of the sheet (All files + labels stay pinned above them) */
+    max-height: calc(100vh - 106px); }
   .side .lbl {
     font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
     color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
   }
   .side .lbl.dates { padding-top: 16px; }
-  .dates-list { display: flex; flex-direction: column; gap: 3px; }
+  .dates-list { display: flex; flex-direction: column; gap: 3px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+  .side .item, .side .lbl, .dates-more { flex: none; }
   .side .item {
     position: relative; overflow: hidden; display: flex; align-items: center; gap: 9px;
     padding: 9px 12px; border-radius: 9px;
@@ -189,11 +193,11 @@
     .side {
       position: static !important; flex-direction: row; flex-wrap: nowrap; align-items: center;
       gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 4px;
-      scrollbar-width: none; -ms-overflow-style: none;
+      scrollbar-width: none; -ms-overflow-style: none; max-height: none;
     }
     .side::-webkit-scrollbar { display: none; }
     .side .lbl { display: none; }
-    #dates { flex-direction: row !important; gap: 4px !important; }
+    #dates { flex-direction: row !important; gap: 4px !important; overflow: visible; min-height: auto; }
     .side .item { flex: none; width: auto; white-space: nowrap; gap: 8px; padding: 7px 11px; }
     .side .item .dl { flex: none; }
     .side .item .dot { margin: 0 2px 0 0; }
