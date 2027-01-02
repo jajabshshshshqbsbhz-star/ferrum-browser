@@ -28,7 +28,7 @@ use tao::{
 };
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2Environment;
 use wry::{
-    Rect, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows,
+    NewWindowResponse, Rect, WebView, WebViewBuilder, WebViewBuilderExtWindows, WebViewExtWindows,
     dpi::{PhysicalPosition, PhysicalSize},
     http::Request,
 };
@@ -145,6 +145,9 @@ enum Msg {
     /// modal (which lives in the chrome webview behind the content) is on top
     Modal(bool),
     TabNew,
+    /// A page asked for a new window (`target="_blank"`, `window.open`): open
+    /// the address as a new Ferrum tab instead of dropping the request.
+    PageNewTab(String),
     /// Open / swap / close the built-in page sheet ("settings" | "history" |
     /// "downloads" | "close"). Sheets are NOT tabs - they overlay the content
     /// area; the active tab, its strip entry and its webview stay untouched.
@@ -1669,6 +1672,25 @@ fn main() -> wry::Result<()> {
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 focus_visible(&chrome_run, &tabs_run, &sheet_run);
             }
+            Event::UserEvent(Msg::PageNewTab(url)) => {
+                // A page asked for a new window (target="_blank", window.open):
+                // open the address in a new Ferrum tab like Ctrl+click, or a new
+                // Home tab for an empty / about:blank popup. Anything else
+                // (mailto:, javascript:, blob:, ...) is ignored as before.
+                match new_window_target(&url) {
+                    NewWindowTarget::Home => {
+                        let _ = proxy_run.send_event(Msg::TabNew);
+                    }
+                    NewWindowTarget::Url(u) => {
+                        reset_find(&chrome_run, &tabs_run, &sheet_run);
+                        // new_ghost_tab marks the new tab active; TabSwitch then
+                        // builds its view, closes any sheet and lays out the strip
+                        let id = new_ghost_tab(&tabs_run, Some(u));
+                        let _ = proxy_run.send_event(Msg::TabSwitch(id));
+                    }
+                    NewWindowTarget::Ignore => {}
+                }
+            }
             Event::UserEvent(Msg::TabNew) => {
                 close_sheet(&sheet_run);
                 reset_find(&chrome_run, &tabs_run, &sheet_run);
@@ -3183,6 +3205,7 @@ fn materialize_tab(
     let proxy_dl1 = proxy.clone();
     let proxy_dl2 = proxy.clone();
     let proxy_nav = proxy.clone();
+    let proxy_win = proxy.clone();
     let builder = WebViewBuilder::new()
         .with_environment(ctx.env.clone())
         .with_bounds(Rect {
@@ -3198,6 +3221,12 @@ fn materialize_tab(
         // keyboard from the tab the user was actually looking at
         .with_focused(false)
         .with_additional_browser_args(browser_args())
+        // target="_blank" links and window.open(): wry's default handler drops
+        // the request; route it to the shell so it opens as a new Ferrum tab
+        .with_new_window_req_handler(move |url, _features| {
+            let _ = proxy_win.send_event(Msg::PageNewTab(url));
+            NewWindowResponse::Deny
+        })
         // Downloads go to the user's Downloads folder with a unique name, and
         // the chrome layer gets a live "downloading / done" chip.
         .with_download_started_handler(move |url, path| {
@@ -4655,6 +4684,30 @@ addEventListener('wheel',function(e){{if(!e.ctrlKey||e.defaultPrevented)return;e
 }})();",
         html = js_str(&html)
     )
+}
+
+/// Where a page's new-window request (`target="_blank"`, `window.open(url)`)
+/// should go: http(s) addresses open in a new Ferrum tab (like Ctrl+click),
+/// an empty / about:blank popup becomes a new Home tab, and anything else
+/// (mailto:, javascript:, blob:, ...) is ignored like before.
+#[derive(Debug, PartialEq)]
+enum NewWindowTarget<'a> {
+    Url(&'a str),
+    Home,
+    Ignore,
+}
+
+fn new_window_target(url: &str) -> NewWindowTarget<'_> {
+    let u = url.trim();
+    if u.is_empty() || u.eq_ignore_ascii_case("about:blank") {
+        return NewWindowTarget::Home;
+    }
+    let lower = u.to_ascii_lowercase();
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        NewWindowTarget::Url(u)
+    } else {
+        NewWindowTarget::Ignore
+    }
 }
 
 /// Home page of the search engine picked in Settings (empty address bar).
@@ -7772,6 +7825,35 @@ mod tests {
         assert_eq!(
             authority_of("https://user:pw@www.example.com:8443/x?y=1#z"),
             "www.example.com:8443"
+        );
+    }
+
+    #[test]
+    fn new_window_requests_open_in_ferrum_tabs() {
+        assert_eq!(
+            new_window_target("https://example.com/a?b=1#c"),
+            NewWindowTarget::Url("https://example.com/a?b=1#c")
+        );
+        assert_eq!(
+            new_window_target(" http://127.0.0.1:8799/page2 "),
+            NewWindowTarget::Url("http://127.0.0.1:8799/page2")
+        );
+        assert_eq!(
+            new_window_target("HTTPS://Example.com/"),
+            NewWindowTarget::Url("HTTPS://Example.com/")
+        );
+        // empty / about:blank popups land on Home, never an empty white tab
+        assert_eq!(new_window_target(""), NewWindowTarget::Home);
+        assert_eq!(new_window_target("about:blank"), NewWindowTarget::Home);
+        // everything else stays ignored, like the engine's old default
+        assert_eq!(new_window_target("mailto:a@b.c"), NewWindowTarget::Ignore);
+        assert_eq!(
+            new_window_target("javascript:void(0)"),
+            NewWindowTarget::Ignore
+        );
+        assert_eq!(
+            new_window_target("blob:https://example.com/x"),
+            NewWindowTarget::Ignore
         );
     }
 
