@@ -834,6 +834,33 @@
     background: rgba(8,11,16,.30);
     box-shadow: inset 0 2px 7px rgba(0,0,0,.42);
   }
+  /* one-line guide that slides out beside the rail while edit mode is on:
+     says how to reorder (drag or arrow keys) and how to finish (Esc) */
+  .rail-hint {
+    position: fixed; left: 52px; bottom: 100px; z-index: 60;
+    display: flex; align-items: center; gap: 7px;
+    padding: 7px 11px; border-radius: 10px;
+    background: linear-gradient(180deg, rgba(30,35,44,.88), rgba(15,18,24,.90));
+    border: 1px solid rgba(255,240,230,.14);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    backdrop-filter: blur(16px) saturate(160%);
+    box-shadow: 0 12px 30px rgba(0,0,0,.48), inset 0 1px 0 rgba(255,255,255,.08);
+    color: var(--bone); font-size: 11.5px; letter-spacing: .1px; white-space: nowrap;
+    pointer-events: none; opacity: 0; visibility: hidden;
+    transform: translateX(-8px) scale(.97); transform-origin: left center;
+    transition: opacity .18s var(--ease), transform .26s var(--ease-spring), visibility 0s linear .26s;
+  }
+  body.rail-editing .rail-hint {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity .2s var(--ease), transform .3s var(--ease-spring), visibility 0s;
+  }
+  .rail-hint kbd {
+    font: 600 9.5px Consolas, "Cascadia Mono", monospace; color: #d6dbe1;
+    padding: 2px 5px; border-radius: 5px; margin: 0 1px;
+    background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.14);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 1px 0 rgba(0,0,0,.35);
+  }
+  .rail-hint .rh-dot { color: #6f7780; }
 
   /* ---------- Fe Control panel ---------- */
   .panel {
@@ -1202,6 +1229,12 @@
       <button class="rail-util" id="railHist" title="History (Ctrl+H)" aria-label="History"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg></button>
       <button class="rail-util" id="railDl" title="Downloads (Ctrl+J)" aria-label="Downloads" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg></button>
     </div>
+  </div>
+  <div class="rail-hint" id="railHint" aria-hidden="true">
+    <span>Drag to reorder</span>
+    <span><kbd>↑</kbd><kbd>↓</kbd></span>
+    <span class="rh-dot">·</span>
+    <span><kbd>Esc</kbd> to finish</span>
   </div>
 
   <div class="panel" id="panel">
