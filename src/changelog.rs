@@ -360,12 +360,27 @@ pub(crate) const UPDATES: &[Release] = &[
             (
                 "spark",
                 "Full polish pass",
-                "Fe Control, rail, Home tiles, tabs, animations and dialogs all refined",
+                "Compact top bar, redesigned sidebar and Downloads, refined tabs, animations and dialogs",
             ),
             (
-                "bug",
-                "Rock-solid Settings",
-                "No more vanished nav pills on first open; search and sidebars stay in sync",
+                "gear",
+                "More browser settings",
+                "GPU acceleration, Memory saver and Home glow toggles, instant Auto trim and Relaunch Ferrum",
+            ),
+            (
+                "search",
+                "Sharper History and Downloads",
+                "Instant History search highlights; Downloads gets day groups, filters, file sizes and missing badges",
+            ),
+            (
+                "gauge",
+                "Faster, steadier engine",
+                "Faster startup, lighter idle CPU, RAM meter matching Task Manager's private working set",
+            ),
+            (
+                "window",
+                "Fullscreen & close polish",
+                "Gentler F11 transition with a quiet bottom hint; closing no longer flashes white",
             ),
             (
                 "bolt",
@@ -378,19 +393,9 @@ pub(crate) const UPDATES: &[Release] = &[
                 "Ctrl or middle-click Home tiles, bookmarks and history rows",
             ),
             (
-                "search",
-                "Sharper History and Downloads",
-                "Search highlights matches and starts fresh on reopen",
-            ),
-            (
-                "gauge",
-                "Faster, steadier engine",
-                "Vault warms off the launch path, leaner process accounting, honest limiter badge",
-            ),
-            (
-                "gear",
-                "More browser settings",
-                "GPU acceleration, Memory saver and Home glow toggles, instant Auto trim and Relaunch Ferrum",
+                "bug",
+                "Rock-solid Settings",
+                "No more vanished nav pills on first open; search and sidebars stay in sync",
             ),
             (
                 "spark",
