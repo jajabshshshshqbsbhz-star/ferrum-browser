@@ -223,6 +223,14 @@
   /* compact, evenly weighted icon buttons for the bar */
   .nav { display: flex; gap: 2px; flex: none; margin-left: 0; }
   .nav button { width: 30px; height: 30px; border-radius: 8px; }
+  /* glass toolbar hover: quiet translucent chips on the translucent bar instead
+     of the solid steel box (lit states like #home.on / .gauge.active keep
+     their oxide chip - id / active rules outrank this) */
+  .bar .nav button:not(:disabled):hover,
+  .bar .gauge:not(.active):hover {
+    background: rgba(255,255,255,.075);
+    box-shadow: inset 0 0 0 1px rgba(255,240,230,.11);
+  }
   /* nowhere to go: the arrow sits quiet and stops reacting to hover / press */
   .nav button:disabled { opacity: .3; cursor: default; }
   .nav button:disabled:hover { background: transparent; color: var(--muted); box-shadow: none; }
