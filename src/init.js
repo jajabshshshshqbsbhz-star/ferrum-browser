@@ -320,25 +320,19 @@
     // (dark rendering handled browser-side via --force-dark-mode; CSP blocks in-page tricks)
   }
 
-  // gentle settle-in on full page loads - no hard pop when paint lands
-  if (true) { // fades always on - user explicitly requested animation
+  // gentle settle-in on web pages: fade in as the page paints. It used to
+  // hide the document (html.fe-init{opacity:0}) until `load` - every slow page
+  // stayed blank for seconds, then popped in with a 0.6s fade ("white flash
+  // then the page appears"). Now nothing waits for subresources.
+  // Built-in Ferrum documents (about:blank / about:srcdoc: Home and the
+  // Settings / History / Downloads sheet) are skipped entirely: they must be
+  // on screen on their very first paint and bring their own entrance motion.
+  if (location.protocol !== 'about:') {
     var feStyle = document.createElement('style');
     feStyle.textContent =
-      'html.fe-init{opacity:0} html{transition:opacity .6s cubic-bezier(.22,1,.36,1)}';
-    var feStart = function () {
-      var de = document.documentElement;
-      if (!de) return;
-      if (document.readyState !== 'complete') de.classList.add('fe-init');
-      (document.head || de).appendChild(feStyle);
-    };
-    if (document.documentElement) feStart();
-    else feWhenRoot(feStart);
-    window.addEventListener('load', function () {
-      requestAnimationFrame(function () {
-        var de = document.documentElement;
-        if (de) de.classList.remove('fe-init');
-      });
-    });
+      '@keyframes feSettle{from{opacity:0}to{opacity:1}}' +
+      'html{animation:feSettle .22s cubic-bezier(.22,1,.36,1) backwards}';
+    feWhenRoot(function () { var r = feRoot(); if (r) r.appendChild(feStyle); });
   }
 
   // Ferrum theme touches on every page: same dark, arrow-less, floating pill

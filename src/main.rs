@@ -57,6 +57,8 @@ fn browser_args() -> &'static str {
 const ICON_RGBA: &[u8] = include_bytes!("icon32.rgba");
 // steel #171a1f - pages load on this, so reloads never flash white
 const PAGE_BG: wry::RGBA = (0x17, 0x1a, 0x1f, 0xff);
+// built-in sheet document background (#101216): the sheet webview is opaque
+const SHEET_BG: wry::RGBA = (0x10, 0x12, 0x16, 0xff);
 /// Calibrated default zoom: pages render at 110% of raw size, and that IS
 /// "100%" - the zoom UI works in relative steps around it (chip hidden at
 /// rest, Ctrl+0 returns here, Ctrl+wheel / Ctrl+Plus / Ctrl+Minus step it).
@@ -161,6 +163,10 @@ enum Msg {
     SheetReload,
     /// The pre-warmed sheet shell finished loading its script.
     SheetReady,
+    /// Safety release for the data-gated sheet reveal (a slow worker must
+    /// never keep the sheet hidden - after the grace period it shows with
+    /// the page's loading state).
+    SheetReveal,
     /// Background pre-warm of the spare hidden Home tab for instant new tabs.
     PrewarmTab,
     /// A spam burst of tab opens/closes went quiet: build the active tab's
@@ -275,6 +281,11 @@ struct SheetState {
     dl_gen: u64,
     /// same guard for the downloads worker (its build stats up to 200 files)
     dl_fetch: bool,
+    /// the worker payload for this shell has landed at least once: the first
+    /// open of History / Downloads waits for it so the page appears complete
+    /// instead of flashing its loading state (a short timeout releases it)
+    hist_loaded: bool,
+    dl_loaded: bool,
     set_gen: u64,
     /// last visibility / bounds pushed to the sheet webview
     shown: bool,
@@ -527,6 +538,8 @@ fn main() -> wry::Result<()> {
         hist_fetch: false,
         dl_gen: 0,
         dl_fetch: false,
+        hist_loaded: false,
+        dl_loaded: false,
         set_gen: 0,
         shown: false,
         bounds: (0, 0),
@@ -1296,6 +1309,15 @@ fn main() -> wry::Result<()> {
                         reset_find(&chrome_run, &tabs_run, &sheet_run);
                         if ready {
                             show_sheet_view(&view, &sheet_run, &kind, false, &proxy_run);
+                            // History / Downloads wait for their worker payload
+                            // before the sheet is revealed; never wait forever
+                            if matches!(kind.as_str(), "history" | "downloads") {
+                                let p = proxy_run.clone();
+                                std::thread::spawn(move || {
+                                    std::thread::sleep(Duration::from_millis(650));
+                                    let _ = p.send_event(Msg::SheetReveal);
+                                });
+                            }
                         }
                     }
                 }
@@ -1339,6 +1361,13 @@ fn main() -> wry::Result<()> {
                             let _ = p.send_event(Msg::DownloadsData(data));
                         }
                     });
+                    // reveal-safety timer: if a worker is slow the open sheet
+                    // is released with its loading state after 650 ms
+                    let p_timeout = proxy_run.clone();
+                    std::thread::spawn(move || {
+                        std::thread::sleep(Duration::from_millis(650));
+                        let _ = p_timeout.send_event(Msg::SheetReveal);
+                    });
                 }
                 let (open, kind, view) = {
                     let sh = sheet_run.borrow();
@@ -1349,6 +1378,10 @@ fn main() -> wry::Result<()> {
                     && matches!(kind.as_str(), "settings" | "history" | "downloads")
                 {
                     show_sheet_view(&v, &sheet_run, &kind, false, &proxy_run);
+                    // the shell just became ready while the sheet was already
+                    // requested: reveal it now (layout gating waits for ready)
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                     focus_visible(&chrome_run, &tabs_run, &sheet_run);
                 }
             }
@@ -1363,9 +1396,20 @@ fn main() -> wry::Result<()> {
                         data
                     ));
                 }
-                let mut sh = sheet_run.borrow_mut();
-                sh.hist_gen = HISTORY_GEN.load(Ordering::Relaxed);
-                sh.hist_fetch = false;
+                let reveal = {
+                    let mut sh = sheet_run.borrow_mut();
+                    sh.hist_gen = HISTORY_GEN.load(Ordering::Relaxed);
+                    sh.hist_fetch = false;
+                    sh.hist_loaded = true;
+                    sh.open && !sh.shown
+                };
+                if reveal {
+                    // first-open reveal gate just opened: show the sheet now
+                    // that its History page has real rows
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                    focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
             }
             Event::UserEvent(Msg::DownloadsData(data)) => {
                 // worker-built downloads payload: hand it to the shell, which
@@ -1378,9 +1422,46 @@ fn main() -> wry::Result<()> {
                         data
                     ));
                 }
-                let mut sh = sheet_run.borrow_mut();
-                sh.dl_gen = DOWNLOADS_GEN.load(Ordering::Relaxed);
-                sh.dl_fetch = false;
+                let reveal = {
+                    let mut sh = sheet_run.borrow_mut();
+                    sh.dl_gen = DOWNLOADS_GEN.load(Ordering::Relaxed);
+                    sh.dl_fetch = false;
+                    sh.dl_loaded = true;
+                    sh.open && !sh.shown
+                };
+                if reveal {
+                    // first-open reveal gate just opened: show the sheet now
+                    // that its Downloads page has real rows
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                    focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
+            }
+            Event::UserEvent(Msg::SheetReveal) => {
+                // safety: a slow data worker must not keep the sheet hidden -
+                // after the grace period release the gate so it shows with the
+                // page's own loading state
+                let release = {
+                    let mut sh = sheet_run.borrow_mut();
+                    let waiting = sh.open
+                        && sh.ready
+                        && !sh.shown
+                        && match sh.kind.as_str() {
+                            "history" => !sh.hist_loaded,
+                            "downloads" => !sh.dl_loaded,
+                            _ => false,
+                        };
+                    if waiting {
+                        sh.hist_loaded = true;
+                        sh.dl_loaded = true;
+                    }
+                    waiting
+                };
+                if release {
+                    let s = window.inner_size();
+                    layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
+                    focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
             }
             Event::UserEvent(Msg::NavInternal(kind)) => {
                 // Built-in page navigation from the chrome (Home button,
@@ -1409,6 +1490,7 @@ fn main() -> wry::Result<()> {
                 } else if let Some(v) = active_view(&tabs_run)
                     && let Some(html) = internal_page_html(&kind)
                 {
+                    apply_view_surface(&v, if kind == "home" { "home" } else { "" });
                     let _ = v.load_html(&html);
                 }
                 let s = window.inner_size();
@@ -2378,6 +2460,7 @@ fn open_internal_tab(
             .find(|t| t.id == id)
             .and_then(|t| t.view.clone());
         if let (Some(v), Some(html)) = (view, html) {
+            apply_view_surface(&v, if kind == "home" { "home" } else { "" });
             let _ = v.load_html(&html);
             let _ = v.evaluate_script("window.__feFind && window.__feFind(\"\", 0)");
         }
@@ -2398,7 +2481,7 @@ fn sheet_shell_html() -> String {
     // same as history: an empty placeholder - the real list is pushed by a
     // worker (Msg::DownloadsData) so opening Settings never stats Downloads
     // files on the UI thread
-    let downloads = downloads_page_html_with("[]", 0);
+    let downloads = downloads_page_html_with("[]", 0, true);
     let mut s = String::from(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ferrum</title><style>\
          html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#101216}\
@@ -2414,9 +2497,10 @@ fn sheet_shell_html() -> String {
     s.push_str(
         "\"};\n\
          var TITLES={settings:'Settings',history:'History',downloads:'Downloads'};\n\
-         var frames={},active='';\n\
+         var frames={},active='',loaded={},waiting=3,readySent=false;\n\
          var data={history:null,downloads:null};\n\
          var settingsSync=null;\n\
+         function sheetReady(){if(readySent)return;readySent=true;try{window.ipc.postMessage('sheet|ready');}catch(e){}}\n\
          function win(k){var f=frames[k];return f&&f.contentWindow;}\n\
          function enter(k){\n\
            var w=win(k);if(!w)return;\n\
@@ -2446,7 +2530,8 @@ fn sheet_shell_html() -> String {
              if(k==='downloads'&&data.downloads){try{w.__fePageSetData(data.downloads);}catch(e){}}\n\
              if(k==='settings'&&settingsSync){try{w.__fePageSync(settingsSync);}catch(e){}}\n\
              warm(k);\n\
-             if(active===k)enter(k);\n\
+             if(!loaded[k]){loaded[k]=true;if(--waiting<=0)sheetReady();}\n\
+             if(active===k){f.style.display='block';enter(k);}\n\
            });\n\
            f.srcdoc=PAGES[k];\n\
            document.body.appendChild(f);\n\
@@ -2460,8 +2545,10 @@ fn sheet_shell_html() -> String {
            }\n\
            active=kind;\n\
            document.title=TITLES[kind]||'Ferrum';\n\
-           for(var k in frames)frames[k].style.display=(k===kind)?'block':'none';\n\
-           enter(kind);\n\
+           // never display a page before its document has loaded (it would\n\
+           // show an empty frame); the load handler flips it on when ready\n\
+           for(var k in frames)frames[k].style.display=(k===kind&&loaded[k])?'block':'none';\n\
+           if(loaded[kind])enter(kind);\n\
          };\n\
          window.__feSheetSettings=function(a,h,s,e,hl,cc,g,sh,ms){\n\
            settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0,histlimit:hl|0,cookieclear:!!cc,gpu:!!g,shader:!!sh,memorysaver:!!ms};\n\
@@ -2494,7 +2581,9 @@ fn sheet_shell_html() -> String {
            if(w&&w.__feFind){try{return w.__feFind(q,dir);}catch(e){}}\n\
          };\n\
          makeFrame('settings');makeFrame('history');makeFrame('downloads');\n\
-         try{window.ipc.postMessage('sheet|ready');}catch(e){}\n\
+         // ready fires once all three pages have loaded (the load handlers\n\
+         // count down); a safety timer guarantees it can never hang\n\
+         setTimeout(sheetReady,2500);\n\
          })();\n</script></body></html>",
     );
     s
@@ -2611,8 +2700,11 @@ fn ensure_sheet_view(
         // focus is handed out explicitly when the sheet is shown — creating a
         // hidden view must never steal keyboard focus from the visible page
         .with_focused(false)
-        .with_background_color(PAGE_BG)
-        .with_transparent(true)
+        // Opaque dark default surface: wry ignores background_color when a
+        // webview is transparent, so the sheet used to be able to present a
+        // white/empty frame before its shell painted. The shell + built-in
+        // pages are all opaque #101216 anyway.
+        .with_background_color(SHEET_BG)
         .with_additional_browser_args(browser_args())
         .with_ipc_handler(move |request: Request<String>| {
             let body = request.body().clone();
@@ -2744,6 +2836,8 @@ fn ensure_sheet_view(
         // the SheetReady prefetch (and any later open) fills it
         sh.hist_gen = u64::MAX;
         sh.dl_gen = dl_gen;
+        sh.hist_loaded = false;
+        sh.dl_loaded = false;
         sh.set_gen = set_gen;
         // built with with_visible(false) and at content_size(w,h,false) — the
         // first layout only has to flip visibility when the panel is closed
@@ -2921,6 +3015,18 @@ fn materialize_tab(
                             save_session(&tabs_cl);
                             if active == id
                                 && let Some(c) = &chrome {
+                                    // a web document is on screen now (e.g. Back /
+                                    // Forward): make sure its surface is the opaque
+                                    // steel load background
+                                    let web_view = tabs_cl
+                                        .borrow()
+                                        .tabs
+                                        .iter()
+                                        .find(|t| t.id == id)
+                                        .and_then(|t| t.view.clone());
+                                    if let Some(v) = web_view {
+                                        apply_view_surface(&v, "");
+                                    }
                                     // one scan + ONE evaluate for the whole sync
                                     // (url, star, page mode) instead of three
                                     // ExecuteScript round-trips per navigation
@@ -3048,6 +3154,10 @@ fn materialize_tab(
                                 .find(|t| t.id == id)
                                 .and_then(|t| t.view.clone());
                             if let Some(v) = view {
+                                // the Home document (re)appeared - e.g. Back from a
+                                // web page: make its surface transparent again so the
+                                // chrome-layer shader shows through
+                                apply_view_surface(&v, "home");
                                 let _ = v.evaluate_script(
                                     "window.ferrumBookmarksRefresh && window.ferrumBookmarksRefresh()",
                                 );
@@ -3218,6 +3328,13 @@ fn materialize_tab(
                 }
             }
         });
+    // builder is transparent; web / built-in-page tabs switch to the opaque
+    // dark surface (Home stays transparent so the shader behind it shows)
+    let surface_kind = if internal == "home" || (internal.is_empty() && start_url.is_empty()) {
+        "home"
+    } else {
+        ""
+    };
     let page = internal_page_html(&internal);
     let built = if let Some(html) = page {
         builder.with_html(&html).build_as_child(window)
@@ -3235,6 +3352,7 @@ fn materialize_tab(
             return;
         }
     };
+    apply_view_surface(&view, surface_kind);
     // The builder was created with with_visible(false) + with_focused(false), so
     // the view starts hidden and unfocused without extra COM calls. The layout
     // pass that follows makes the active tab's view visible (and guarantees a
@@ -3264,6 +3382,36 @@ fn resize_layout(tabs: &Shared<TabsState>, sheet: &SharedSheet, w: u32, h: u32, 
     let mut sh = sheet.borrow_mut();
     let content_visible = !ts.modal_open && !sh.open;
     let active = ts.active;
+    // only reveal the sheet once its shell (all built-in pages) has loaded
+    // and, for History / Downloads, its first worker payload has landed:
+    // until then the current page stays on screen behind it, so opening
+    // Settings / History / Downloads never flashes an empty frame or a
+    // loading state. (sh.shown keeps an already-visible sheet on screen when
+    // switching pages; SheetReveal releases the gate if a worker is slow.)
+    let data_ok = match sh.kind.as_str() {
+        "history" => sh.hist_loaded,
+        "downloads" => sh.dl_loaded,
+        _ => true,
+    };
+    let sheet_want = sh.open && !ts.modal_open && sh.ready && (sh.shown || data_ok);
+
+    if let Some(sv) = sh.view.clone() {
+        if sh.bounds != (cw, chh) {
+            let _ = sv.set_bounds(Rect {
+                position: PhysicalPosition::new(SIDEBAR_W as f64, content_top()).into(),
+                size: PhysicalSize::new(cw, chh).into(),
+            });
+            sh.bounds = (cw, chh);
+        }
+        // Opening: reveal the sheet BEFORE hiding the page underneath, so the
+        // compositor never presents a frame with neither surface (the sheet
+        // sits above the page webview, so this order is always safe).
+        if sheet_want && !sh.shown {
+            let _ = sv.set_visible(true);
+            sh.shown = true;
+            ts.last_view_change = std::time::Instant::now();
+        }
+    }
     let mut tab_shown = false;
     for t in ts.tabs.iter_mut() {
         let Some(v) = &t.view else { continue };
@@ -3288,22 +3436,13 @@ fn resize_layout(tabs: &Shared<TabsState>, sheet: &SharedSheet, w: u32, h: u32, 
     if tab_shown {
         ts.last_view_change = std::time::Instant::now();
     }
-    if let Some(sv) = sh.view.clone() {
-        if sh.bounds != (cw, chh) {
-            let _ = sv.set_bounds(Rect {
-                position: PhysicalPosition::new(SIDEBAR_W as f64, content_top()).into(),
-                size: PhysicalSize::new(cw, chh).into(),
-            });
-            sh.bounds = (cw, chh);
-        }
-        let want = sh.open && !ts.modal_open;
-        if sh.shown != want {
-            let _ = sv.set_visible(want);
-            sh.shown = want;
-            if want {
-                ts.last_view_change = std::time::Instant::now();
-            }
-        }
+    // Closing: the page is already visible again, now drop the sheet.
+    if let Some(sv) = sh.view.clone()
+        && !sheet_want
+        && sh.shown
+    {
+        let _ = sv.set_visible(false);
+        sh.shown = false;
     }
 }
 
@@ -3535,6 +3674,7 @@ fn reload_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
         .find(|t| t.id == active)
         .map(|t| (t.view.clone(), t.internal.clone()));
     if let Some((Some(v), internal)) = found {
+        apply_view_surface(&v, if internal == "home" { "home" } else { "" });
         match internal_page_html(&internal) {
             Some(html) => {
                 let _ = v.load_html(&html);
@@ -3723,13 +3863,28 @@ fn run_shortcut(
 
 // --- helpers ---------------------------------------------------------
 
+/// Web tab webviews get an opaque dark default surface (PAGE_BG): WebView2
+/// presents it while a navigation loads / before the first paint, so pages
+/// never show a white frame. Home is the one transparent case - the chrome
+/// layer's shader sits behind it and must show through.
+fn apply_view_surface(view: &WebView, internal: &str) {
+    let bg = if internal == "home" {
+        (0, 0, 0, 0)
+    } else {
+        PAGE_BG
+    };
+    let _ = view.set_background_color(bg);
+}
+
 fn do_nav(view: &WebView, arg: &str, chrome: Option<&WebView>) {
     if let Some(html) = internal_page_html(arg) {
+        apply_view_surface(view, if arg == "home" { "home" } else { "" });
         let _ = view.load_html(&html);
         if let Some(c) = chrome {
             let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
         }
     } else {
+        apply_view_surface(view, "");
         let url = normalize_input(arg);
         let _ = view.load_url(&url);
         // no manual pour here: the page's own load|1 (init.js) starts the
@@ -5670,14 +5825,18 @@ fn downloads_data() -> (String, usize) {
 /// The built-in Downloads page: files downloaded with Ferrum, newest first.
 fn downloads_page_html() -> String {
     let (data, n) = downloads_data();
-    downloads_page_html_with(&data, n)
+    downloads_page_html_with(&data, n, false)
 }
 
-fn downloads_page_html_with(data: &str, n: usize) -> String {
+/// `pending` = the list has not been pushed yet (sheet shell placeholder):
+/// the page then shows its "Loading your downloads." state instead of falsely
+/// claiming there are no downloads.
+fn downloads_page_html_with(data: &str, n: usize, pending: bool) -> String {
     let count = n.to_string();
+    let pend = if pending { "true" } else { "false" };
     fill_template(
         include_str!("downloads.html"),
-        &[("DATA", data), ("COUNT", count.as_str())],
+        &[("DATA", data), ("COUNT", count.as_str()), ("PENDING", pend)],
     )
 }
 
@@ -6688,7 +6847,7 @@ mod tests {
         for (name, html) in [
             ("home.html", home_page_html()),
             ("history.html", history_page_html("[]", 0, true)),
-            ("downloads.html", downloads_page_html_with("[]", 0)),
+            ("downloads.html", downloads_page_html_with("[]", 0, true)),
         ] {
             assert!(
                 placeholders(&html).is_empty(),
