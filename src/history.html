@@ -377,6 +377,23 @@
   .empty .big { font-size: 15px; color: var(--bone); font-weight: 500; margin-bottom: 4px; }
   .empty .small { font-size: 12.5px; color: var(--muted); }
 
+  /* floating back-to-top (same family as Settings): shows once the list is
+     scrolled past the header, so long histories/download lists climb back
+     with one click */
+  .totop {
+    overflow: hidden;
+    position: fixed; right: 26px; bottom: 26px; z-index: 20;
+    width: 40px; height: 40px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--bone); background: rgba(20,23,27,.85); border: 1px solid var(--line);
+    box-shadow: 0 10px 26px rgba(0,0,0,.45);
+    opacity: 0; transform: translateY(12px) scale(.9); pointer-events: none;
+    transition: opacity .22s var(--ease), transform .26s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), color .16s var(--ease);
+  }
+  .totop.show { opacity: 1; transform: none; pointer-events: auto; }
+  .totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .totop:hover { border-color: var(--oxide); color: var(--oxide-hi); box-shadow: 0 10px 26px rgba(0,0,0,.45), var(--glow), var(--bloom-soft); }
+  .totop:active { transform: scale(.88); transition-duration: .05s; }
   .foot { margin-top: 30px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.055); font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; opacity: .8; }
 
   /* ---------- touch ripple (Material / YouTube-style press feedback) ---------- */
@@ -447,6 +464,9 @@
 
     <div class="foot">Ferrum history · stored at %APPDATA%\ferrum\history.tsv · this PC only</div>
   </main>
+  <button class="totop" id="toTop" title="Back to top" aria-label="Back to top">
+    <svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg>
+  </button>
 </div>
 
 <script>
@@ -1056,10 +1076,18 @@
   // hairline under the sticky top bar once the page is scrolled
   var topBar = document.querySelector('.top');
   var topScrolled = false;
+  // floating back-to-top: one scroll listener drives both the sticky-bar
+  // fade and the button (appears past 320 px)
+  var toTop = document.getElementById('toTop');
+  var toTopShown = false;
   addEventListener('scroll', function () {
-    var sc = (window.scrollY || document.documentElement.scrollTop || 0) > 4;
+    var y = window.scrollY || document.documentElement.scrollTop || 0;
+    var sc = y > 4;
     if (sc !== topScrolled && topBar) { topScrolled = sc; topBar.classList.toggle('scrolled', sc); }
+    var showTop = y > 320;
+    if (toTop && showTop !== toTopShown) { toTopShown = showTop; toTop.classList.toggle('show', showTop); }
   }, { passive: true });
+  if (toTop) toTop.onclick = function () { scrollTo({ top: 0, behavior: reduceMotionMq.matches ? 'auto' : 'smooth' }); };
   var sheetClose = document.getElementById('sheetClose');
   if (sheetClose) sheetClose.onclick = function () { send('sheet|close'); };
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
