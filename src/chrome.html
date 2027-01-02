@@ -476,6 +476,8 @@
     display: inline-flex; align-items: center; justify-content: center;
     font: 11px Consolas, "Cascadia Mono", monospace; line-height: 1; color: #b6bdc5; white-space: nowrap;
     border-radius: 6px; background: rgba(11,14,17,.6); border: 1px solid rgba(255,255,255,.07);
+    /* the pill warms into its "No results" tint instead of snapping (same beat as the chevrons' fade) */
+    transition: color .16s var(--ease-std), border-color .16s var(--ease-std), background .16s var(--ease-std);
     animation: fcountIn .18s var(--ease-dec) both;
   }
   .findbar .fcount:empty { display: none; }

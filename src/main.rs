@@ -8768,4 +8768,38 @@ mod tests {
             "transition: background .18s var(--ease-std), color .18s var(--ease-std), opacity .18s var(--ease-std), transform .24s var(--ease-spring);"
         ));
     }
+
+    #[test]
+    fn motion_pass_eight_tweaks_are_wired() {
+        // History / Downloads sidebars cross-fade the active day pill on ::after
+        // instead of snapping the gradient, Downloads' Folder pill presses in,
+        // and the find bar's count pill eases into its no-results tint
+        let ch = include_str!("chrome.html");
+        for needle in [
+            "transition: color .16s var(--ease-std), border-color .16s var(--ease-std), background .16s var(--ease-std);",
+            "the pill warms into its \"No results\" tint instead of snapping (same beat as the chevrons' fade)",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        let h = include_str!("history.html");
+        for (name, src) in [
+            ("history.html", h),
+            ("downloads.html", include_str!("downloads.html")),
+        ] {
+            for needle in [
+                ".side .item:not(.active):hover { background: rgba(255,255,255,.05); color: var(--bone); }",
+                ".side .item.active { color: var(--bone); }",
+                ".side .item > svg, .side .item > span { position: relative; z-index: 1; }",
+                "opacity: 0; transition: opacity .24s var(--ease-std);",
+                ".side .item.active::after { opacity: 1; }",
+                "content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px; z-index: 2;",
+            ] {
+                assert!(src.contains(needle), "{name} missing {needle}");
+            }
+        }
+        let d = include_str!("downloads.html");
+        assert!(d.contains(
+            ".hit .act:active { transform: scale(.94); } /* press-in like the sheet buttons */"
+        ));
+    }
 }
