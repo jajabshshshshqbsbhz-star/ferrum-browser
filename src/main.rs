@@ -225,8 +225,38 @@ enum Msg {
 
 /// The last few closed tabs, so Ctrl+Shift+T can bring them back.
 struct ClosedTab {
+    title: String,
     url: String,
     internal: String,
+}
+
+/// Display name for the "Tab closed - Undo" toast: the tab's title when it has
+/// one, else the site's host, else the built-in name, else "New tab".
+fn closed_tab_label(title: &str, url: &str, internal: &str) -> String {
+    let t = title.trim();
+    if !t.is_empty() && t != "about:blank" {
+        return t.to_string();
+    }
+    if let Some(host) = host_of(url) {
+        return host.into_owned();
+    }
+    match internal {
+        "home" => "Home".to_string(),
+        "" => "New tab".to_string(),
+        other => other.to_string(),
+    }
+}
+
+/// Script that slides the chrome layer's "Tab closed - Undo" toast in
+/// (Some(label)) or dismisses it after a successful reopen (None).
+fn closed_toast_js(label: Option<&str>) -> String {
+    match label {
+        Some(l) => format!(
+            "window.ferrumTabClosed && window.ferrumTabClosed(\"{}\")",
+            json_str(l)
+        ),
+        None => "window.ferrumTabClosed && window.ferrumTabClosed(null)".to_string(),
+    }
 }
 
 struct Tab {
@@ -1859,6 +1889,9 @@ fn main() -> wry::Result<()> {
                 if let Some(c) = reopened {
                     close_sheet(&sheet_run);
                     reset_find(&chrome_run, &tabs_run, &sheet_run);
+                    // a successful reopen (toast click or Ctrl+Shift+T) dismisses
+                    // the "Tab closed - Undo" toast
+                    let _ = chrome_run.evaluate_script(&closed_toast_js(None));
                     let id = if !c.internal.is_empty() {
                         new_internal_tab(&tabs_run, &c.internal)
                     } else {
@@ -2070,6 +2103,8 @@ fn main() -> wry::Result<()> {
                     close_sheet(&sheet_run);
                     reset_find(&chrome_run, &tabs_run, &sheet_run);
                 }
+                // label for the chrome layer's "Tab closed - Undo" toast
+                let mut closed_label: Option<String> = None;
                 {
                     let mut ts = tabs_run.borrow_mut();
                     let closed_pos = ts
@@ -2083,12 +2118,14 @@ fn main() -> wry::Result<()> {
                         .iter()
                         .find(|t| t.id == id && !t.spare)
                         .map(|t| ClosedTab {
+                            title: t.title.clone(),
                             url: t.url.clone(),
                             internal: t.internal.clone(),
                         });
                     if let Some(c) = closed_info
                         && (!c.url.is_empty() || !c.internal.is_empty())
                     {
+                        closed_label = Some(closed_tab_label(&c.title, &c.url, &c.internal));
                         ts.closed.push(c);
                         if ts.closed.len() > 12 {
                             ts.closed.remove(0);
@@ -2146,6 +2183,10 @@ fn main() -> wry::Result<()> {
                     arm_settle(&proxy_run, &settle_pending_run);
                 } else {
                     focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
+                if let Some(label) = closed_label {
+                    // slide the glass "Tab closed - Undo" toast into the tab strip
+                    let _ = chrome_run.evaluate_script(&closed_toast_js(Some(&label)));
                 }
             }
             Event::WindowEvent {
@@ -8205,5 +8246,52 @@ mod tests {
                 "{name}: mousedown/mouseup/auxclick not all prevented"
             );
         }
+    }
+
+    #[test]
+    fn closed_tab_undo_toast_wiring() {
+        // the toast's label falls back from the tab title to the site host,
+        // then the built-in name, then a generic one
+        assert_eq!(
+            closed_tab_label("Example Domain", "https://example.com/a", ""),
+            "Example Domain"
+        );
+        assert_eq!(
+            closed_tab_label("", "https://www.example.com/a", ""),
+            "example.com"
+        );
+        assert_eq!(
+            closed_tab_label("about:blank", "https://example.com/", ""),
+            "example.com"
+        );
+        assert_eq!(closed_tab_label("", "", "home"), "Home");
+        assert_eq!(closed_tab_label("  ", "", ""), "New tab");
+        assert_eq!(closed_tab_label("", "", "settings"), "settings");
+        // the chrome layer owns the toast, the Undo pill relays Ctrl+Shift+T,
+        // and it shares the tab-strip slot with the download toast
+        let ch = include_str!("chrome.html");
+        for needle in [
+            "id=\"undoToast\"",
+            "window.ferrumTabClosed = function (label)",
+            "window.ferrumUndoToastHide",
+            "window.ferrumDlToastHide",
+            "window.ferrumShortcut('reopen'); // same relay as Ctrl+Shift+T on the chrome layer",
+            "body.rail-editing .undo-toast",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        // the Rust -> chrome relay quotes and escapes the label safely
+        assert_eq!(
+            closed_toast_js(Some("Example \"Domain\" <x>")),
+            "window.ferrumTabClosed && window.ferrumTabClosed(\"Example \\\"Domain\\\" \\u003cx\\u003e\")"
+        );
+        assert_eq!(
+            closed_toast_js(Some("plain")),
+            "window.ferrumTabClosed && window.ferrumTabClosed(\"plain\")"
+        );
+        assert_eq!(
+            closed_toast_js(None),
+            "window.ferrumTabClosed && window.ferrumTabClosed(null)"
+        );
     }
 }

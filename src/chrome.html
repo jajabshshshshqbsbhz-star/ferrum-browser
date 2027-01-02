@@ -960,6 +960,41 @@
   .dl-toast.ok svg { stroke: #9ecfa0; }
   .dl-toast.err { border-color: rgba(179,57,42,.62); box-shadow: 0 6px 18px rgba(0,0,0,.46), 0 0 14px rgba(179,57,42,.20), inset 0 1px 0 rgba(255,255,255,.09); }
   .dl-toast.err svg { stroke: #f08c7a; }
+  /* tab-undo toast: shares the right end of the tab strip with the download
+     toast (each steps aside for the other). Pops in when a tab is closed and
+     brings it back on click - the visible, mouse-friendly Ctrl+Shift+T. */
+  .undo-toast {
+    position: fixed; top: 49px; right: 10px; z-index: 58;
+    height: 22px; box-sizing: border-box; max-width: min(330px, calc(100vw - 70px));
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 4px 0 8px; border-radius: 8px;
+    background: linear-gradient(180deg, rgba(30,35,44,.95), rgba(15,18,24,.97));
+    border: 1px solid rgba(255,240,230,.18);
+    box-shadow: 0 6px 18px rgba(0,0,0,.46), 0 0 14px rgba(201,107,74,.10), inset 0 1px 0 rgba(255,255,255,.09);
+    color: var(--bone); font-size: 11px; letter-spacing: .1px; white-space: nowrap;
+    cursor: pointer; opacity: 0; visibility: hidden;
+    transform: translateX(10px) scale(.96); transform-origin: right center;
+    transition: opacity .16s var(--ease), transform .26s var(--ease-spring), visibility 0s linear .26s, border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+  .undo-toast.show {
+    opacity: 1; visibility: visible; transform: none;
+    transition: opacity .18s var(--ease), transform .3s var(--ease-spring), visibility 0s, border-color .2s var(--ease), box-shadow .2s var(--ease);
+  }
+  body.rail-editing .undo-toast { opacity: 0 !important; visibility: hidden !important; pointer-events: none; }
+  .undo-toast:hover { border-color: var(--oxide); }
+  .undo-toast svg { width: 12px; height: 12px; flex: none; fill: none; stroke: var(--muted); stroke-width: 2.1; stroke-linecap: round; stroke-linejoin: round; transition: stroke .2s var(--ease); }
+  .undo-toast:hover svg { stroke: var(--oxide-hi); }
+  .undo-toast .ut-text { flex: none; color: var(--muted); }
+  .undo-toast .ut-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+  .undo-toast .ut-go {
+    flex: none; margin-left: 4px; padding: 1px 7px 2px; border-radius: 5px;
+    font: 600 9.5px "Segoe UI", system-ui, sans-serif; letter-spacing: .3px; color: #fff;
+    background: rgba(201,107,74,.30); border: 1px solid rgba(232,151,122,.45);
+    transition: background .15s var(--ease), border-color .15s var(--ease), transform .2s var(--ease-spring);
+  }
+  .undo-toast:hover .ut-go, .undo-toast:focus-visible .ut-go { background: var(--oxide); border-color: var(--oxide-hi); }
+  .undo-toast:active .ut-go { transform: scale(.9); }
+  .undo-toast:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
 
   /* ---------- Fe Control panel ---------- */
   .panel {
@@ -1338,6 +1373,11 @@
 
   <div class="dl-toast" id="dlToast" role="status" aria-live="polite" aria-hidden="true" title="Open Downloads">
     <span id="dlIco"></span><b id="dlHead"></b><span class="dl-name" id="dlName"></span><span class="dl-go">Open</span>
+  </div>
+
+  <div class="undo-toast" id="undoToast" role="status" aria-live="polite" aria-hidden="true" tabindex="0" title="Reopen closed tab (Ctrl+Shift+T)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 010 11H11"/></svg>
+    <span class="ut-text">Tab closed</span><span class="ut-name" id="undoName"></span><span class="ut-go" id="undoBtn">Undo</span>
   </div>
 
   <div class="panel" id="panel">
@@ -3777,6 +3817,8 @@
         return;
       }
       shownKey = key;
+      // the closed-tab undo toast lives in the same spot: it steps aside
+      if (window.ferrumUndoToastHide) window.ferrumUndoToastHide();
       ico.innerHTML = icon;
       head.textContent = text;
       nameEl.textContent = file;
@@ -3816,6 +3858,44 @@
     toast.onclick = function () {
       hide();
       send('open|downloads');
+    };
+    window.ferrumDlToastHide = hide;
+  })();
+
+  // ---- closed-tab undo toast ---------------------------------------------
+  // Rust posts the closed tab's label here on every close (Msg::TabClose);
+  // clicking the toast or its Undo pill reopens it through the same path as
+  // Ctrl+Shift+T, and any successful reopen (keyboard included) clears the
+  // toast by posting null. One shared slot with the download toast above.
+  (function () {
+    var toast = document.getElementById('undoToast');
+    var nameEl = document.getElementById('undoName');
+    if (!toast || !nameEl) return;
+    var hideTimer = 0;
+    function hide() {
+      clearTimeout(hideTimer); hideTimer = 0;
+      toast.classList.remove('show');
+      toast.setAttribute('aria-hidden', 'true');
+    }
+    window.ferrumUndoToastHide = hide;
+    window.ferrumTabClosed = function (label) {
+      if (label === null || label === undefined || label === '') { hide(); return; }
+      if (window.ferrumDlToastHide) window.ferrumDlToastHide();
+      nameEl.textContent = String(label);
+      clearTimeout(hideTimer);
+      toast.classList.remove('show');
+      void toast.offsetWidth; // restart the slide-in on quick back-to-back closes
+      toast.classList.add('show');
+      toast.setAttribute('aria-hidden', 'false');
+      hideTimer = setTimeout(hide, 6500);
+    };
+    function undo() {
+      hide();
+      window.ferrumShortcut('reopen'); // same relay as Ctrl+Shift+T on the chrome layer
+    }
+    toast.onclick = undo;
+    toast.onkeydown = function (e) {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); undo(); }
     };
   })();
 
