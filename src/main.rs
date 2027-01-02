@@ -34,8 +34,8 @@ use wry::{
 };
 
 const SIDEBAR_W: u32 = 48;
-const TOOLBAR_H: u32 = 52;
-const TABSTRIP_H: u32 = 34;
+const TOOLBAR_H: u32 = 46;
+const TABSTRIP_H: u32 = 28;
 const PANEL_W: u32 = 300;
 // --disk-cache-size caps the browser cache at 50 MB (default grew to 113 MB);
 // the Code Cache is also cleared at startup (see clean_webview_caches).

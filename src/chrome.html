@@ -48,7 +48,7 @@
   ::-webkit-scrollbar-thumb:hover { background-color: var(--oxide); }
   ::-webkit-scrollbar-thumb:active { background-color: var(--oxide-hi); }
 
-  body { display: grid; grid-template-columns: 48px 1fr; grid-template-rows: 52px 34px 1fr; }
+  body { display: grid; grid-template-columns: 48px 1fr; grid-template-rows: 46px 28px 1fr; }
   #bg { position: fixed; inset: 0; width: 100%; height: 100%; display: block; z-index: 0; }
   /* Off the Home page the WebGL shader is stopped and hidden; this cheap
      compositor-only ambient (two soft gradient blobs drifting on transform)
@@ -160,9 +160,9 @@
   /* ---------- corner: Fe cell ---------- */
   .corner {
     grid-area: 1 / 1 / 3 / 2;
-    display: flex; align-items: flex-start; justify-content: center; padding-top: 8px;
-    /* same vertical ramp as toolbar -> tab strip (top #1a1e24, seam #161a20 at 52px, foot #13161b) */
-    background: linear-gradient(180deg, #1a1e24 0%, #161a20 60.5%, #13161b 100%);
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 5px;
+    /* same vertical ramp as toolbar -> tab strip (seam at 46px of the 74px corner) */
+    background: linear-gradient(180deg, #1b2027 0%, #161a20 62%, #13161b 100%);
     /* window dragging is handled in JS below (send('win|drag')): CSS
        -webkit-app-region: drag made WebView2 recompute the window drag regions
        on every tab / button animation, stalling input for 150-500 ms */
@@ -196,14 +196,15 @@
   /* ---------- toolbar ---------- */
   .bar {
     grid-area: 1 / 2;
-    display: flex; align-items: center; gap: 8px; height: 100%;
-    padding: 0 0 0 8px;
-    background: linear-gradient(180deg, #1a1e24 0%, #161a20 100%);
+    display: flex; align-items: center; gap: 7px; height: 100%;
+    padding: 0 0 0 7px;
+    background: linear-gradient(180deg, #1b2027 0%, #171c22 55%, #161a20 100%);
     min-width: 0; /* let the 1fr grid column actually constrain the toolbar */
   }
 
   /* compact, evenly weighted icon buttons for the bar */
-  .nav { display: flex; gap: 3px; flex: none; margin-left: 0; }
+  .nav { display: flex; gap: 2px; flex: none; margin-left: 0; }
+  .nav button { width: 30px; height: 30px; border-radius: 8px; }
   button {
     width: 34px; height: 34px;
     background: transparent; border: none; border-radius: 9px;
@@ -234,8 +235,8 @@
     100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
   }
   /* bar icons share one optical weight */
-  .nav button svg { width: 17px; height: 17px; stroke-width: 1.9; }
-  .right button svg { width: 17px; height: 17px; stroke-width: 1.9; }
+  .nav button svg { width: 16px; height: 16px; stroke-width: 1.9; }
+  .right button svg { width: 16px; height: 16px; stroke-width: 1.9; }
   /* every toolbar icon leans toward what it does on hover */
   .bar button svg { transition: transform .34s var(--ease-spring); }
   #back:hover svg { transform: translateX(-2px); }
@@ -255,11 +256,11 @@
 
   .center { flex: 1; display: flex; justify-content: flex-start; min-width: 0; }
   .pill {
-    width: 100%; height: 36px; margin-left: 2px;
+    width: 100%; height: 32px; margin-left: 2px;
     display: flex; align-items: center;
     background: linear-gradient(180deg, #0c0f12, var(--steel-lo) 70%);
-    border: 1px solid var(--line); border-radius: 18px;
-    padding: 0 6px 0 14px;
+    border: 1px solid var(--line); border-radius: 16px;
+    padding: 0 5px 0 12px;
     box-shadow: inset 0 1px 3px rgba(0,0,0,.4), inset 0 -1px 0 rgba(255,255,255,.025), 0 1px 0 rgba(255,255,255,.03);
     transition: border-color .2s var(--ease-std), box-shadow .34s var(--ease-dec), background .22s var(--ease-std);
   }
@@ -268,7 +269,7 @@
     border-color: var(--oxide);
     box-shadow: inset 0 1px 3px rgba(0,0,0,.35), 0 0 0 3px rgba(201,107,74,.16), var(--glow), 0 0 28px rgba(201,107,74,.20);
   }
-  .pill > svg { width: 15px; height: 15px; stroke: var(--muted); fill: none; stroke-width: 1.9; margin-right: 9px; flex: none; transition: stroke .2s var(--ease-std), transform .34s var(--ease-spring); }
+  .pill > svg { width: 14px; height: 14px; stroke: var(--muted); fill: none; stroke-width: 1.9; margin-right: 8px; flex: none; transition: stroke .2s var(--ease-std), transform .34s var(--ease-spring); }
   /* secure pages get a quiet green lock, plain http a steel globe, empty a search glass */
   .pill > svg[data-kind="lock"] { stroke: #7fae7a; }
   .pill > svg[data-kind="globe"] { stroke: #9fb0c2; }
@@ -282,15 +283,15 @@
   input {
     flex: 1; min-width: 0;
     background: transparent; border: none; outline: none;
-    font-family: Consolas, "Cascadia Mono", monospace; font-size: 13px;
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 12.5px;
     color: var(--bone); text-overflow: ellipsis;
     caret-color: var(--oxide-hi);
   }
   input::placeholder { color: var(--muted); }
   ::selection { background: rgba(201,107,74,.5); }
 
-  .right { display: flex; align-items: center; gap: 6px; flex: none; }
-  .right .gauge { width: 34px; height: 34px; border-radius: 9px; }
+  .right { display: flex; align-items: center; gap: 4px; flex: none; }
+  .right .gauge { width: 30px; height: 30px; border-radius: 8px; }
 
   .gauge.active { color: var(--oxide); background: var(--steel-hi); box-shadow: inset 0 0 0 1px var(--oxide-dim), var(--bloom-soft); }
   .gauge.active svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.55)); }
@@ -299,9 +300,9 @@
   #home.on svg { filter: drop-shadow(0 0 5px rgba(201,107,74,.5)); }
 
   .ram {
-    font-family: Consolas, "Cascadia Mono", monospace; font-size: 11px; color: var(--muted);
-    border: 1px solid var(--line); border-radius: 14px; padding: 0 11px;
-    display: flex; align-items: center; gap: 7px; height: 28px;
+    font-family: Consolas, "Cascadia Mono", monospace; font-size: 10.5px; color: var(--muted);
+    border: 1px solid var(--line); border-radius: 13px; padding: 0 9px;
+    display: flex; align-items: center; gap: 6px; height: 26px;
     background: linear-gradient(180deg, #0d1013, var(--steel-lo) 80%);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.035), 0 1px 0 rgba(255,255,255,.025);
     letter-spacing: .2px;
@@ -317,20 +318,20 @@
 
   /* ---------- bookmark star (inside the address pill) ---------- */
   .pill .star {
-    flex: none; width: 26px; height: 26px; margin: 0 0 0 4px; padding: 0;
-    border-radius: 7px; background: transparent; box-shadow: none;
+    flex: none; width: 24px; height: 24px; margin: 0 0 0 3px; padding: 0;
+    border-radius: 6px; background: transparent; box-shadow: none;
     display: flex; align-items: center; justify-content: center;
     color: var(--muted); cursor: pointer; position: relative;
     transition: color .18s var(--ease), background .18s var(--ease), opacity .18s var(--ease);
   }
   /* hairline divider between the address field and the star */
   .pill .star::before {
-    content: ''; position: absolute; left: -5px; top: 50%; margin-top: -8px;
-    width: 1px; height: 16px;
+    content: ''; position: absolute; left: -5px; top: 50%; margin-top: -7px;
+    width: 1px; height: 14px;
     background: linear-gradient(180deg, transparent, rgba(255,255,255,.09) 22%, rgba(255,255,255,.09) 78%, transparent);
   }
   .pill .star svg {
-    width: 16px; height: 16px; margin: 0; stroke: currentColor; fill: none; stroke-width: 1.8;
+    width: 15px; height: 15px; margin: 0; stroke: currentColor; fill: none; stroke-width: 1.8;
     stroke-linejoin: round; transition: fill .18s var(--ease-std), transform .26s var(--ease-spring), stroke .18s var(--ease-std);
   }
   .pill .star:not(:disabled):hover { color: var(--bone); background: var(--steel-hi); box-shadow: none; }
@@ -349,7 +350,7 @@
 
   /* ---------- zoom chip + downloads chip (toolbar right) ---------- */
   .zoomchip {
-    width: auto; height: 26px; padding: 0 9px; border-radius: 8px;
+    width: auto; height: 24px; padding: 0 8px; border-radius: 8px;
     font: 600 11px Consolas, "Cascadia Mono", monospace; letter-spacing: .2px;
     color: var(--oxide-hi); background: rgba(201,107,74,.13);
     border: 1px solid var(--oxide-dim);
@@ -360,7 +361,7 @@
   .zoomchip:hover { background: rgba(201,107,74,.24); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); }
   .zoomchip[hidden] { display: none; }
   @keyframes chipIn { from { opacity: 0; transform: translateY(4px) scale(.82); } to { opacity: 1; transform: none; } }
-  .dlbtn { width: 34px; height: 34px; border-radius: 9px; gap: 6px; padding: 0 8px; }
+  .dlbtn { width: 30px; height: 30px; border-radius: 8px; gap: 6px; padding: 0 7px; }
   .dlbtn .dl-label { display: none; font: 11px Consolas, "Cascadia Mono", monospace; color: currentColor; max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dlbtn.busy, .dlbtn.done, .dlbtn.fail { width: auto; }
   .dlbtn.busy .dl-label, .dlbtn.done .dl-label, .dlbtn.fail .dl-label { display: inline-block; animation: lblIn .26s var(--ease-dec) both; }
@@ -379,9 +380,9 @@
 
   /* ---------- find in page (floats over the right end of the tab strip) ---------- */
   .findbar {
-    position: absolute; top: 55px; right: 10px; z-index: 12;
-    height: 28px; padding: 0 4px 0 9px;
-    display: flex; align-items: center; gap: 3px;
+    position: absolute; top: 47px; right: 8px; z-index: 12;
+    height: 26px; padding: 0 3px 0 8px;
+    display: flex; align-items: center; gap: 2px;
     background: rgba(27,31,37,.97);
     border: 1px solid var(--line); border-radius: 9px;
     box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05), 0 0 22px rgba(201,107,74,.10);
@@ -403,7 +404,7 @@
   .findbar input::placeholder { color: var(--muted); }
   .findbar .fcount { flex: none; font: 11px Consolas, monospace; color: var(--muted); min-width: 44px; text-align: center; margin: 0 2px; padding: 1px 5px; border-radius: 5px; background: rgba(11,14,17,.55); border: 1px solid rgba(255,255,255,.05); white-space: nowrap; }
   .findbar .fcount.warn { color: var(--warn); }
-  .findbar .fbtn { width: 24px; height: 22px; border-radius: 6px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .findbar .fbtn { width: 22px; height: 20px; border-radius: 6px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
   .findbar .fbtn svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s var(--ease); }
   .findbar .fbtn:hover { background: var(--steel-hi); color: var(--bone); box-shadow: none; }
   .findbar .fbtn:active svg { transform: scale(.85); }
@@ -422,18 +423,18 @@
     .findbar input { width: 120px; }
   }
 
-  .win { display: flex; flex: none; align-self: stretch; margin-left: 2px; border-left: 1px solid rgba(255,255,255,.055); padding-left: 2px; }
-  .win button { width: 42px; height: 100%; border-radius: 0; color: var(--muted); }
+  .win { display: flex; flex: none; align-self: stretch; margin-left: 2px; border-left: 1px solid rgba(255,255,255,.055); padding-left: 1px; }
+  .win button { width: 38px; height: 100%; border-radius: 0; color: var(--muted); }
   .win button:hover { background: var(--steel-hi); color: var(--bone); box-shadow: none; transform: none; }
   .win #wclose:hover { background: #b3392a; color: #fff; }
-  .win button svg { width: 13px; height: 13px; stroke-width: 1.5; }
+  .win button svg { width: 12px; height: 12px; stroke-width: 1.5; }
   .win #wclose:hover svg { stroke: #fff; }
 
   /* ---------- tab strip ---------- */
   .tabs {
     grid-area: 2 / 2;
     display: flex; align-items: center; gap: 5px;
-    padding: 0 10px;
+    padding: 0 5px;
     /* continues the toolbar's ramp seamlessly (starts exactly at the toolbar's foot #161a20),
        with just a faint oxide whisper on the left - no highlight line / lighter band at the seam */
     background:
@@ -448,7 +449,7 @@
      until it overflows, then it shrinks to the available width and scrolls. */
   .tscroll {
     flex: 0 1 auto; min-width: 0;
-    display: flex; align-items: center; gap: 6px;
+    display: flex; align-items: center; gap: 4px;
     overflow-x: auto; overflow-y: hidden;
     scrollbar-width: none; /* wheel scrolls sideways; no ugly bar */
     position: relative; /* offsetParent for the sliding active-tab indicator */
@@ -463,13 +464,14 @@
 
   /* Resting tabs are quiet glass pills (faint gradient + hairline ring) so the
      row reads as a set of tabs instead of floating text; the active tab lifts
-     with a brighter steel gradient, highlight and the oxide underline. Short
-     titles like "Home" stay tight (min 92 px) while long ones ellipsis at 190. */
+     with a brighter steel gradient, highlight and the oxide underline. Compact
+     24 px tabs keep more page on screen; short titles like "Home" stay tight
+     (min 84 px) while long ones ellipsis at 168. */
   .tab {
-    flex: none; height: 30px; max-width: 190px; min-width: 92px;
-    display: flex; align-items: center; gap: 7px;
-    padding: 0 6px 0 7px;
-    border-radius: 10px;
+    flex: none; height: 24px; max-width: 168px; min-width: 84px;
+    display: flex; align-items: center; gap: 6px;
+    padding: 0 4px 0 5px;
+    border-radius: 8px;
     background: linear-gradient(180deg, rgba(255,255,255,.038), rgba(255,255,255,.012));
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.045), inset 0 1px 0 rgba(255,255,255,.035);
     cursor: pointer;
@@ -482,23 +484,23 @@
      a coloured host letter for web tabs */
   .tab .t-fav {
     position: relative;
-    flex: none; width: 18px; height: 18px; border-radius: 6px;
+    flex: none; width: 16px; height: 16px; border-radius: 5px;
     display: flex; align-items: center; justify-content: center;
-    font: 700 10px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
+    font: 700 9px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
     opacity: .9;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 1px 3px rgba(0,0,0,.25);
     transition: opacity .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .3s var(--ease-spring);
   }
-  .tab .t-fav svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .tab .t-fav svg { width: 10.5px; height: 10.5px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .tab:hover .t-fav, .tab.active .t-fav { opacity: 1; }
   .tab.active .t-fav { box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 0 10px rgba(201,107,74,.24); transform: scale(1.05); }
   /* loading bead: pulses on the tile while the page loads — visible on
      background tabs too, so you can tell WHICH tab is still working */
   .tab.loading .t-fav::after {
-    content: ''; position: absolute; right: -3px; bottom: -3px;
-    width: 6px; height: 6px; border-radius: 99px;
+    content: ''; position: absolute; right: -2px; bottom: -2px;
+    width: 5px; height: 5px; border-radius: 99px;
     background: var(--oxide-hi);
-    box-shadow: 0 0 0 1.5px var(--steel-lo), 0 0 8px rgba(201,107,74,.55);
+    box-shadow: 0 0 0 1.5px #12151a, 0 0 8px rgba(201,107,74,.55);
     animation: tabLoadDot 1s ease-in-out infinite;
   }
   @keyframes tabLoadDot {
@@ -536,11 +538,11 @@
      is lifted out of flow: the strip keeps its layout width, scroll position,
      auto-scroll room and the + button stays at the end instead of sliding into
      the tabs (it used to overlap tab titles while a tab was being dragged) */
-  .tab-gap { flex: none; height: 30px; visibility: hidden; pointer-events: none; }
+  .tab-gap { flex: none; height: 24px; visibility: hidden; pointer-events: none; }
   body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
   .tab .t-title {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: 12.5px; font-weight: 500; color: #a7afb8;
+    font-size: 12px; font-weight: 500; color: #a7afb8;
     transition: color .16s var(--ease);
   }
   .tab:hover .t-title { color: var(--bone); }
@@ -552,8 +554,8 @@
   /* one oxide underline for the whole strip: it glides and stretches between
      tabs when the active one changes (positioned by updateTabInd in JS) */
   .tab-ind {
-    position: absolute; left: 0; bottom: 0; height: 2.5px; width: 0;
-    border-radius: 3px 3px 0 0;
+    position: absolute; left: 0; bottom: 0; height: 2px; width: 0;
+    border-radius: 2px 2px 0 0;
     background: linear-gradient(90deg, var(--oxide), var(--oxide-hi) 50%, var(--oxide));
     box-shadow: 0 0 8px rgba(201,107,74,.7), 0 -1px 11px rgba(201,107,74,.3);
     opacity: 0; pointer-events: none;
@@ -564,26 +566,26 @@
   /* hidden while a tab is being dragged; re-appears at the dropped position */
   body.tab-dragging .tab-ind { opacity: 0; }
   .tab .t-x {
-    flex: none; width: 18px; height: 18px; border-radius: 50%;
+    flex: none; width: 16px; height: 16px; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     color: var(--muted); opacity: 0;
     transition: opacity .16s var(--ease), background .16s var(--ease), color .16s var(--ease), transform .12s var(--ease);
   }
   .tab:hover .t-x, .tab.active .t-x { opacity: .85; }
   .tab .t-x:hover { background: #b3392a; color: #fff; opacity: 1; transform: scale(1.08); }
-  .tab .t-x svg { width: 9.5px; height: 9.5px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+  .tab .t-x svg { width: 8.5px; height: 8.5px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
   /* the + sits right after the last tab inside the scrolled row (scrolls with
-     the tabs); same 30 px baseline + quiet glass look as the resting tabs */
+     the tabs); same 24 px baseline + quiet glass look as the resting tabs */
   .newtab {
-    flex: none; width: 30px; height: 30px; border-radius: 10px;
+    flex: none; width: 24px; height: 24px; border-radius: 8px;
     color: var(--muted);
     background: linear-gradient(180deg, rgba(255,255,255,.038), rgba(255,255,255,.012));
     border: 1px solid rgba(255,255,255,.055);
     box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .3s var(--ease-spring);
   }
-  .newtab svg { width: 14px; height: 14px; transition: transform .36s var(--ease-spring); }
+  .newtab svg { width: 12px; height: 12px; transition: transform .36s var(--ease-spring); }
   .newtab:hover svg { transform: rotate(90deg); }
   .newtab:hover {
     color: var(--oxide-hi);
@@ -593,57 +595,66 @@
   }
   .newtab:active { transform: scale(.92); transition-duration: .05s; }
 
-  /* ---------- left rail ---------- */
+  /* ---------- left rail: site dock + pinned utility shortcuts ---------- */
   .rail {
     grid-area: 3 / 1;
     display: flex; flex-direction: column; align-items: center;
-    padding: 12px 0 14px; gap: 7px;
+    padding: 10px 0 12px; gap: 6px;
     border-right: 1px solid var(--line);
-    background: linear-gradient(180deg, rgba(27,31,37,.78), rgba(15,18,22,.86) 38%, rgba(11,13,16,.92));
-    box-shadow: inset -1px 0 0 rgba(255,255,255,.025);
+    background: linear-gradient(180deg, #14181d 0%, #0f1216 46%, #0b0d11 100%);
+    box-shadow: inset -1px 0 0 rgba(255,255,255,.025), inset 0 1px 0 rgba(255,255,255,.035);
     position: relative;
+    overflow-y: auto; overflow-x: hidden;
+    scrollbar-width: none;
   }
-  /* warm seam down the inner edge + a soft hairline at the top: gives the
-     column depth without any blur or backdrop-filter pass */
+  .rail::-webkit-scrollbar { display: none; }
+  /* warm seam down the inner edge + soft hairline at the top (no blur pass) */
   .rail::before {
     content: ''; position: absolute; top: 0; right: -1px; bottom: 0; width: 1px;
     background: linear-gradient(180deg, rgba(232,151,122,.42), rgba(201,107,74,.14) 34%, rgba(201,107,74,.03) 78%, rgba(201,107,74,.16));
     pointer-events: none;
   }
   .rail::after {
-    content: ''; position: absolute; left: 10px; right: 10px; top: 0; height: 1px;
+    content: ''; position: absolute; left: 9px; right: 9px; top: 0; height: 1px;
     background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent);
     pointer-events: none;
   }
-  .rail button {
+  .rail-sites { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .rail-spacer { flex: 1 1 auto; min-height: 6px; }
+  .rail-sep {
+    flex: none; width: 22px; height: 1px; margin: 2px 0;
+    background: linear-gradient(90deg, transparent, rgba(255,255,255,.13), transparent);
+  }
+  .rail-utils { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .rail-sites button {
     --brand: #c96b4a; --glow: rgba(201,107,74,.5);
-    width: 36px; height: 36px; border-radius: 11px;
+    width: 34px; height: 34px; border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
     position: relative;
     background: transparent;
     transition: background .18s var(--ease), box-shadow .18s var(--ease), transform .15s var(--ease);
   }
-  .rail button:hover {
-    background: rgba(255,255,255,.05);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.075), 0 2px 8px rgba(0,0,0,.35);
+  .rail-sites button:hover {
+    background: rgba(255,255,255,.055);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 2px 8px rgba(0,0,0,.35);
   }
-  .rail button:active { transform: scale(.94); }
+  .rail-sites button:active { transform: scale(.93); }
   .rail .glyph {
-    width: 28px; height: 28px; border-radius: 8px;
+    width: 27px; height: 27px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.14), 0 2px 7px rgba(0,0,0,.42);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.15), 0 2px 7px rgba(0,0,0,.42);
     transition: box-shadow .2s var(--ease), transform .18s var(--ease), filter .2s var(--ease);
   }
-  .rail button:hover .glyph {
-    transform: scale(1.07);
+  .rail-sites button:hover .glyph {
+    transform: scale(1.08);
     filter: saturate(1.12) brightness(1.08);
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.2), 0 4px 12px rgba(0,0,0,.5), 0 0 16px var(--glow);
   }
-  .rail button:active .glyph { transform: scale(.96); }
-  /* 20px SVG inside the 28px tile: a touch smaller than before, crisp */
-  .rail .glyph svg { width: 20px; height: 20px; display: block; stroke: none; }
+  .rail-sites button:active .glyph { transform: scale(.95); }
+  .rail .glyph svg { width: 18px; height: 18px; display: block; stroke: none; }
+  .rail .glyph .wtxt { font: 700 16px Georgia, "Times New Roman", serif; color: #ecebe8; line-height: 1; transform: translateY(-1px); }
   /* selection pill on the left edge (grows/shrinks instead of popping) */
-  .rail button::after {
+  .rail-sites button::after {
     content: ''; position: absolute; left: -6px; top: 50%; height: 0; width: 3px;
     border-radius: 2px;
     background: var(--brand);
@@ -651,22 +662,40 @@
     opacity: 0; transform: translateY(-50%);
     transition: opacity .16s var(--ease), height .2s var(--ease-dec), background .2s var(--ease);
   }
-  .rail button:hover::after { opacity: .7; height: 14px; }
+  .rail-sites button:hover::after { opacity: .7; height: 13px; }
   /* the rail shortcut of the site you are on stays lit */
-  .rail button.active {
-    background: rgba(255,255,255,.045);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07);
+  .rail-sites button.active {
+    background: rgba(255,255,255,.05);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.075);
   }
-  .rail button.active::after { opacity: 1; height: 22px; }
-  .rail button.active .glyph {
-    transform: scale(1.03);
+  .rail-sites button.active::after { opacity: 1; height: 20px; }
+  .rail-sites button.active .glyph {
+    transform: scale(1.04);
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.28), inset 0 1px 0 rgba(255,255,255,.22), 0 4px 12px rgba(0,0,0,.5), 0 0 18px var(--glow);
   }
-  .rail button.active:hover .glyph { transform: scale(1.07); }
+  .rail-sites button.active:hover .glyph { transform: scale(1.08); }
+  /* pinned bottom utilities (History / Downloads sheets) */
+  .rail-util {
+    width: 34px; height: 34px; border-radius: 10px; padding: 0;
+    display: flex; align-items: center; justify-content: center;
+    color: var(--muted); overflow: hidden;
+    background: linear-gradient(180deg, rgba(255,255,255,.032), rgba(255,255,255,.01));
+    border: 1px solid rgba(255,255,255,.06);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
+    transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .2s var(--ease-spring);
+  }
+  .rail-util svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-util:hover { color: var(--bone); border-color: rgba(255,255,255,.13); background: rgba(255,255,255,.06); transform: translateY(-1px); }
+  .rail-util:active { transform: scale(.93); }
+  .rail-util.active {
+    color: var(--oxide-hi); border-color: rgba(201,107,74,.42);
+    background: linear-gradient(180deg, rgba(201,107,74,.15), rgba(201,107,74,.05));
+    box-shadow: 0 0 14px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.06);
+  }
 
   /* ---------- Fe Control panel ---------- */
   .panel {
-    position: absolute; top: 86px; right: 0; bottom: 0; width: 300px;
+    position: absolute; top: 74px; right: 0; bottom: 0; width: 300px;
     background:
       radial-gradient(240px 170px at 100% 0%, rgba(201,107,74,.13), transparent 70%),
       linear-gradient(180deg, rgba(22,25,29,.965), rgba(14,17,20,.975));
@@ -867,7 +896,7 @@
   .pfoot-note { flex: 1; min-width: 0; font: 9.5px Consolas, monospace; color: var(--muted); line-height: 1.4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
   .pour {
-    position: absolute; left: 0; right: 0; top: 84px; height: 2px; z-index: 5;
+    position: absolute; left: 0; right: 0; top: 72px; height: 2px; z-index: 5;
     background: linear-gradient(90deg, #8a3f24, var(--oxide-hi), #8a3f24);
     box-shadow: 0 0 8px rgba(201,107,74,.6);
     transform: scaleX(0); transform-origin: left;
@@ -980,7 +1009,15 @@
     <button class="fbtn" id="findClose" title="Close (Esc)" aria-label="Close find"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
 
-  <div class="rail" id="rail"></div>
+  <div class="rail" id="rail">
+    <div class="rail-sites" id="railTop"></div>
+    <div class="rail-spacer"></div>
+    <div class="rail-sep" aria-hidden="true"></div>
+    <div class="rail-utils">
+      <button class="rail-util" id="railHist" title="History (Ctrl+H)" aria-label="History"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></svg></button>
+      <button class="rail-util" id="railDl" title="Downloads (Ctrl+J)" aria-label="Downloads" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg></button>
+    </div>
+  </div>
 
   <div class="panel" id="panel">
     <div class="phead">
@@ -1968,8 +2005,8 @@
     var rec = tabEls[activeTabId];
     if (!rec || !rec.el.isConnected) { ind.classList.remove('on'); return; }
     var el = rec.el;
-    var x = el.offsetLeft + 9;
-    var w = Math.max(10, el.offsetWidth - 18);
+    var x = el.offsetLeft + 7;
+    var w = Math.max(10, el.offsetWidth - 14);
     if (!tabIndShown) {
       ind.style.transition = 'none';
       ind.style.transform = 'translateX(' + x + 'px)';
@@ -2272,7 +2309,7 @@
     }
   }
   // rail shortcuts light up while the active tab is on that site
-  var railEl = document.getElementById('rail');
+  var railEl = document.getElementById('railTop');
   function paintRail(u) {
     var m = /^https?:\/\/([^\/?#:]+)/i.exec(u || '');
     var host = m ? m[1].toLowerCase().replace(/^www\./, '') : '';
@@ -2585,6 +2622,12 @@
     dlBtn.setAttribute('aria-pressed', kind === 'downloads' ? 'true' : 'false');
     var dt = kind === 'downloads' ? 'Close Downloads' : 'Downloads';
     if (dlBtn.title !== dt) dlBtn.title = dt;
+    if (railHist) railHist.classList.toggle('active', kind === 'history');
+    if (railDl) {
+      railDl.classList.toggle('active', kind === 'downloads');
+      railDl.setAttribute('aria-pressed', kind === 'downloads' ? 'true' : 'false');
+      railDl.title = kind === 'downloads' ? 'Close Downloads' : 'Downloads (Ctrl+J)';
+    }
     var ph = kind === 'settings' ? 'Ferrum Settings'
       : kind === 'history' ? 'Ferrum History'
       : kind === 'downloads' ? 'Ferrum Downloads'
@@ -3046,37 +3089,40 @@
     twitch:  'M11.571 4.714h1.715v5.143H11.57zm4.715 0H18v5.143h-1.714zM6 0L1.714 4.286v15.428h5.143V24l4.286-4.286h3.428L22.286 12V0zm14.571 11.143l-3.428 3.428h-3.429l-3 3v-3H6.857V1.714h13.714Z',
     discord: 'M20.317 4.3698a19.7913 19.7913 0 00-4.8851-1.5152.0741.0741 0 00-.0785.0371c-.211.3753-.4447.8648-.6083 1.2495-1.8447-.2762-3.68-.2762-5.4868 0-.1636-.3933-.4058-.8742-.6177-1.2495a.077.077 0 00-.0785-.037 19.7363 19.7363 0 00-4.8852 1.515.0699.0699 0 00-.0321.0277C.5334 9.0458-.319 13.5799.0992 18.0578a.0824.0824 0 00.0312.0561c2.0528 1.5076 4.0413 2.4228 5.9929 3.0294a.0777.0777 0 00.0842-.0276c.4616-.6304.8731-1.2952 1.226-1.9942a.076.076 0 00-.0416-.1057c-.6528-.2476-1.2743-.5495-1.8722-.8923a.077.077 0 01-.0076-.1277c.1258-.0943.2517-.1923.3718-.2914a.0743.0743 0 01.0776-.0105c3.9278 1.7933 8.18 1.7933 12.0614 0a.0739.0739 0 01.0785.0095c.1202.099.246.1981.3728.2924a.077.077 0 01-.0066.1276 12.2986 12.2986 0 01-1.873.8914.0766.0766 0 00-.0407.1067c.3604.698.7719 1.3628 1.225 1.9932a.076.076 0 00.0842.0286c1.961-.6067 3.9495-1.5219 6.0023-3.0294a.077.077 0 00.0313-.0552c.5004-5.177-.8382-9.6739-3.5485-13.6604a.061.061 0 00-.0312-.0286zM8.02 15.3312c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9555-2.4189 2.157-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.9555 2.4189-2.1569 2.4189zm7.9748 0c-1.1825 0-2.1569-1.0857-2.1569-2.419 0-1.3332.9554-2.4189 2.1569-2.4189 1.2108 0 2.1757 1.0952 2.1568 2.419 0 1.3332-.946 2.4189-2.1568 2.4189Z',
     roblox:  'M18.926 23.998 0 18.892 5.075.002 24 5.108ZM15.348 10.09l-5.282-1.453-1.414 5.273 5.282 1.453z',
-    reddit:  'M12 0C5.373 0 0 5.373 0 12c0 3.314 1.343 6.314 3.515 8.485l-2.286 2.286C.775 23.225 1.097 24 1.738 24H12c6.627 0 12-5.373 12-12S18.627 0 12 0Zm4.388 3.199c1.104 0 1.999.895 1.999 1.999 0 1.105-.895 2-1.999 2-.946 0-1.739-.657-1.947-1.539v.002c-1.147.162-2.032 1.15-2.032 2.341v.007c1.776.067 3.4.567 4.686 1.363.473-.363 1.064-.58 1.707-.58 1.547 0 2.802 1.254 2.802 2.802 0 1.117-.655 2.081-1.601 2.531-.088 3.256-3.637 5.876-7.997 5.876-4.361 0-7.905-2.617-7.998-5.87-.954-.447-1.614-1.415-1.614-2.538 0-1.548 1.255-2.802 2.803-2.802.645 0 1.239.218 1.712.585 1.275-.79 2.881-1.291 4.64-1.365v-.01c0-1.663 1.263-3.034 2.88-3.207.188-.911.993-1.595 1.959-1.595Zm-8.085 8.376c-.784 0-1.459.78-1.506 1.797-.047 1.016.64 1.429 1.426 1.429.786 0 1.371-.369 1.418-1.385.047-1.017-.553-1.841-1.338-1.841Zm7.406 0c-.786 0-1.385.824-1.338 1.841.047 1.017.634 1.385 1.418 1.385.785 0 1.473-.413 1.426-1.429-.046-1.017-.721-1.797-1.506-1.797Zm-3.703 4.013c-.974 0-1.907.048-2.77.135-.147.015-.241.168-.183.305.483 1.154 1.622 1.964 2.953 1.964 1.33 0 2.47-.81 2.953-1.964.057-.137-.037-.29-.184-.305-.863-.087-1.795-.135-2.769-.135Z'
+    reddit:  'M12 0C5.373 0 0 5.373 0 12c0 3.314 1.343 6.314 3.515 8.485l-2.286 2.286C.775 23.225 1.097 24 1.738 24H12c6.627 0 12-5.373 12-12S18.627 0 12 0Zm4.388 3.199c1.104 0 1.999.895 1.999 1.999 0 1.105-.895 2-1.999 2-.946 0-1.739-.657-1.947-1.539v.002c-1.147.162-2.032 1.15-2.032 2.341v.007c1.776.067 3.4.567 4.686 1.363.473-.363 1.064-.58 1.707-.58 1.547 0 2.802 1.254 2.802 2.802 0 1.117-.655 2.081-1.601 2.531-.088 3.256-3.637 5.876-7.997 5.876-4.361 0-7.905-2.617-7.998-5.87-.954-.447-1.614-1.415-1.614-2.538 0-1.548 1.255-2.802 2.803-2.802.645 0 1.239.218 1.712.585 1.275-.79 2.881-1.291 4.64-1.365v-.01c0-1.663 1.263-3.034 2.88-3.207.188-.911.993-1.595 1.959-1.595Zm-8.085 8.376c-.784 0-1.459.78-1.506 1.797-.047 1.016.64 1.429 1.426 1.429.786 0 1.371-.369 1.418-1.385.047-1.017-.553-1.841-1.338-1.841Zm7.406 0c-.786 0-1.385.824-1.338 1.841.047 1.017.634 1.385 1.418 1.385.785 0 1.473-.413 1.426-1.429-.046-1.017-.721-1.797-1.506-1.797Zm-3.703 4.013c-.974 0-1.907.048-2.77.135-.147.015-.241.168-.183.305.483 1.154 1.622 1.964 2.953 1.964 1.33 0 2.47-.81 2.953-1.964.057-.137-.037-.29-.184-.305-.863-.087-1.795-.135-2.769-.135Z',
+    steam:   'M11.979 0C5.678 0 .511 4.86.022 11.037l6.432 2.658c.545-.371 1.203-.59 1.912-.59.063 0 .125.004.188.006l2.861-4.142V8.91c0-2.495 2.028-4.524 4.524-4.524 2.494 0 4.524 2.031 4.524 4.527s-2.03 4.525-4.524 4.525h-.105l-4.076 2.911c0 .052.004.105.004.159 0 1.875-1.515 3.396-3.39 3.396-1.635 0-3.016-1.173-3.331-2.727L.436 15.27C1.862 20.307 6.486 24 11.979 24c6.627 0 11.999-5.373 11.999-12S18.605 0 11.979 0zM7.54 18.21l-1.473-.61c.262.543.714.999 1.314 1.25 1.297.539 2.793-.076 3.332-1.375.263-.63.264-1.319.005-1.949s-.75-1.121-1.377-1.383c-.624-.26-1.29-.249-1.878-.03l1.523.63c.956.4 1.409 1.5 1.009 2.455-.397.957-1.497 1.41-2.454 1.012H7.54zm11.415-9.303c0-1.662-1.353-3.015-3.015-3.015-1.665 0-3.015 1.353-3.015 3.015 0 1.665 1.35 3.015 3.015 3.015 1.663 0 3.015-1.35 3.015-3.015zm-5.273-.005c0-1.252 1.013-2.266 2.265-2.266 1.249 0 2.266 1.014 2.266 2.266 0 1.251-1.017 2.265-2.266 2.265-1.253 0-2.265-1.014-2.265-2.265z',
+    github:  'M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12'
   };
   function icon(kind) {
     return '<svg viewBox="-3 -3 30 30"><path fill="#fff" d="' + P[kind] + '"/></svg>';
   }
+  // [name, glyph html, url, tile background, brand "r,g,b", host]
   var items = [
-    ['YouTube', icon('youtube'), 'https://www.youtube.com', '#d00',    'youtube.com'],
-    ['Twitch',  icon('twitch'),  'https://www.twitch.tv',   '#9146ff', 'twitch.tv'],
-    ['Discord', icon('discord'), 'https://discord.com/app', '#5865f2', 'discord.com'],
-    ['Roblox',  icon('roblox'),  'https://www.roblox.com',  '#e2231a', 'roblox.com'],
-    ['Reddit',  icon('reddit'),  'https://www.reddit.com',  '#ff4500', 'reddit.com']
+    ['YouTube',   icon('youtube'), 'https://www.youtube.com',      '#d00',    '221,0,0',   'youtube.com'],
+    ['Twitch',    icon('twitch'),  'https://www.twitch.tv',        '#9146ff', '145,70,255', 'twitch.tv'],
+    ['Discord',   icon('discord'), 'https://discord.com/app',      '#5865f2', '88,101,242', 'discord.com'],
+    ['Roblox',    icon('roblox'),  'https://www.roblox.com',       '#e2231a', '226,35,26', 'roblox.com'],
+    ['Reddit',    icon('reddit'),  'https://www.reddit.com',       '#ff4500', '255,69,0',  'reddit.com'],
+    ['Steam',     icon('steam'),   'https://store.steampowered.com', 'linear-gradient(180deg,#2a475e,#171a21)', '102,160,200', 'steampowered.com'],
+    ['GitHub',    icon('github'),  'https://github.com',           '#24292e', '150,170,190', 'github.com'],
+    ['Wikipedia', '<span class="wtxt">W</span>', 'https://www.wikipedia.org', '#101418', '200,210,220', 'wikipedia.org']
   ];
-  // brand color -> "r,g,b" for the hover / active glow behind each glyph
-  function hexRGB(c) {
-    var h = String(c).replace('#', '');
-    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
-    var n = parseInt(h, 16) || 0;
-    return ((n >> 16) & 255) + ',' + ((n >> 8) & 255) + ',' + (n & 255);
-  }
   items.forEach(function (it) {
     var b = document.createElement('button');
     b.title = it[0];
     b.setAttribute('aria-label', it[0]);
-    b.dataset.host = it[4];
-    var rgb = hexRGB(it[3]);
-    b.style.setProperty('--brand', 'rgb(' + rgb + ')');
-    b.style.setProperty('--glow', 'rgba(' + rgb + ',.5)');
+    b.dataset.host = it[5];
+    b.style.setProperty('--brand', 'rgb(' + it[4] + ')');
+    b.style.setProperty('--glow', 'rgba(' + it[4] + ',.5)');
     b.innerHTML = '<span class="glyph" style="background:' + it[3] + '">' + it[1] + '</span>';
     b.onclick = function () { send('newnav|' + it[2]); };
     railEl.appendChild(b);
   });
+  // pinned bottom utility shortcuts: History / Downloads sheets (active synced in ferrumSheet)
+  var railHist = document.getElementById('railHist');
+  if (railHist) railHist.onclick = function () { send('open|history'); };
+  var railDl = document.getElementById('railDl');
+  if (railDl) railDl.onclick = function () { send('open|downloads'); };
 
   // Mouse clicks on chrome buttons / switches shouldn't leave focus parked on
   // them: a later Enter or Space would click the same control again (e.g. the
