@@ -414,4 +414,54 @@ pub(crate) const UPDATES: &[Release] = &[
             ),
         ],
     ),
+    (
+        "0.4.0",
+        &[
+            (
+                "spark",
+                "Liquid-glass chrome",
+                "Translucent toolbar, tabs, rail, Fe Control and Home surfaces",
+            ),
+            (
+                "tabs",
+                "Tabs and sidebar refined",
+                "Ghost tabs with a warm active card and a slimmer 44 px rail",
+            ),
+            (
+                "search",
+                "Find in page, rebuilt",
+                "Own strip under the tabs; finds text split across bold or italic",
+            ),
+            (
+                "bug",
+                "Stop really stops",
+                "A slow page cancels cleanly - no blank page, no stuck spinner",
+            ),
+            (
+                "gauge",
+                "Fe Control polish",
+                "Sticky opaque header, tidy limit rows and clearer trim results",
+            ),
+            (
+                "window",
+                "Sheets that fit",
+                "Sticky headers and a compact top bar beside Fe Control on small windows",
+            ),
+            (
+                "download",
+                "Sharper Downloads",
+                "Day-group cards, filters, sizes and missing badges that stay inert",
+            ),
+            (
+                "spark",
+                "What's-new dialog",
+                "Scannable changes, folding older releases and a readable Show more button",
+            ),
+            (
+                "bolt",
+                "Steadier engine",
+                "Instant loading feedback, dimmed back/forward arrows and smoother Stop",
+            ),
+        ],
+    ),
 ];

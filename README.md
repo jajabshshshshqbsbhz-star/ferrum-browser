@@ -8,7 +8,7 @@
 
 A tab you aren't looking at should cost you nothing.
 
-[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.3.6-c96b4a?style=for-the-badge)](../../releases/latest)
+[![Download](https://img.shields.io/badge/%E2%AC%87_Download-v0.4.0-c96b4a?style=for-the-badge)](../../releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-2a3038?style=for-the-badge)](LICENSE)
 
 ![Platform: Windows 10/11](https://img.shields.io/badge/platform-Windows_10%2F11-0078D6)
@@ -39,7 +39,7 @@ Most browsers treat RAM like an all-you-can-eat buffet. Ferrum is a small, fast,
 
 ## ⬇️ Download
 
-1. Grab **`Ferrum-v0.3.6-win64.zip`** from [Releases](../../releases/latest) (~0.7 MB)
+1. Grab **`Ferrum-v0.4.0-win64.zip`** from [Releases](../../releases/latest) (~0.7 MB)
 2. Unzip it and run `ferrum.exe` — no installer, no admin rights
 3. Windows 10 or 11 (uses the built-in WebView2 runtime)
 

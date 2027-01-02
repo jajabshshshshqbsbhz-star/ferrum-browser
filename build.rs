@@ -8,8 +8,8 @@ fn main() {
         res.set_icon("icon.ico");
         res.set("FileDescription", "Ferrum");
         res.set("ProductName", "Ferrum");
-        res.set("FileVersion", "0.3.6");
-        res.set("ProductVersion", "0.3.6");
+        res.set("FileVersion", "0.4.0");
+        res.set("ProductVersion", "0.4.0");
         res.set("OriginalFilename", "ferrum.exe");
         res.set("LegalCopyright", "Ferrum");
         // Only brand ferrum.exe — helper binaries in src/bin (wv2patch) stay plain.

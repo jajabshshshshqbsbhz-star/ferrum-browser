@@ -4721,7 +4721,7 @@ fn is_foreground(hwnd: isize) -> bool {
 
 // ---- version + update popup -------------------------------------------
 
-const APP_VERSION: &str = "0.3.6";
+const APP_VERSION: &str = "0.4.0";
 
 /// Set when Settings asks to reopen the changelog; the next Home page that
 /// announces itself (internal|home) pops the What's-new dialog.
@@ -6962,5 +6962,13 @@ mod tests {
                 placeholders(&html)
             );
         }
+    }
+
+    #[test]
+    fn release_version_and_changelog_agree() {
+        // Cargo.toml, the runtime APP_VERSION and the newest What's-new entry
+        // must move together on every release bump.
+        assert_eq!(APP_VERSION, env!("CARGO_PKG_VERSION"));
+        assert_eq!(UPDATES.last().expect("changelog is empty").0, APP_VERSION);
     }
 }
