@@ -57,15 +57,16 @@
   @keyframes topIn { from { opacity: .45; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
   .top { animation: topIn .28s var(--ease-dec) backwards; }
   .shell { animation: pageIn .26s var(--ease-dec) backwards; }
-  /* staggered row entrance when the sheet opens / the list refreshes */
-  @keyframes dlIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
-  #list.enter-in .hit { animation: dlIn .32s var(--ease-dec) backwards; }
-  #list.enter-in .hit:nth-child(1) { animation-delay: .03s; }
-  #list.enter-in .hit:nth-child(2) { animation-delay: .06s; }
-  #list.enter-in .hit:nth-child(3) { animation-delay: .09s; }
-  #list.enter-in .hit:nth-child(4) { animation-delay: .12s; }
-  #list.enter-in .hit:nth-child(5) { animation-delay: .15s; }
-  #list.enter-in .hit:nth-child(n+6) { animation-delay: .18s; }
+  /* staggered day-group entrance when the sheet opens / fresh data lands (never
+     on search or filter changes, so typing stays instant) */
+  @keyframes listIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+  #list.enter-in > * { animation: listIn .34s var(--ease-dec) backwards; }
+  #list.enter-in > *:nth-child(2) { animation-delay: .045s; }
+  #list.enter-in > *:nth-child(3) { animation-delay: .09s; }
+  #list.enter-in > *:nth-child(4) { animation-delay: .135s; }
+  #list.enter-in > *:nth-child(5) { animation-delay: .18s; }
+  #list.enter-in > *:nth-child(6) { animation-delay: .225s; }
+  #list.enter-in > *:nth-child(n+7) { animation-delay: .27s; }
   /* close button - built-in pages live in a sheet over the page, not a tab */
   .sheetx {
     flex: none; width: 32px; height: 32px; border-radius: 9px;
@@ -89,7 +90,6 @@
     background: linear-gradient(180deg, rgba(16,18,22,.985) 84%, rgba(16,18,22,0));
     transition: box-shadow .22s var(--ease-std);
   }
-  /* once the page scrolls, a hairline under the sticky bar separates content */
   .top.scrolled { box-shadow: 0 1px 0 rgba(255,255,255,.06), 0 12px 26px -20px rgba(0,0,0,.55); }
   .brand { display: flex; align-items: baseline; gap: 10px; flex: none; }
   .brand .fe { font-size: 22px; font-weight: 700; letter-spacing: .5px; line-height: 1; text-shadow: 0 0 18px rgba(232,151,122,.14); }
@@ -127,13 +127,80 @@
   }
   .search input::placeholder { color: var(--muted); }
 
-  .shell { max-width: 1000px; margin: 0 auto; padding: 20px 36px 70px; }
+  /* ---------- shell: sidebar filters + file groups (same grid as History) ---------- */
+  .shell {
+    max-width: 1120px; margin: 0 auto;
+    padding: 20px 36px 70px;
+    display: grid; grid-template-columns: 216px 1fr; gap: 34px;
+    align-items: start;
+  }
+  .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
+  .side .lbl {
+    font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
+    color: var(--muted); text-transform: uppercase; padding: 4px 12px 8px;
+  }
+  .side .lbl.dates { padding-top: 16px; }
+  .dates-list { display: flex; flex-direction: column; gap: 3px; }
+  .side .item {
+    position: relative; overflow: hidden; display: flex; align-items: center; gap: 9px;
+    padding: 9px 12px; border-radius: 9px;
+    color: var(--muted); text-decoration: none; font-size: 13px; cursor: pointer;
+    transition: background .16s var(--ease), color .16s var(--ease), opacity .16s var(--ease);
+  }
+  .side .item svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; flex: none; transition: transform .3s var(--ease-spring), stroke .16s var(--ease-std); }
+  .side .item:hover svg { transform: translateY(2px); }
+  .side .item .dl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .side .item .cnt { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); opacity: .8; transition: color .16s var(--ease), opacity .16s var(--ease); }
+  .side .item:hover { background: rgba(255,255,255,.05); color: var(--bone); }
+  .side .item.dim { opacity: .4; }
+  .side .item.dim:hover { opacity: .75; }
+  .side .item.dim.active { opacity: 1; }
+  .side .item.active {
+    color: var(--bone);
+    background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08);
+  }
+  .side .item::before {
+    content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
+    border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
+    box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
+    opacity: 0; transform: scaleY(.35);
+    transition: transform .28s var(--ease-dec), opacity .2s var(--ease-std);
+  }
+  .side .item.active::before { opacity: 1; transform: scaleY(1); }
+  .side .item.active svg { stroke: var(--oxide-hi); }
+  .side .item.active .cnt { color: var(--oxide-hi); opacity: 1; }
+  .side .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: none; margin: 0 5px; transition: background .16s var(--ease), box-shadow .16s var(--ease); }
+  .side .item:hover .dot { background: var(--oxide-dim); }
+  .side .item.active .dot { background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); }
+  /* sidebar rows are real buttons so they can be reached and picked with the keyboard */
+  button.side-item { width: 100%; text-align: left; font: inherit; font-size: 13px; }
+  /* narrow window: the filters become one scrollable row of chips above the list */
+  @media (max-width: 760px) {
+    .shell { grid-template-columns: 1fr; gap: 16px; }
+    .side {
+      position: static !important; flex-direction: row; flex-wrap: nowrap; align-items: center;
+      gap: 4px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 4px;
+      scrollbar-width: none; -ms-overflow-style: none;
+    }
+    .side::-webkit-scrollbar { display: none; }
+    .side .lbl { display: none; }
+    #dates { flex-direction: row !important; gap: 4px !important; }
+    .side .item { flex: none; width: auto; white-space: nowrap; gap: 8px; padding: 7px 11px; }
+    .side .item .dl { flex: none; }
+    .side .item .dot { margin: 0 2px 0 0; }
+    .side.ovf-l { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px); mask-image: linear-gradient(90deg, transparent 0, #000 26px); }
+    .side.ovf-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%); mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent 100%); }
+    .side.ovf-l.ovf-r { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 26px, #000 calc(100% - 26px), transparent 100%); }
+  }
 
+  .main { min-width: 0; }
   .pagehead { display: flex; align-items: flex-end; gap: 16px; margin: 0 2px 18px; }
   .pagehead .txt { flex: 1; min-width: 0; }
   .pagehead h1 { font-size: 26px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
   .pagehead .sub { font: 12px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 4px; }
   .pagehead .sub b { color: var(--oxide-hi); font-weight: 600; }
+  .pagehead .sub .miss { color: var(--warn); }
 
   .btn {
     position: relative; overflow: hidden;
@@ -149,6 +216,13 @@
   .btn:active { transform: scale(.95); transition-duration: .05s; }
   .btn.danger:hover, .btn.danger.armed { border-color: #b3392a; color: #fff; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.35); }
   .btn:disabled { opacity: .45; cursor: default; box-shadow: none; transform: none; }
+
+  /* ---------- day groups ---------- */
+  .ghead { display: flex; align-items: baseline; gap: 10px; margin: 22px 2px 10px; }
+  .ghead:first-child { margin-top: 0; }
+  .ghead .gl { font-size: 14.5px; font-weight: 600; color: var(--bone); }
+  .ghead .gd { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
+  .ghead .gc { margin-left: auto; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
 
   .card {
     /* backdrop is the page's smooth gradient — blurring it is a no-op, so no
@@ -179,6 +253,7 @@
   .hit:hover::before, .hit:focus-visible::before { opacity: .75; transform: scaleY(1); }
   .hit.missing { cursor: default; }
   .hit.missing::before, .hit.missing:hover::before { display: none; }
+  .hit.missing:hover { background: transparent; }
   .ficon {
     width: 34px; height: 34px; border-radius: 9px; flex: none;
     display: flex; align-items: center; justify-content: center;
@@ -195,14 +270,22 @@
   .hit:hover .t { color: var(--oxide-hi); }
   .hit.missing .t { color: var(--muted); }
   .hit .s { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* missing-file badge: small amber pill before the path */
+  .hit .s .miss {
+    display: inline-block; font: 700 9px Consolas, "Cascadia Mono", monospace; letter-spacing: .6px; text-transform: uppercase;
+    color: #e2b05a; background: rgba(211,160,74,.12); border: 1px solid rgba(211,160,74,.35);
+    border-radius: 5px; padding: 1px 5px 0; margin-right: 6px; vertical-align: 1px;
+  }
   /* search-term highlight inside rows (same look as History) */
   .hit .t mark, .hit .s mark {
     background: rgba(201,107,74,.34); color: #fff;
     border-radius: 3px; padding: 0 1px;
     box-shadow: 0 0 8px rgba(201,107,74,.18);
   }
-  .hit .s .gone { color: var(--warn); }
-  .hit .time { flex: none; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; margin-right: 4px; }
+  .hit .right { flex: none; display: flex; align-items: center; gap: 10px; }
+  .hit .sz { font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .hit.missing .sz { display: none; }
+  .hit .time { flex: none; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); white-space: nowrap; }
   .hit .act {
     position: relative; overflow: hidden; /* keeps the click ripple inside the button */
     flex: none; height: 28px; padding: 0 10px; border-radius: 8px;
@@ -215,7 +298,6 @@
   .hit:hover .act, .hit:focus-within .act { opacity: 1; transform: none; }
   .hit .act svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .hit .act:hover { border-color: var(--oxide); color: var(--bone); box-shadow: var(--glow), 0 0 18px rgba(201,107,74,.16); }
-  .hit.missing .act { display: none; }
 
   .empty { display: none; text-align: center; padding: 34px 20px 40px; }
   .empty.show { display: block; }
@@ -265,28 +347,40 @@
 </header>
 
 <div class="shell">
-  <div class="pagehead">
-    <div class="txt">
-      <h1>Downloads</h1>
-      <div class="sub"><b id="shownCount">{{COUNT}}</b> <span id="shownWord">files</span> · saved to your Downloads folder</div>
-    </div>
-    <button class="btn danger" id="clearBtn" title="Clear this list — the files stay on disk">
-      <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>
-      Clear list
+  <nav class="side" id="side" aria-label="Download filters">
+    <div class="lbl">Downloads</div>
+    <button type="button" class="item side-item active" data-day="all" aria-pressed="true">
+      <svg viewBox="0 0 24 24"><path d="M12 4v10"/><path d="M8 10.5l4 4 4-4"/><path d="M5 19h14"/></svg>
+      <span class="dl">All files</span><span class="cnt" id="cntAll">{{COUNT}}</span>
     </button>
-  </div>
+    <div class="lbl dates" id="byDateLbl">By date</div>
+    <div id="dates" class="dates-list"></div>
+  </nav>
 
-  <div class="empty" id="empty">
-    <div class="ring">
-      <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+  <main class="main">
+    <div class="pagehead">
+      <div class="txt">
+        <h1>Downloads</h1>
+        <div class="sub"><b id="shownCount">{{COUNT}}</b> <span id="shownWord">files</span> <span id="shownRest">saved to your Downloads folder</span></div>
+      </div>
+      <button class="btn danger" id="clearBtn" title="Clear this list - the files stay on disk">
+        <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V5h6v2M7 7l1 12h8l1-12M10 11v5M14 11v5"/></svg>
+        Clear list
+      </button>
     </div>
-    <div class="big" id="emptyBig">No downloads yet</div>
-    <div class="small" id="emptySmall">Files you download with Ferrum show up here - they're saved to your Downloads folder.</div>
-  </div>
 
-  <div id="list"></div>
+    <div class="empty" id="empty">
+      <div class="ring">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11"/><path d="M7.5 10.5L12 15l4.5-4.5"/><path d="M5 19h14"/></svg>
+      </div>
+      <div class="big" id="emptyBig">No downloads yet</div>
+      <div class="small" id="emptySmall">Files you download with Ferrum show up here - they're saved to your Downloads folder.</div>
+    </div>
 
-  <div class="foot">Ferrum downloads · list at %APPDATA%\ferrum\downloads.tsv · files in %USERPROFILE%\Downloads</div>
+    <div id="list"></div>
+
+    <div class="foot">Ferrum downloads · list at %APPDATA%\ferrum\downloads.tsv · files in %USERPROFILE%\Downloads</div>
+  </main>
 </div>
 
 <script>
@@ -301,11 +395,11 @@
   }
 
   var reduceMotionMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
-  // Material / YouTube-style touch ripple on buttons and rows
+  // Material / YouTube-style touch ripple on buttons, chips and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
     if (reduceMotionMq.matches) return;
-    var host = e.target && e.target.closest && e.target.closest('.btn, .hit, .act');
+    var host = e.target && e.target.closest && e.target.closest('.btn, .hit, .act, .side .item');
     if (!host || host.disabled) return;
     var r = host.getBoundingClientRect();
     var size = Math.max(r.width, r.height) * 2.4;
@@ -321,15 +415,76 @@
   }, { passive: true });
   send('internal|downloads');
 
+  var state = { q: '', day: 'all' };
   var list = document.getElementById('list');
+  var dates = document.getElementById('dates');
+  var sideBar = document.getElementById('side');
+  var byDateLbl = document.getElementById('byDateLbl');
   var empty = document.getElementById('empty');
   var emptyBig = document.getElementById('emptyBig');
   var emptySmall = document.getElementById('emptySmall');
   var shownCount = document.getElementById('shownCount');
+  var shownWord = document.getElementById('shownWord');
+  var shownRest = document.getElementById('shownRest');
+  var cntAll = document.getElementById('cntAll');
   var clearBtn = document.getElementById('clearBtn');
+  var allItem = document.querySelector('.side .item[data-day="all"]');
   var q = document.getElementById('q');
-  var query = '';
+  var enterInTimer = 0;
 
+  function pad2(n) { return n < 10 ? '0' + n : '' + n; }
+  // local-midnight bucket, cached for a run of rows (downloads are newest-first)
+  var dayLo = -1, dayHi = -1, dayKeyStr = '';
+  function dayKey(ts) {
+    if (ts >= dayLo && ts <= dayHi) return dayKeyStr;
+    var d = new Date(ts * 1000);
+    var y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
+    dayLo = new Date(y, m, dd).getTime() / 1000;
+    dayHi = new Date(y, m, dd + 1).getTime() / 1000 - 1;
+    dayKeyStr = y + '-' + pad2(m + 1) + '-' + pad2(dd);
+    return dayKeyStr;
+  }
+  function sameDay(a, b) {
+    return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  }
+  // cached Intl formatters (building one per row dominated render time)
+  var FMT = {};
+  function fmtDate(d, kind) {
+    var f = FMT[kind];
+    if (!f) {
+      var y = (kind === 1 || kind === 3);
+      var long = (kind >= 2 && kind <= 4);
+      var opts = long
+        ? { weekday: 'long', month: 'long', day: 'numeric' }
+        : { weekday: 'short', month: 'short', day: 'numeric' };
+      if (y) opts.year = 'numeric';
+      f = FMT[kind] = new Intl.DateTimeFormat('en-US', opts);
+    }
+    return f.format(d);
+  }
+  function dayParts(ts) {
+    var d = new Date(ts * 1000);
+    var today = new Date();
+    var yest = new Date(); yest.setDate(today.getDate() - 1);
+    var otherYear = d.getFullYear() !== today.getFullYear();
+    var shortLbl = fmtDate(d, otherYear ? 1 : 0);
+    if (sameDay(d, today)) return { label: 'Today', short: 'Today', sub: fmtDate(d, 4) };
+    if (sameDay(d, yest)) return { label: 'Yesterday', short: 'Yesterday', sub: fmtDate(d, 4) };
+    return { label: fmtDate(d, otherYear ? 3 : 2), short: shortLbl, sub: '' };
+  }
+  function fmtTime(ts) {
+    try {
+      if (!FMT.time) FMT.time = new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' });
+      return FMT.time.format(new Date(ts * 1000));
+    } catch (e) { return ''; }
+  }
+  function fmtBytes(n) {
+    n = +n || 0;
+    if (n >= 1073741824) return (n / 1073741824).toFixed(n >= 10737418240 ? 0 : 1) + ' GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(n >= 10485760 ? 0 : 1) + ' MB';
+    if (n >= 1024) return Math.round(n / 1024) + ' KB';
+    return n + ' B';
+  }
   function el(tag, cls, text) {
     var n = document.createElement(tag);
     if (cls) n.className = cls;
@@ -345,53 +500,191 @@
     if (/^(pdf|doc|docx|txt|md|rtf|xls|xlsx|ppt|pptx)$/.test(ext)) return 205; // doc — blue
     return 220;
   }
-  // Cached Intl formatters (building one per row dominated render time)
-  var fmtSame = null, fmtOther = null;
-  function timeStr(ts) {
-    try {
-      var d = new Date(ts * 1000);
-      var sameYear = d.getFullYear() === new Date().getFullYear();
-      if (sameYear) {
-        if (!fmtSame) fmtSame = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-        return fmtSame.format(d);
-      }
-      if (!fmtOther) fmtOther = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: 'short', day: 'numeric' });
-      return fmtOther.format(d);
-    } catch (e) { return ''; }
-  }
-
   // search-term highlighting, built with DOM nodes (file names/paths can come
   // from arbitrary downloads - never innerHTML)
-  function hlAppend(parent, text, q) {
-    if (!q || !text) { if (text) parent.appendChild(document.createTextNode(text)); return; }
+  function hlAppend(parent, text, qv) {
+    if (!qv || !text) { if (text) parent.appendChild(document.createTextNode(text)); return; }
     var lower = text.toLowerCase(), from = 0, at;
-    while ((at = lower.indexOf(q, from)) !== -1) {
+    while ((at = lower.indexOf(qv, from)) !== -1) {
       if (at > from) parent.appendChild(document.createTextNode(text.slice(from, at)));
       var m = document.createElement('mark');
-      m.textContent = text.slice(at, at + q.length);
+      m.textContent = text.slice(at, at + qv.length);
       parent.appendChild(m);
-      from = at + q.length;
+      from = at + qv.length;
     }
     if (from < text.length) parent.appendChild(document.createTextNode(text.slice(from)));
   }
 
-  function render() {
-    list.innerHTML = '';
-    var qv = query.trim().toLowerCase();
-    var items = qv
-      ? DATA.filter(function (d) {
-          return (d.n + ' ' + (d.p || '') + ' ' + (d.u || '')).toLowerCase().indexOf(qv) !== -1;
-        })
-      : DATA;
-    shownCount.textContent = items.length;
-    var word = document.getElementById('shownWord');
-    if (word) {
-      word.textContent = qv
-        ? 'of ' + DATA.length + ' ' + (DATA.length === 1 ? 'file' : 'files')
-        : (DATA.length === 1 ? 'file' : 'files');
+  function prepData() {
+    for (var i = 0; i < DATA.length; i++) {
+      var e = DATA[i];
+      e._k = dayKey(e.ts);
+      e._s = (e.n + ' ' + (e.p || '') + ' ' + (e.u || '')).toLowerCase();
+      e._ok = !!e.ok;
+      e._sz = +e.sz || 0;
     }
-    // nothing to clear while the list is empty - keep the empty state clean
-    clearBtn.style.display = DATA.length ? '' : 'none';
+  }
+
+  // ---- sidebar: all-files count + by-date chips (same pattern as History) ----
+  function buildDates() {
+    var counts = {}, keys = [], DAY_TS = {};
+    for (var i = 0; i < DATA.length; i++) {
+      var k = DATA[i]._k;
+      if (!counts[k]) { counts[k] = 0; keys.push(k); DAY_TS[k] = DATA[i].ts; }
+      counts[k]++;
+    }
+    if (byDateLbl) byDateLbl.style.display = keys.length ? '' : 'none';
+    dates.innerHTML = '';
+    if (keys.length) {
+      var frag = document.createDocumentFragment();
+      keys.slice(0, 60).forEach(function (k) {
+        var item = el('button', 'item side-item');
+        item.type = 'button';
+        item.setAttribute('aria-pressed', 'false');
+        var dp = dayParts(DAY_TS[k]);
+        item.dataset.day = k;
+        item.title = dp.label;
+        item.appendChild(el('span', 'dot'));
+        item.appendChild(el('span', 'dl', dp.short));
+        item.appendChild(el('span', 'cnt', counts[k]));
+        frag.appendChild(item);
+      });
+      dates.appendChild(frag);
+    }
+    if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
+  }
+
+  function updateSideFade() {
+    if (!sideBar) return;
+    var max = sideBar.scrollWidth - sideBar.clientWidth;
+    if (max <= 1) { sideBar.classList.remove('ovf-l', 'ovf-r'); return; }
+    sideBar.classList.toggle('ovf-l', sideBar.scrollLeft > 2);
+    sideBar.classList.toggle('ovf-r', max - sideBar.scrollLeft > 2);
+  }
+  if (sideBar) sideBar.addEventListener('scroll', updateSideFade, { passive: true });
+  addEventListener('resize', updateSideFade);
+  if (window.ResizeObserver && sideBar) {
+    try { new ResizeObserver(updateSideFade).observe(sideBar); } catch (e) {}
+  }
+
+  function makeRow(e, qv) {
+    var ext = (e.n.split('.').pop() || '').toLowerCase();
+    var row = el('div', 'hit' + (e._ok ? '' : ' missing'));
+    row.title = e.p || e.n;
+    var ic = el('div', 'ficon', (ext ? ext.slice(0, 4) : 'file').toUpperCase());
+    ic.style.setProperty('--h', hueFor(ext));
+    row.appendChild(ic);
+
+    var meta = el('div', 'meta');
+    var tEl = el('div', 't');
+    hlAppend(tEl, e.n, qv);
+    meta.appendChild(tEl);
+    var sub = el('div', 's');
+    if (!e._ok) sub.appendChild(el('span', 'miss', 'missing'));
+    hlAppend(sub, e.p || '', qv);
+    meta.appendChild(sub);
+    row.appendChild(meta);
+
+    var right = el('div', 'right');
+    if (e._ok && e._sz > 0) right.appendChild(el('span', 'sz', fmtBytes(e._sz)));
+    right.appendChild(el('span', 'time', fmtTime(e.ts)));
+    if (e._ok) {
+      var btn = el('button', 'act');
+      btn.title = 'Show in folder';
+      btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Folder';
+      btn.onclick = function (ev) {
+        ev.stopPropagation();
+        send('dlfile|folder\t' + e.p);
+      };
+      right.appendChild(btn);
+      // rows whose file still exists open like links - reachable by keyboard too
+      row.tabIndex = 0;
+      row.setAttribute('role', 'link');
+      row.setAttribute('aria-label', 'Open ' + e.n);
+      row.onclick = function () { send('dlfile|open\t' + e.p); };
+      row.onkeydown = function (ev) {
+        if ((ev.key === 'Enter' || ev.key === ' ') && !(ev.target && ev.target.closest && ev.target.closest('.act'))) {
+          ev.preventDefault();
+          send('dlfile|open\t' + e.p);
+        }
+      };
+    }
+    row.appendChild(right);
+    return row;
+  }
+
+  // Drop any running entrance stagger: a search / filter rebuild replaces the
+  // list and must stay instant (typing within the first second must never
+  // inherit the stagger delays).
+  function stopEnterIn() {
+    if (enterInTimer) { clearTimeout(enterInTimer); enterInTimer = 0; }
+    list.classList.remove('enter-in');
+  }
+
+  function render() {
+    stopEnterIn();
+    var qv = state.q.trim().toLowerCase();
+    var dayAll = state.day === 'all';
+    var filtered = !!qv || !dayAll;
+    var items = [];
+    var sideCounts = {}, sideTotal = 0;
+    for (var i = 0; i < DATA.length; i++) {
+      var e = DATA[i];
+      var qHit = !qv || e._s.indexOf(qv) !== -1;
+      if (qHit) { sideCounts[e._k] = (sideCounts[e._k] || 0) + 1; sideTotal++; }
+      if (qHit && (dayAll || e._k === state.day)) items.push(e);
+    }
+    // sidebar state follows the search text (ignoring the picked day), like History
+    cntAll.textContent = sideTotal;
+    var chips = dates.children;
+    for (var ci = 0; ci < chips.length; ci++) {
+      var chip = chips[ci];
+      var sd = chip.dataset && chip.dataset.day;
+      if (!sd) continue;
+      var n0 = sideCounts[sd] || 0;
+      var cEl = chip.querySelector('.cnt');
+      if (cEl && cEl.textContent !== String(n0)) cEl.textContent = n0;
+      chip.classList.toggle('dim', n0 === 0);
+      var on = sd === state.day;
+      chip.classList.toggle('active', on);
+      chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    allItem.classList.toggle('active', dayAll);
+    allItem.setAttribute('aria-pressed', dayAll ? 'true' : 'false');
+
+    // header meta: counts + on-disk size / missing count
+    var totalBytes = 0, missingTotal = 0;
+    for (var ti = 0; ti < DATA.length; ti++) {
+      if (DATA[ti]._ok) totalBytes += DATA[ti]._sz; else missingTotal++;
+    }
+    shownCount.textContent = filtered ? items.length : DATA.length;
+    if (filtered) {
+      shownWord.textContent = 'of ' + DATA.length + ' ' + (DATA.length === 1 ? 'file' : 'files');
+      shownRest.innerHTML = '';
+      if (DATA.length) {
+        var shownBytes = 0;
+        for (var si = 0; si < items.length; si++) if (items[si]._ok) shownBytes += items[si]._sz;
+        if (shownBytes) shownRest.appendChild(document.createTextNode('· ' + fmtBytes(shownBytes) + ' on disk'));
+      }
+    } else {
+      shownWord.textContent = 'files';
+      shownRest.innerHTML = '';
+      if (DATA.length) {
+        if (totalBytes) shownRest.appendChild(document.createTextNode('· ' + fmtBytes(totalBytes) + ' on disk'));
+        if (missingTotal) {
+          if (totalBytes) shownRest.appendChild(document.createTextNode(' · '));
+          var ms = el('span', 'miss', missingTotal + ' missing');
+          shownRest.appendChild(ms);
+        }
+        if (!totalBytes && !missingTotal) shownRest.textContent = 'saved to your Downloads folder';
+      } else {
+        shownRest.textContent = 'saved to your Downloads folder';
+      }
+    }
+
+    // empty states
+    empty.classList.remove('show');
+    list.innerHTML = '';
     if (!DATA.length) {
       emptyBig.textContent = 'No downloads yet';
       emptySmall.textContent = "Files you download with Ferrum show up here - they're saved to your Downloads folder.";
@@ -400,61 +693,95 @@
     }
     if (!items.length) {
       emptyBig.textContent = 'No matches';
-      emptySmall.textContent = 'Nothing matches "' + query.trim() + '".';
+      emptySmall.textContent = qv ? 'Nothing matches "' + state.q.trim() + '".' : 'No downloads for this day.';
       empty.classList.add('show');
       return;
     }
-    empty.classList.remove('show');
-    var card = el('div', 'card');
-    items.forEach(function (d) {
-      var ext = (d.n.split('.').pop() || '').toLowerCase();
-      var row = el('div', 'hit' + (d.ok ? '' : ' missing'));
-      row.title = d.p || d.n;
-      var ic = el('div', 'ficon', (ext ? ext.slice(0, 4) : 'file').toUpperCase());
-      ic.style.setProperty('--h', hueFor(ext));
-      row.appendChild(ic);
-
-      var meta = el('div', 'meta');
-      var tEl = el('div', 't');
-      hlAppend(tEl, d.n, qv);
-      meta.appendChild(tEl);
-      var sub = el('div', 's');
-      if (d.ok) hlAppend(sub, d.p, qv);
-      else { sub.appendChild(el('span', 'gone', d.p ? 'file missing · ' : 'file missing')); hlAppend(sub, d.p || '', qv); }
-      meta.appendChild(sub);
-      row.appendChild(meta);
-
-      row.appendChild(el('span', 'time', timeStr(d.ts)));
-
-      var btn = el('button', 'act');
-      btn.title = 'Show in folder';
-      btn.innerHTML = '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>Folder';
-      btn.onclick = function (ev) {
-        ev.stopPropagation();
-        send('dlfile|folder\t' + d.p);
-      };
-      row.appendChild(btn);
-
-      if (d.ok) {
-        // rows whose file still exists open like links - reachable by keyboard too
-        row.tabIndex = 0;
-        row.setAttribute('role', 'link');
-        row.setAttribute('aria-label', 'Open ' + d.n);
-        row.onclick = function () { send('dlfile|open\t' + d.p); };
-        row.onkeydown = function (ev) {
-          if ((ev.key === 'Enter' || ev.key === ' ') && !(ev.target && ev.target.closest && ev.target.closest('.act'))) {
-            ev.preventDefault();
-            send('dlfile|open\t' + d.p);
-          }
-        };
+    // day groups: date header + card of rows (same rhythm as History)
+    var frag = document.createDocumentFragment();
+    var curKey = null, card = null, curCount = 0, head = null;
+    function flushCount() {
+      if (head && curCount) {
+        head.querySelector('.gc').textContent = curCount + (curCount === 1 ? ' file' : ' files');
       }
-      card.appendChild(row);
-    });
-    list.appendChild(card);
+    }
+    for (var k = 0; k < items.length; k++) {
+      var it = items[k];
+      if (it._k !== curKey) {
+        flushCount();
+        curKey = it._k;
+        curCount = 0;
+        var dp = dayParts(it.ts);
+        head = el('div', 'ghead');
+        head.appendChild(el('span', 'gl', dp.label));
+        if (dp.sub) head.appendChild(el('span', 'gd', dp.sub));
+        head.appendChild(el('span', 'gc', ''));
+        card = el('div', 'card');
+        frag.appendChild(head);
+        frag.appendChild(card);
+      }
+      card.appendChild(makeRow(it, qv));
+      curCount++;
+    }
+    flushCount();
+    list.appendChild(frag);
   }
 
+  function replayListIn(alreadyFlushed) {
+    if (reduceMotionMq.matches) return;
+    if (!list.children.length) return;
+    list.classList.remove('enter-in');
+    if (!alreadyFlushed) void list.offsetWidth;
+    list.classList.add('enter-in');
+    clearTimeout(enterInTimer);
+    // longest stagger delay (.27 s) + animation (.34 s) = .61 s
+    enterInTimer = setTimeout(function () {
+      enterInTimer = 0;
+      list.classList.remove('enter-in');
+    }, 740);
+  }
+
+  // ---- search ----
+  var filterRaf = 0;
+  q.addEventListener('input', function () {
+    state.q = q.value;
+    if (filterRaf) return;
+    filterRaf = requestAnimationFrame(function () { filterRaf = 0; render(); });
+  });
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && q.value) {
+      e.preventDefault();
+      e.stopPropagation();
+      q.value = '';
+      state.q = '';
+      render();
+    }
+  });
+  addEventListener('keydown', function (e) {
+    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.activeElement === q) return;
+    var tag = document.activeElement && document.activeElement.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    e.preventDefault();
+    q.focus();
+    q.select();
+  });
+
+  // ---- sidebar filter clicks ----
+  dates.addEventListener('click', function (ev) {
+    var it = ev.target && ev.target.closest ? ev.target.closest('.item') : null;
+    if (!it || !it.dataset.day || state.day === it.dataset.day) return;
+    state.day = it.dataset.day;
+    render();
+  });
+  allItem.onclick = function () {
+    if (state.day === 'all') return;
+    state.day = 'all';
+    render();
+  };
+
+  // ---- clear list (two-step confirm; files stay on disk) ----
   var CLEAR_HTML = clearBtn.innerHTML;
-  var clearArm = 0; // auto-disarm the two-step confirm so it never stays stuck armed
+  var clearArm = 0;
   function restoreClear() {
     clearTimeout(clearArm);
     clearBtn.innerHTML = CLEAR_HTML;
@@ -483,7 +810,10 @@
     clearBtn.classList.remove('armed');
     send('dlfile|clear');
     DATA = [];
-    if (q) { q.value = ''; query = ''; }
+    state.q = '';
+    state.day = 'all';
+    if (q) q.value = '';
+    buildDates();
     render();
     clearBtn.disabled = true;
     clearBtn.textContent = 'List cleared';
@@ -491,28 +821,6 @@
     clearArm = setTimeout(restoreClear, 1600);
   };
 
-  // search filter: matches file name, path and source URL (same "/" shortcut
-  // as Settings and History)
-  q.addEventListener('input', function () { query = q.value; render(); });
-  q.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && q.value) {
-      e.preventDefault();
-      e.stopPropagation();
-      q.value = '';
-      query = '';
-      render();
-    }
-  });
-  addEventListener('keydown', function (e) {
-    if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || document.activeElement === q) return;
-    var tag = document.activeElement && document.activeElement.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    e.preventDefault();
-    q.focus();
-    q.select();
-  });
-
-  // close this sheet (button or Esc) - back to the page underneath
   // hairline under the sticky top bar once the page is scrolled
   var topBar = document.querySelector('.top');
   var topScrolled = false;
@@ -525,40 +833,49 @@
   addEventListener('keydown', function (e) { if (e.key === 'Escape') send('esc|'); });
 
   // ---- embedded sheet-shell hooks: data refresh, reset, entrance replay ----
-  var enterInTimer = 0;
-  function replayListIn() {
-    var l = document.getElementById('list');
-    if (!l || !l.children.length) return;
-    l.classList.remove('enter-in');
-    void l.offsetWidth;
-    l.classList.add('enter-in');
-    clearTimeout(enterInTimer);
-    enterInTimer = setTimeout(function () { l.classList.remove('enter-in'); }, 800);
-  }
   window.__fePageSetData = function (arr) {
     DATA = arr || [];
     restoreClear();
     clearBtn.disabled = false;
+    prepData();
+    buildDates();
     render();
     replayListIn();
+    updateSideFade();
   };
   window.__fePageReset = function () {
+    clearTimeout(clearArm);
     restoreClear();
     clearBtn.disabled = false;
-    // reopening the sheet starts fresh - no stale search filter left over
-    // (History and Settings clear theirs in __fePageReset too)
-    if (q && q.value) { q.value = ''; query = ''; render(); }
+    // reopening the sheet starts fresh - no stale search / day filter left over
+    state.q = '';
+    state.day = 'all';
+    if (q && q.value) q.value = '';
+    prepData();
+    buildDates();
+    render();
+    updateSideFade();
   };
   window.__fePageEnter = function () {
-    var els = document.querySelectorAll('.shell, .top');
-    for (var i = 0; i < els.length; i++) {
-      els[i].style.animation = 'none';
-      void els[i].offsetWidth;
-      els[i].style.animation = '';
+    updateSideFade();
+    if (reduceMotionMq.matches) {
+      stopEnterIn();
+      return;
     }
-    replayListIn();
+    // Restart page + list entrances in one pass: reset animations, flush the
+    // layout once instead of forcing a reflow per element, then play.
+    var els = document.querySelectorAll('.shell, .top');
+    for (var i = 0; i < els.length; i++) els[i].style.animation = 'none';
+    stopEnterIn();
+    void document.body.offsetWidth;
+    for (var j = 0; j < els.length; j++) els[j].style.animation = '';
+    replayListIn(true);
   };
+
+  prepData();
+  buildDates();
   render();
+  updateSideFade();
 })();
 </script>
 </body>

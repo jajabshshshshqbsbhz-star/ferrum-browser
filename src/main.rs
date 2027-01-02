@@ -5600,14 +5600,26 @@ fn downloads_data() -> (String, usize) {
         if n > 0 {
             data.push(',');
         }
-        let exists = !path.is_empty() && std::path::Path::new(&path).exists();
+        // one metadata call gives existence + size for the page's stats and
+        // "on disk" rows (was a separate exists() stat)
+        let meta = if path.is_empty() {
+            None
+        } else {
+            std::fs::metadata(&path).ok()
+        };
+        let exists = meta.as_ref().is_some_and(|m| m.is_file());
+        let size = if exists {
+            meta.map(|m| m.len()).unwrap_or(0)
+        } else {
+            0
+        };
         let _ = write!(data, "{{\"ts\":{},\"n\":\"", ts);
         push_json_str(&mut data, &name);
         data.push_str("\",\"p\":\"");
         push_json_str(&mut data, &path);
         data.push_str("\",\"u\":\"");
         push_json_str(&mut data, &url);
-        data.push_str("\",\"ok\":");
+        let _ = write!(data, "\",\"sz\":{},\"ok\":", size);
         data.push_str(if exists { "true" } else { "false" });
         data.push('}');
         n += 1;
