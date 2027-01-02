@@ -388,6 +388,8 @@
   .empty .ring svg { width: 26px; height: 26px; fill: none; stroke: var(--oxide); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .empty .big { font-size: 15px; color: var(--bone); font-weight: 500; margin-bottom: 4px; }
   .empty .small { font-size: 12.5px; color: var(--muted); }
+  .empty .btn { margin-top: 14px; }
+  .empty .btn[hidden] { display: none; }
 
   /* floating back-to-top (same family as Settings): shows once the list is
      scrolled past the header, so long histories/download lists climb back
@@ -471,6 +473,7 @@
       </div>
       <div class="big" id="emptyTitle">Nothing here yet</div>
       <div class="small" id="emptyText">Pages you visit will show up here.</div>
+      <button class="btn" id="emptyAct" type="button" hidden></button>
     </div>
 
     <div id="list"></div>
@@ -600,6 +603,7 @@
   var empty = document.getElementById('empty');
   var emptyTitle = document.getElementById('emptyTitle');
   var emptyText = document.getElementById('emptyText');
+  var emptyAct = document.getElementById('emptyAct');
   var shownCount = document.getElementById('shownCount');
   var shownWord = document.getElementById('shownWord');
   var shownRest = document.getElementById('shownRest');
@@ -919,6 +923,7 @@
     empty.classList.toggle('busy', !groups.length && pending);
     if (!groups.length) {
       empty.classList.add('show');
+      if (emptyAct) emptyAct.hidden = true;
       if (pending) {
         emptyTitle.textContent = 'Loading your history…';
         emptyText.textContent = 'Gathering the pages saved on this PC.';
@@ -928,12 +933,15 @@
       } else if (q) {
         emptyTitle.textContent = 'No history matches “' + state.q.trim() + '”';
         emptyText.textContent = 'Try a different search, or pick another day.';
+        if (emptyAct) { emptyAct.textContent = 'Clear search'; emptyAct.dataset.act = 'clear'; emptyAct.hidden = false; }
       } else {
         emptyTitle.textContent = 'No history for this day';
         emptyText.textContent = 'Pick another day, or All history.';
+        if (emptyAct) { emptyAct.textContent = 'Show all history'; emptyAct.dataset.act = 'day'; emptyAct.hidden = false; }
       }
     } else {
       empty.classList.remove('show');
+      if (emptyAct) emptyAct.hidden = true;
     }
   }
 
@@ -1017,6 +1025,12 @@
     // group already left the DOM with their card)
     for (var gr = 0; gr < gone.length; gr++) collapseRow(gone[gr]);
     curGroup = groups.length ? groups[groups.length - 1] : null;
+    var counts = {};
+    for (var j = 0; j < DATA.length; j++) counts[DATA[j]._k] = (counts[DATA[j]._k] || 0) + 1;
+    // if the selected day has no entries left, fall back to All history
+    // BEFORE recomputing matches - otherwise the list stays empty ("No history
+    // for this day") while the sidebar already highlights All history
+    if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
     // the surviving rows are exactly the first `live` matches of the new
     // list (removal never reorders), so the window keeps its position
     computeMatches();
@@ -1028,8 +1042,6 @@
     } else {
       paintShowMore();
     }
-    var counts = {};
-    for (var j = 0; j < DATA.length; j++) counts[DATA[j]._k] = (counts[DATA[j]._k] || 0) + 1;
     var items = dates.children;
     for (var ii = items.length - 1; ii >= 0; ii--) {
       var day = items[ii].dataset ? items[ii].dataset.day : null;
@@ -1042,8 +1054,6 @@
     cntAll.textContent = DATA.length;
     clearBtn.style.display = DATA.length ? '' : 'none';
     if (byDateLbl) byDateLbl.style.display = dates.children.length ? '' : 'none';
-    // if the selected day has no entries left, fall back to All history
-    if (state.day !== 'all' && !counts[state.day]) state.day = 'all';
     refreshMeta();
   }
 
@@ -1070,6 +1080,18 @@
     syncClear();
     q.focus();
     applyFilter();
+  };
+  if (emptyAct) emptyAct.onclick = function () {
+    if (emptyAct.dataset.act === 'clear') {
+      q.value = '';
+      state.q = '';
+      syncClear();
+      applyFilter();
+      q.focus();
+    } else {
+      state.day = 'all';
+      applyFilter();
+    }
   };
   var filterRaf = 0;
   q.addEventListener('input', function (e) {

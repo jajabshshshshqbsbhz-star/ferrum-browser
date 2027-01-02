@@ -438,6 +438,7 @@
         <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
         Open Downloads folder
       </button>
+      <button class="btn" id="emptyAct" type="button" hidden></button>
     </div>
 
     <div id="list"></div>
@@ -491,6 +492,7 @@
   var emptyBig = document.getElementById('emptyBig');
   var emptySmall = document.getElementById('emptySmall');
   var emptyOpen = document.getElementById('emptyOpen');
+  var emptyAct = document.getElementById('emptyAct');
   if (emptyOpen) emptyOpen.onclick = function () { send('dlfile|openfolder'); };
   var shownCount = document.getElementById('shownCount');
   var shownWord = document.getElementById('shownWord');
@@ -511,6 +513,18 @@
     syncClear();
     q.focus();
     render();
+  };
+  if (emptyAct) emptyAct.onclick = function () {
+    if (emptyAct.dataset.act === 'clear') {
+      q.value = '';
+      state.q = '';
+      syncClear();
+      render();
+      q.focus();
+    } else {
+      state.day = 'all';
+      render();
+    }
   };
   var enterInTimer = 0;
 
@@ -774,10 +788,12 @@
         emptySmall.textContent = 'Checking the files saved in your Downloads folder.';
         empty.classList.add('busy');
         if (emptyOpen) emptyOpen.hidden = true;
+        if (emptyAct) emptyAct.hidden = true;
       } else {
         emptyBig.textContent = 'No downloads yet';
         emptySmall.textContent = "Files you download with Ferrum show up here - they're saved to your Downloads folder.";
         if (emptyOpen) emptyOpen.hidden = false;
+        if (emptyAct) emptyAct.hidden = true;
       }
       empty.classList.add('show');
       return;
@@ -786,6 +802,11 @@
       emptyBig.textContent = 'No matches';
       emptySmall.textContent = qv ? 'Nothing matches "' + state.q.trim() + '".' : 'No downloads for this day.';
       if (emptyOpen) emptyOpen.hidden = true;
+      if (emptyAct) {
+        emptyAct.textContent = qv ? 'Clear search' : 'Show all files';
+        emptyAct.dataset.act = qv ? 'clear' : 'day';
+        emptyAct.hidden = false;
+      }
       empty.classList.add('show');
       return;
     }
