@@ -581,11 +581,13 @@
   /* one oxide underline pill for the whole strip, tucked inside the active
      tab's foot: it glides and stretches between tabs when the active one
      changes (positioned by updateTabInd in JS) */
+  /* slim underline flush with the tab's bottom edge (2 px, no bloom): the old
+     fat glowing pill sat higher and its left end crossed the favicon tile */
   .tab-ind {
-    position: absolute; left: 0; bottom: 2px; height: 3px; width: 0;
-    border-radius: 99px;
-    background: linear-gradient(90deg, var(--oxide), var(--oxide-hi) 50%, var(--oxide));
-    box-shadow: 0 0 8px rgba(201,107,74,.75), 0 0 16px rgba(201,107,74,.28);
+    position: absolute; left: 0; bottom: 0; height: 2px; width: 0;
+    border-radius: 2px;
+    background: linear-gradient(90deg, rgba(201,107,74,.82), var(--oxide-hi) 50%, rgba(201,107,74,.82));
+    box-shadow: 0 0 5px rgba(201,107,74,.42);
     opacity: 0; pointer-events: none;
     transition: transform .3s var(--ease-dec), width .3s var(--ease-dec), opacity .2s var(--ease-std);
     will-change: transform;
