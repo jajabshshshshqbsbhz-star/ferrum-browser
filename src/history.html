@@ -168,16 +168,21 @@
     background: linear-gradient(90deg, rgba(201,107,74,.17), rgba(201,107,74,.03));
     box-shadow: inset 0 0 0 1px rgba(201,107,74,.18), 0 0 18px rgba(201,107,74,.08);
   }
-  .side .item.active::before {
+  /* active accent bar: grows out of the middle / softens back on the way out
+     (transform + opacity only - same micro-animation as the list rows) */
+  .side .item::before {
     content: ''; position: absolute; left: 0; top: 8px; bottom: 8px; width: 2px;
     border-radius: 1px; background: linear-gradient(180deg, var(--oxide-hi), var(--oxide));
     box-shadow: 0 0 8px rgba(201,107,74,.7), 0 0 16px rgba(201,107,74,.35);
+    opacity: 0; transform: scaleY(.35);
+    transition: transform .28s var(--ease-dec), opacity .2s var(--ease-std);
   }
+  .side .item.active::before { opacity: 1; transform: scaleY(1); }
   .side .item.active svg { stroke: var(--oxide-hi); }
+  .side .item .cnt { transition: color .16s var(--ease), opacity .16s var(--ease); }
   .side .item.active .cnt { color: var(--oxide-hi); opacity: 1; }
   .side .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--line); flex: none; margin: 0 5px; transition: background .16s var(--ease), box-shadow .16s var(--ease); }
   .side .item:hover .dot { background: var(--oxide-dim); }
-  .side .item.active .dot { background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); }
   .side .item.active .dot { background: var(--oxide); box-shadow: 0 0 6px rgba(201,107,74,.8); }
   /* sidebar rows are real buttons so they can be reached and picked with the keyboard */
   button.side-item { width: 100%; text-align: left; font: inherit; font-size: 13px; }
@@ -583,6 +588,7 @@
   var rendered = 0;         // matched entries currently in the DOM
   var curGroup = null;      // group receiving rows across chunk boundaries
   var listSentinel = null;  // the "show more" row (also the scroll observer's target)
+  var enterInTimer = 0;     // ends the entrance stagger after it has played out
   var pending = {{PENDING}}; // no data yet (the sheet pushes it from a worker)
   var moreObs = 'IntersectionObserver' in window
     ? new IntersectionObserver(function (entries) {
@@ -770,6 +776,13 @@
   // exactly like every other browser's history search.
   function rebuildRows() {
     computeMatches();
+    // Every filter / search change replaces the list: drop any running
+    // entrance stagger first. Leaving #list.enter-in on meant freshly built
+    // result cards inherited the stagger (up to .27 s delays) while typing
+    // during the first moment after the sheet opened - filtering must stay
+    // instant. Replays only happen explicitly (sheet show / fresh data).
+    if (enterInTimer) { clearTimeout(enterInTimer); enterInTimer = 0; }
+    list.classList.remove('enter-in');
     groups = [];
     curGroup = null;
     list.textContent = '';
@@ -1071,15 +1084,19 @@
   };
 
   // ---- embedded sheet-shell hooks: data refresh, reset, entrance replay ----
-  var enterInTimer = 0;
-  function replayListIn() {
+  function replayListIn(alreadyFlushed) {
+    if (reduceMotionMq.matches) return;
     var l = document.getElementById('list');
     if (!l || !l.children.length) return;
     l.classList.remove('enter-in');
-    void l.offsetWidth;
+    if (!alreadyFlushed) void l.offsetWidth;
     l.classList.add('enter-in');
     clearTimeout(enterInTimer);
-    enterInTimer = setTimeout(function () { l.classList.remove('enter-in'); }, 900);
+    // longest stagger delay (.27 s) + animation (.36 s) = .63 s
+    enterInTimer = setTimeout(function () {
+      enterInTimer = 0;
+      l.classList.remove('enter-in');
+    }, 760);
   }
   window.__fePageSetData = function (arr) {
     DATA = arr || [];
@@ -1098,14 +1115,21 @@
     updateSideFade();
   };
   window.__fePageEnter = function () {
-    var els = document.querySelectorAll('.shell, .top');
-    for (var i = 0; i < els.length; i++) {
-      els[i].style.animation = 'none';
-      void els[i].offsetWidth;
-      els[i].style.animation = '';
-    }
     updateSideFade();
-    replayListIn();
+    if (reduceMotionMq.matches) {
+      if (enterInTimer) { clearTimeout(enterInTimer); enterInTimer = 0; }
+      list.classList.remove('enter-in');
+      return;
+    }
+    // Restart the page + list entrances in one pass: reset every animation
+    // first, flush the layout once (it used to force three separate reflows),
+    // then switch them back on - the freshly added .enter-in plays right away.
+    var els = document.querySelectorAll('.shell, .top');
+    for (var i = 0; i < els.length; i++) els[i].style.animation = 'none';
+    list.classList.remove('enter-in');
+    void document.body.offsetWidth;
+    for (var j = 0; j < els.length; j++) els[j].style.animation = '';
+    replayListIn(true);
   };
 
   buildAll();
