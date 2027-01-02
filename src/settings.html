@@ -312,7 +312,9 @@
   .row:hover .t { color: #fff; }
   .row .s { font-size: 12.5px; color: var(--muted); line-height: 1.5; margin-top: 2px; max-width: 580px; transition: color .16s var(--ease-std); }
   .row:hover .s { color: #aab2ba; }
-  .row .ctl { flex: none; display: flex; align-items: center; gap: 11px; }
+  /* capped at 55% and allowed to wrap so wide controls (the shortcut pills,
+     segmented pickers) never squeeze a row's description into a sliver */
+  .row .ctl { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 11px; max-width: 55%; }
   .ctl .state {
     font-family: Consolas, "Cascadia Mono", monospace; font-size: 10.5px; letter-spacing: .8px;
     text-transform: uppercase; color: var(--muted); min-width: 26px; text-align: right;
@@ -529,6 +531,74 @@
     0% { transform: translate(-50%, -50%) scale(0); opacity: .24; }
     65% { opacity: .1; }
     100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
+  }
+
+  /* squeezed sheet (Fe Control panel open, a tiny window, or the compact
+     single-column layout of a small window): each row stacks its control under
+     the text (no more one-word columns), and buttons, pills and the cookie
+     filter wrap instead of clipping */
+  @media (max-width: 560px) {
+    .shell { padding: 14px 16px 56px; gap: 12px; }
+    .page-title { margin: 2px 2px 14px; }
+    .page-title h1 { font-size: 24px; }
+    .page-title p { font-size: 12.5px; }
+    .sec { margin-bottom: 24px; }
+    .sec .head { gap: 9px; margin: 0 2px 9px; }
+    .sec h2 { font-size: 17px; }
+    .row { flex-direction: column; align-items: stretch; gap: 9px; padding: 12px 13px; }
+    .row .ctl { max-width: none; flex-wrap: wrap; justify-content: flex-start; }
+    .row .s { line-height: 1.45; overflow-wrap: anywhere; }
+    .row .ctl .btn { max-width: 100%; height: auto; min-height: 34px; padding: 7px 11px; white-space: normal; line-height: 1.2; }
+    .pillstat { white-space: normal; text-align: left; border-radius: 12px; max-width: 100%; }
+    .segbtn { padding: 0 10px; }
+    .ck-top { flex-wrap: wrap; row-gap: 8px; }
+    .ck-row { gap: 8px; padding: 7px 10px; }
+    .hero { gap: 14px; padding: 16px 13px; }
+    .hero .mark { width: 46px; height: 46px; border-radius: 11px; font-size: 23px; }
+    .foot { margin-top: 10px; }
+  }
+  /* ultra-narrow sheet (Fe Control open on a small window): drop the wordmark,
+     stretch controls to the full row and swap the sliding segmented pill for a
+     wrapped, directly highlighted pick so every option stays on-screen */
+  @media (max-width: 300px) {
+    .top { gap: 8px; padding: 10px 10px 9px; }
+    .brand { display: none; }
+    .search { padding: 0 10px; height: 34px; }
+    .search input { font-size: 12px; }
+    .sheetx { width: 30px; height: 30px; }
+    .shell { padding: 12px 10px 52px; gap: 10px; }
+    .page-title h1 { font-size: 22px; }
+    .pt-row { gap: 8px; }
+    .autosave { height: 24px; padding: 0 9px; font-size: 9.5px; }
+    .sec { margin-bottom: 20px; }
+    .sec h2 { font-size: 16px; }
+    .sec .kicker { display: none; }
+    .hicon { width: 26px; height: 26px; border-radius: 8px; }
+    .row { padding: 11px; gap: 8px; }
+    .row .t { font-size: 13.5px; }
+    .row .s { font-size: 12px; }
+    .row .ctl { gap: 9px; }
+    .row .ctl .btn { width: 100%; justify-content: center; }
+    .pillact { display: block; width: 100%; white-space: normal; text-align: center; line-height: 1.35; padding: 5px 8px; }
+    .seg { flex-wrap: wrap; width: 100%; }
+    .seg-ind { display: none; }
+    .segbtn { flex: 1 1 auto; }
+    .segbtn.on {
+      color: var(--bone);
+      background: linear-gradient(180deg, rgba(201,107,74,.4), rgba(201,107,74,.2));
+      border-color: var(--oxide-dim);
+      box-shadow: 0 0 12px rgba(201,107,74,.24), inset 0 1px 0 rgba(255,255,255,.1);
+    }
+    .ckbox { margin: 2px 4px 8px; }
+    .ck-top { padding: 9px; gap: 8px; }
+    .ck-search { flex: 1 1 100%; }
+    .ck-total { flex: 1 1 100%; white-space: normal; line-height: 1.35; }
+    .ck-row { flex-wrap: wrap; gap: 6px; padding: 7px 8px; }
+    .ck-site { flex: 1 1 60px; }
+    .ck-n { display: none; }
+    .hero { flex-direction: column; align-items: flex-start; gap: 10px; padding: 14px 11px; }
+    .empty { padding: 34px 8px 40px; }
+    .totop { right: 12px; bottom: 12px; width: 34px; height: 34px; }
   }
 </style>
 </head>

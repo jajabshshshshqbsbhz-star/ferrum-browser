@@ -423,6 +423,47 @@
     65% { opacity: .1; }
     100% { transform: translate(-50%, -50%) scale(1); opacity: 0; }
   }
+
+  /* squeezed sheet (Fe Control panel open, or a tiny window): stack the page
+     head, wrap day headers and tighten the gutters so the clear button and
+     date counts never clip sideways */
+  @media (max-width: 420px) {
+    .shell { padding: 14px 16px 64px; gap: 12px; }
+    .pagehead { flex-direction: column; align-items: flex-start; gap: 10px; }
+    .pagehead h1 { font-size: 24px; }
+    .ghead { flex-wrap: wrap; row-gap: 2px; }
+    .hit { gap: 10px; padding: 10px 10px 10px 12px; }
+    .foot { margin-top: 22px; }
+  }
+  /* ultra-narrow sheet (Fe Control open on a small window): drop the wordmark
+     from the top bar and let the clear / empty-state buttons wrap at full
+     width so every control stays inside the frame */
+  @media (max-width: 300px) {
+    .top { gap: 8px; padding: 10px 10px 9px; }
+    .brand { display: none; }
+    .search { padding: 0 10px; height: 34px; }
+    .search input { font-size: 12px; }
+    .sheetx { width: 30px; height: 30px; }
+    .shell { padding: 12px 10px 56px; gap: 10px; }
+    .side .item { padding: 6px 10px; }
+    .pagehead { margin: 0 2px 14px; gap: 8px; }
+    .pagehead h1 { font-size: 22px; }
+    .pagehead .sub { font-size: 11px; }
+    .pagehead .btn { width: 100%; height: auto; min-height: 34px; padding: 7px 10px; white-space: normal; line-height: 1.2; justify-content: center; }
+    .ghead { gap: 2px 8px; margin: 18px 2px 8px; }
+    .ghead .gl { font-size: 13.5px; }
+    .ghead .gd { font-size: 11px; }
+    .hit { gap: 8px; padding: 9px 8px 9px 9px; }
+    .fav { width: 22px; height: 22px; border-radius: 6px; }
+    .hit .rm { width: 24px; height: 24px; }
+    .hit .t { font-size: 12.5px; }
+    .hit .s { font-size: 10.5px; }
+    .empty { padding: 26px 8px 30px; }
+    .empty .ring { width: 50px; height: 50px; margin-bottom: 12px; }
+    .empty .btn { height: auto; min-height: 34px; padding: 7px 10px; white-space: normal; line-height: 1.2; justify-content: center; }
+    .totop { right: 12px; bottom: 12px; width: 34px; height: 34px; }
+    .foot { display: none; } /* the stored-at path can't wrap in this width */
+  }
 </style>
 </head>
 <body>
