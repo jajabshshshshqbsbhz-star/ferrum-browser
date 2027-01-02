@@ -35,6 +35,8 @@
      animation and no filter pass - painted once as plain gradients. */
   body {
     background:
+      radial-gradient(760px 200px at 84% -80px, rgba(86,126,178,.34) 0%, rgba(86,126,178,.12) 46%, transparent 76%),
+      radial-gradient(560px 190px at 20% -90px, rgba(226,122,84,.30) 0%, rgba(201,107,74,.10) 48%, transparent 74%),
       radial-gradient(300px 280px at 22px 190px, rgba(226,122,84,.46) 0%, rgba(201,107,74,.16) 42%, transparent 74%),
       radial-gradient(330px 320px at 16px 88%, rgba(80,126,186,.46) 0%, rgba(80,126,186,.15) 44%, transparent 76%),
       radial-gradient(240px 220px at 30px 56%, rgba(232,151,122,.14) 0%, transparent 72%),
@@ -170,26 +172,38 @@
   /* ---------- corner: Fe cell ---------- */
   .corner {
     grid-area: 1 / 1 / 3 / 2;
-    display: flex; align-items: flex-start; justify-content: center; padding-top: 5px;
-    /* translucent glass cap: same ramp as the toolbar -> tab strip, now
-       see-through so the page glow behind tints the whole top chrome */
-    background: linear-gradient(180deg, rgba(30,36,44,.74) 0%, rgba(21,26,32,.66) 62%, rgba(14,17,22,.62) 100%);
-    box-shadow: inset -1px 0 0 rgba(255,240,230,.05), inset 0 1px 0 rgba(255,240,230,.09);
+    display: flex; align-items: flex-start; justify-content: center; padding-top: 3px;
+    /* Apple-style frosted glass cap: blurred, saturated backdrop under a light
+       specular film; the Home glow (or the warm/slate stage) blurs through */
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.025) 34%, rgba(255,255,255,.01) 72%, rgba(255,255,255,.05) 100%),
+      linear-gradient(180deg, rgba(31,37,47,.52) 0%, rgba(20,25,32,.48) 62%, rgba(14,17,22,.50) 100%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%) brightness(1.08);
+    backdrop-filter: blur(22px) saturate(170%) brightness(1.08);
+    box-shadow: inset -1px 0 0 rgba(255,255,255,.10), inset 0 1px 0 rgba(255,255,255,.22);
     /* window dragging is handled in JS below (send('win|drag')): CSS
        -webkit-app-region: drag made WebView2 recompute the window drag regions
        on every tab / button animation, stalling input for 150-500 ms */
   }
   .cell {
-    /* 38px wide: the same width as the glass rail capsule below it, so the
+    /* 40px wide: the same width as the glass rail capsule below it, so the
        left column reads as one aligned strip */
-    width: 38px; height: 38px;
-    border: 1px solid rgba(255,240,230,.12); border-radius: 10px;
-    /* translucent glass cap, same family as the rail capsule below: the page
-       glow behind the top bar tints the Fe tile too */
+    width: 40px; height: 40px;
+    border: 1px solid rgba(255,255,255,.20); border-radius: 12px;
+    /* Apple-style glass tile, same family as the rail capsule below */
     background:
-      radial-gradient(110% 60% at 30% 0%, rgba(255,240,230,.14), transparent 72%),
-      linear-gradient(180deg, rgba(40,46,56,.58) 0%, rgba(24,28,35,.50) 56%, rgba(15,18,23,.52) 100%);
-    box-shadow: inset 0 1px 0 rgba(255,240,230,.20), inset 0 -1px 0 rgba(0,0,0,.22), 0 2px 8px rgba(0,0,0,.28);
+      radial-gradient(120% 60% at 30% 0%, rgba(255,255,255,.28), transparent 72%),
+      linear-gradient(180deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.03) 46%, rgba(255,255,255,.02) 70%, rgba(255,255,255,.08) 100%),
+      linear-gradient(180deg, rgba(34,40,50,.34) 0%, rgba(14,17,22,.40) 100%);
+    -webkit-backdrop-filter: blur(20px) saturate(170%) brightness(1.1);
+    backdrop-filter: blur(20px) saturate(170%) brightness(1.1);
+    box-shadow:
+      inset 0 1px 0 rgba(255,255,255,.46),
+      inset 0 -1px 0 rgba(255,255,255,.08),
+      inset 1px 0 0 rgba(255,255,255,.12),
+      inset -1px 0 0 rgba(255,255,255,.16),
+      0 4px 14px rgba(0,0,0,.34),
+      0 1px 3px rgba(0,0,0,.26);
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
     cursor: pointer;
     transition: border-color .2s var(--ease-std), box-shadow .2s var(--ease-std), transform .3s var(--ease-spring);
@@ -205,7 +219,7 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.93); transition-duration: .05s; }
-  .cell .sym { font-weight: 700; font-size: 15px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
+  .cell .sym { font-weight: 700; font-size: 16px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
   .cell:hover .sym { transform: scale(1.12); }
   .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
 
@@ -214,8 +228,12 @@
     grid-area: 1 / 2;
     display: flex; align-items: center; gap: 7px; height: 100%;
     padding: 0 0 0 7px;
-    background: linear-gradient(180deg, rgba(30,36,44,.74) 0%, rgba(22,27,34,.66) 55%, rgba(17,21,27,.62) 100%);
-    box-shadow: inset 0 1px 0 rgba(255,240,230,.09);
+    background:
+      linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.025) 38%, rgba(255,255,255,.01) 70%, rgba(255,255,255,.04) 100%),
+      linear-gradient(180deg, rgba(32,38,48,.54) 0%, rgba(21,26,33,.50) 55%, rgba(15,19,25,.48) 100%);
+    -webkit-backdrop-filter: blur(22px) saturate(170%) brightness(1.08);
+    backdrop-filter: blur(22px) saturate(170%) brightness(1.08);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.20), inset 0 -1px 0 rgba(255,255,255,.04);
     min-width: 0; /* let the 1fr grid column actually constrain the toolbar */
   }
 
@@ -478,13 +496,17 @@
     grid-area: 2 / 2;
     display: flex; align-items: center; gap: 5px;
     padding: 0 6px;
-    /* translucent glass strip continuing the toolbar's ramp, with a faint
-       oxide whisper on the left and a warm hairline along the seam */
+    /* Apple-style frosted glass strip behind the tabs: blurred, saturated
+       backdrop under a bright specular film and a faint oxide whisper */
     background:
-      radial-gradient(320px 46px at 2% 0%, rgba(201,107,74,.07), transparent 72%),
-      linear-gradient(180deg, rgba(19,23,29,.56) 0%, rgba(12,15,19,.62) 100%);
-    box-shadow: inset 0 1px 0 rgba(255,240,230,.035);
-    border-bottom: 1px solid rgba(255,240,230,.07);
+      radial-gradient(420px 60px at 10% -20%, rgba(255,255,255,.16), transparent 72%),
+      radial-gradient(320px 46px at 2% 0%, rgba(201,107,74,.10), transparent 72%),
+      linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,.03) 42%, rgba(255,255,255,.015) 74%, rgba(255,255,255,.06) 100%),
+      linear-gradient(180deg, rgba(35,41,51,.42) 0%, rgba(18,22,29,.50) 100%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.10);
+    backdrop-filter: blur(26px) saturate(190%) brightness(1.10);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.22), inset 0 -1px 0 rgba(255,255,255,.06);
+    border-bottom: 1px solid rgba(255,255,255,.10);
     overflow: hidden;
   }
   /* the tab row: tabs + the + button scroll together as one row, with the +
@@ -662,37 +684,33 @@
   }
   .newtab:active { transform: scale(.92); transition-duration: .05s; }
 
-  /* ---------- left rail: floating liquid-glass capsule ---------- */
+  /* ---------- left rail: floating Apple liquid-glass capsule ---------- */
   .rail {
     grid-area: 3 / 1;
     display: flex; flex-direction: column; align-items: center;
-    /* same 38px column as the Fe tile above (3px side margins), floating a
-       touch closer to the tab strip and the bottom edge */
-    margin: 6px 3px 7px 3px;
+    /* 40px capsule in the 44px column (2px side margins), matching the Fe
+       tile above; floats a touch closer to the tab strip and bottom edge */
+    margin: 6px 2px 7px 2px;
     padding: 9px 0 9px; gap: 5px;
-    border-radius: 19px;
-    border: 1px solid rgba(255,236,222,.07);
-    /* Glass that melts into the page behind it (no backdrop-filter pass):
-       the tint is almost clear so the Home shader - or the warm ember / slate
-       stage off-Home - carries the colour; only a whisper of warm-white
-       specular on the top arc and right rim, plus a faint grain. */
+    border-radius: 20px;
+    border: 1px solid rgba(255,255,255,.18);
+    /* Apple-style liquid glass: a frosted, saturated blur of the Home glow or
+       the warm/slate stage behind, under a bright specular sheen and crisp
+       white rims (no grain pass) so the icons sit inside a proper glass pill */
     background:
-      radial-gradient(110% 16% at 34% 0%, rgba(255,236,222,.14), transparent 70%),
-      linear-gradient(90deg, rgba(255,236,222,.05) 0%, rgba(255,236,222,0) 7%, rgba(255,236,222,0) 70%, rgba(255,236,222,.06) 86%, rgba(255,236,222,.20) 100%),
-      linear-gradient(180deg, rgba(255,236,222,.05) 0%, rgba(255,236,222,0) 5%, rgba(255,236,222,0) 93%, rgba(255,236,222,.04) 100%),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.02'/%3E%3C/svg%3E"),
-      linear-gradient(180deg, rgba(24,20,18,.16) 0%, rgba(14,12,11,.03) 45%, rgba(8,7,7,.14) 100%);
-    background-size: auto, auto, auto, 120px 120px, auto;
-    background-repeat: no-repeat, no-repeat, no-repeat, repeat, no-repeat;
+      radial-gradient(120% 26% at 32% 0%, rgba(255,255,255,.34), transparent 72%),
+      linear-gradient(180deg, rgba(255,255,255,.20) 0%, rgba(255,255,255,.06) 14%, rgba(255,255,255,.02) 40%, rgba(255,255,255,.025) 76%, rgba(255,255,255,.10) 100%),
+      linear-gradient(180deg, rgba(30,35,45,.30) 0%, rgba(15,17,23,.36) 100%);
+    -webkit-backdrop-filter: blur(26px) saturate(190%) brightness(1.12);
+    backdrop-filter: blur(26px) saturate(190%) brightness(1.12);
     box-shadow:
-      inset 0 1px 0 rgba(255,236,222,.16),
-      inset 0 -1px 0 rgba(255,236,222,.05),
-      inset 1px 0 0 rgba(255,236,222,.05),
-      inset -1px 0 0 rgba(255,236,222,.07),
-      inset 0 0 16px rgba(255,236,222,.015),
-      inset 0 -16px 20px -16px rgba(0,0,0,.22),
-      0 4px 14px rgba(0,0,0,.22),
-      0 1px 3px rgba(0,0,0,.20);
+      inset 0 1px 0 rgba(255,255,255,.48),
+      inset 0 -1px 0 rgba(255,255,255,.10),
+      inset 1px 0 0 rgba(255,255,255,.16),
+      inset -1px 0 0 rgba(255,255,255,.22),
+      inset 0 0 22px rgba(255,255,255,.04),
+      0 8px 24px rgba(0,0,0,.38),
+      0 2px 6px rgba(0,0,0,.26);
     position: relative;
     overflow-y: auto; overflow-x: hidden;
     scrollbar-width: none;
@@ -701,13 +719,13 @@
   .rail-sites { display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .rail-spacer { flex: 1 1 auto; min-height: 6px; }
   .rail-sep {
-    flex: none; width: 20px; height: 1px; margin: 2px 0;
+    flex: none; width: 22px; height: 1px; margin: 2px 0;
     background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent);
   }
   .rail-utils { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .rail-sites button {
     --brand: #c96b4a; --glow: rgba(201,107,74,.5);
-    width: 30px; height: 30px; border-radius: 9px;
+    width: 32px; height: 32px; border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
     position: relative;
     background: transparent;
@@ -719,7 +737,7 @@
   }
   .rail-sites button:active { transform: scale(.93); }
   .rail .glyph {
-    width: 24px; height: 24px; border-radius: 7px;
+    width: 26px; height: 26px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.15), 0 2px 7px rgba(0,0,0,.42);
     transition: box-shadow .2s var(--ease), transform .18s var(--ease), filter .2s var(--ease);
@@ -730,8 +748,8 @@
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.2), 0 4px 12px rgba(0,0,0,.5), 0 0 16px var(--glow);
   }
   .rail-sites button:active .glyph { transform: scale(.95); }
-  .rail .glyph svg { width: 16px; height: 16px; display: block; stroke: none; }
-  .rail .glyph .wtxt { font: 700 14px Georgia, "Times New Roman", serif; color: #ecebe8; line-height: 1; transform: translateY(-1px); }
+  .rail .glyph svg { width: 17px; height: 17px; display: block; stroke: none; }
+  .rail .glyph .wtxt { font: 700 15px Georgia, "Times New Roman", serif; color: #ecebe8; line-height: 1; transform: translateY(-1px); }
   /* selection pill tucked inside the capsule's left rim (grows/shrinks) */
   .rail-sites button::after {
     content: ''; position: absolute; left: -3px; top: 50%; height: 0; width: 3px;
@@ -755,7 +773,7 @@
   .rail-sites button.active:hover .glyph { transform: scale(1.08); }
   /* pinned bottom utilities (History / Downloads sheets) */
   .rail-util {
-    width: 30px; height: 30px; border-radius: 9px; padding: 0;
+    width: 32px; height: 32px; border-radius: 10px; padding: 0;
     display: flex; align-items: center; justify-content: center;
     color: #aab1b9; overflow: hidden;
     background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02));
@@ -763,7 +781,7 @@
     box-shadow: inset 0 1px 0 rgba(255,240,230,.07), 0 1px 3px rgba(0,0,0,.18);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .2s var(--ease-spring);
   }
-  .rail-util svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-util svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .rail-util:hover { color: var(--bone); border-color: rgba(255,240,230,.18); background: rgba(255,255,255,.10); transform: translateY(-1px); }
   .rail-util:active { transform: scale(.93); }
   .rail-util.active {
@@ -804,7 +822,7 @@
   .rail-sites button.rail-drag .glyph { transform: scale(1.06); }
   body.rail-editing.rail-dragging, body.rail-editing.rail-dragging * { cursor: grabbing !important; }
   .rail-gap {
-    flex: none; width: 30px; height: 30px; border-radius: 9px;
+    flex: none; width: 32px; height: 32px; border-radius: 10px;
     border: 1px dashed rgba(255,240,230,.26); background: rgba(255,255,255,.03);
     box-shadow: inset 0 0 8px rgba(0,0,0,.18);
   }
