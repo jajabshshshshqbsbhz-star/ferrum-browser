@@ -386,8 +386,18 @@
     font: 12px Consolas, "Cascadia Mono", monospace; color: var(--bone);
   }
   .findbar input::placeholder { color: var(--muted); }
-  .findbar .fcount { flex: none; font: 11px Consolas, monospace; color: var(--muted); min-width: 44px; text-align: center; margin: 0 2px; padding: 1px 5px; border-radius: 5px; background: rgba(11,14,17,.55); border: 1px solid rgba(255,255,255,.05); white-space: nowrap; }
-  .findbar .fcount.warn { color: var(--warn); }
+  /* match count pill: fixed height (an empty inline span collapsed to a 4px
+     sliver that looked like a stray underline) and hidden until there is text */
+  .findbar .fcount {
+    flex: none; height: 18px; min-width: 34px; margin: 0 2px; padding: 0 7px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font: 11px Consolas, "Cascadia Mono", monospace; line-height: 1; color: #b6bdc5; white-space: nowrap;
+    border-radius: 6px; background: rgba(11,14,17,.6); border: 1px solid rgba(255,255,255,.07);
+    animation: fcountIn .18s var(--ease-dec) both;
+  }
+  .findbar .fcount:empty { display: none; }
+  .findbar .fcount.warn { color: var(--warn); border-color: rgba(224,120,104,.42); background: rgba(224,120,104,.12); }
+  @keyframes fcountIn { from { opacity: 0; transform: translateX(3px) scale(.94); } to { opacity: 1; transform: none; } }
   .findbar .fbtn { width: 22px; height: 20px; border-radius: 6px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
   .findbar .fbtn svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s var(--ease); }
   .findbar .fbtn:hover { background: var(--steel-hi); color: var(--bone); box-shadow: none; }
