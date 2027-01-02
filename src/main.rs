@@ -681,7 +681,10 @@ fn main() -> wry::Result<()> {
                     match cmd {
                         // open in a NEW visible tab (rail buttons, YouTube)
                         "newnav" => {
-                            let id = new_ghost_tab(&tabs_ch, if arg.is_empty() { None } else { Some(arg) });
+                            let id = new_ghost_tab(
+                                &tabs_ch,
+                                if arg.is_empty() { None } else { Some(arg) },
+                            );
                             let _ = proxy_ch.send_event(Msg::TabSwitch(id)).map_err(|_| ());
                         }
                         // Built-in pages (Settings / History / Downloads) are
@@ -775,7 +778,8 @@ fn main() -> wry::Result<()> {
                                     // the bead/Stop button with no load|0 to
                                     // clear it (stuck until the 15 s watchdog).
                                     if !unsafe { stop_webview(v) } {
-                                        let _ = v.evaluate_script("try { window.stop(); } catch (e) {}");
+                                        let _ = v
+                                            .evaluate_script("try { window.stop(); } catch (e) {}");
                                     }
                                 });
                             }
@@ -802,7 +806,13 @@ fn main() -> wry::Result<()> {
                                     let _ = v.evaluate_script(&format!(
                                         "window.__feFind && window.__feFind(\"{}\", {})",
                                         json_str(q),
-                                        if dir < 0 { -1 } else if dir > 0 { 1 } else { 0 }
+                                        if dir < 0 {
+                                            -1
+                                        } else if dir > 0 {
+                                            1
+                                        } else {
+                                            0
+                                        }
                                     ));
                                 }
                             }
@@ -821,25 +831,7 @@ fn main() -> wry::Result<()> {
                         "zoom" if sheet_ch.borrow().open => {}
                         "zoom" => zoom_active(&tabs_ch, chrome.as_deref(), arg),
                         // Star in the address bar: toggle bookmark for the active tab
-                        "bookmark" => {
-                            let active = tabs_ch.borrow().active;
-                            let info = tabs_ch
-                                .borrow()
-                                .tabs
-                                .iter()
-                                .find(|t| t.id == active)
-                                .map(|t| (t.url.clone(), t.title.clone()))
-                                .unwrap_or_default();
-                            if info.0.starts_with("http") {
-                                let on = toggle_bookmark(&info.0, &info.1);
-                                if let Some(c) = &chrome {
-                                    let _ = c.evaluate_script(&format!(
-                                        "window.ferrumBookmarkState && window.ferrumBookmarkState({})",
-                                        on
-                                    ));
-                                }
-                            }
-                        }
+                        "bookmark" => toggle_bookmark_active(&tabs_ch, chrome.as_deref()),
                         "tab" => {
                             let res: Result<(), ()> = if arg == "prewarm" {
                                 // hover / focus intent on the + button: build the
@@ -4249,6 +4241,36 @@ fn duplicate_active(tabs: &Shared<TabsState>, proxy: &tao::event_loop::EventLoop
     let _ = proxy.send_event(Msg::TabSwitch(id));
 }
 
+/// Only real web pages can be bookmarked (Home, the built-in sheets and the
+/// offline card's address are not http/https).
+fn can_bookmark(url: &str) -> bool {
+    url.starts_with("http://") || url.starts_with("https://")
+}
+
+/// Star click / Ctrl+D: toggle the bookmark for the active tab and light up
+/// (or dim) the address-bar star. No-op on Home and other non-web tabs.
+fn toggle_bookmark_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>) {
+    let (url, title) = {
+        let ts = tabs.borrow();
+        let active = ts.active;
+        ts.tabs
+            .iter()
+            .find(|t| t.id == active)
+            .map(|t| (t.url.clone(), t.title.clone()))
+            .unwrap_or_default()
+    };
+    if !can_bookmark(&url) {
+        return;
+    }
+    let on = toggle_bookmark(&url, &title);
+    if let Some(c) = chrome {
+        let _ = c.evaluate_script(&format!(
+            "window.ferrumBookmarkState && window.ferrumBookmarkState({})",
+            on
+        ));
+    }
+}
+
 /// Browser shortcuts relayed from a page / sheet (init_script keydown): run the
 /// common ones straight here instead of bouncing page -> shell -> chrome JS ->
 /// shell (two extra IPC hops before a new tab, close or switch takes effect).
@@ -4268,6 +4290,8 @@ fn run_shortcut(
             let _ = proxy.send_event(Msg::ReopenClosed);
         }
         "duplicate" => duplicate_active(tabs, proxy),
+        // Ctrl+D: same toggle as clicking the star in the address bar
+        "bookmark" => toggle_bookmark_active(tabs, chrome),
         "fullscreen" => {
             let _ = proxy.send_event(Msg::Fullscreen);
         }
@@ -4725,8 +4749,8 @@ fn offline_page_html(url: &str, status: i32) -> String {
 /// every event listener registered on the window. The context-menu guard, the
 /// key relay, Ctrl+wheel zoom, Esc relay and buttons are therefore installed
 /// again here, mirroring init.js so the offline card answers the keyboard like
-/// any other page: Ctrl+T/W/L/R/F/H/J, Ctrl+Tab, Ctrl+Shift+T/D, Ctrl +/-/0,
-/// F5, F11, Alt+Left/Right. Posts go through wry's `window.ipc` when present
+/// any other page: Ctrl+T/W/L/R/F/H/J, Ctrl+D, Ctrl+Tab, Ctrl+Shift+T/D,
+/// Ctrl +/-/0, F5, F11, Alt+Left/Right. Posts go through wry's `window.ipc` when present
 /// (it is on the error document) and fall back to WebView2's native bridge
 /// otherwise.
 fn offline_page_script(url: &str, status: i32) -> String {
@@ -4748,6 +4772,7 @@ else if(e.key==='F11'&&!mod)n='fullscreen';\
 else if(mod&&e.key==='Tab')n=e.shiftKey?'prevtab':'nexttab';\
 else if(mod&&e.shiftKey&&k==='t')n='reopen';\
 else if(mod&&e.shiftKey&&k==='d')n='duplicate';\
+else if(mod&&!e.shiftKey&&k==='d')n='bookmark';\
 else if(mod&&!e.shiftKey&&k==='t')n='newtab';\
 else if(mod&&!e.shiftKey&&k==='w')n='close';\
 else if(mod&&!e.shiftKey&&k==='l')n='locate';\
@@ -8004,6 +8029,7 @@ mod tests {
             "n='zoomin'",
             "n='zoomout'",
             "n='zoomreset'",
+            "n='bookmark'",
         ] {
             assert!(js.contains(key), "offline key relay missing {key}");
         }
@@ -8115,5 +8141,35 @@ mod tests {
         assert!(warn_flag_enabled_from(Some("on")));
         assert!(!warn_flag_enabled_from(Some("off")));
         assert!(!warn_flag_enabled_from(Some(" off \n")));
+    }
+
+    #[test]
+    fn ctrl_d_bookmarks_from_pages_chrome_sheets_and_the_offline_card() {
+        // Ctrl+D toggles the active tab's bookmark (same path as the star):
+        // relayed from focused web pages, handled by the chrome layer when the
+        // toolbar/address bar has focus, re-installed on the offline card and
+        // fired by the Settings Shortcuts pill. Ctrl+Shift+D stays Duplicate.
+        let init = include_str!("init.js");
+        assert!(init.contains("mod && e.shiftKey && k === 'd') name = 'duplicate'"));
+        assert!(init.contains("mod && !e.shiftKey && k === 'd') name = 'bookmark'"));
+        let chrome = include_str!("chrome.html");
+        assert!(chrome.contains("mod && !e.shiftKey && k === 'd') name = 'bookmark'"));
+        assert!(chrome.contains(
+            "case 'bookmark': if (star && !star.disabled) send('bookmark|toggle'); break;"
+        ));
+        assert!(chrome.contains("title=\"Bookmark this page (Ctrl+D)\""));
+        assert!(chrome.contains("'Remove bookmark (Ctrl+D)'"));
+        let offline = offline_page_script("http://example.com/", 12);
+        assert!(offline.contains("mod&&e.shiftKey&&k==='d')n='duplicate'"));
+        assert!(offline.contains("mod&&!e.shiftKey&&k==='d')n='bookmark'"));
+        let settings = include_str!("settings.html");
+        assert!(settings.contains("data-sc=\"bookmark\""));
+        // only real web pages can be bookmarked
+        assert!(can_bookmark("http://example.com/"));
+        assert!(can_bookmark("https://127.0.0.1:8080/x"));
+        assert!(!can_bookmark(""));
+        assert!(!can_bookmark("about:blank"));
+        assert!(!can_bookmark("file:///C:/x"));
+        assert!(!can_bookmark("javascript:alert(1)"));
     }
 }

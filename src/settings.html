@@ -939,12 +939,13 @@
         <div class="row">
           <div class="txt">
             <div class="t">Shortcuts</div>
-            <div class="s">F11 toggles borderless fullscreen over the taskbar. Ctrl+H opens History, Ctrl+J opens Downloads, Ctrl+Shift+D duplicates the tab. Esc stops a loading page.</div>
+            <div class="s">F11 toggles borderless fullscreen over the taskbar. Ctrl+H opens History, Ctrl+J opens Downloads, Ctrl+D bookmarks (or unbookmarks) the page, Ctrl+Shift+D duplicates the tab. Esc stops a loading page.</div>
           </div>
           <div class="ctl">
             <button class="pillstat pillact" type="button" data-sc="fullscreen" title="Toggle fullscreen"><b>F11</b> fullscreen</button>
             <button class="pillstat pillact" type="button" data-sc="history" title="Open History"><b>Ctrl+H</b> history</button>
             <button class="pillstat pillact" type="button" data-sc="downloads" title="Open Downloads"><b>Ctrl+J</b> downloads</button>
+            <button class="pillstat pillact" type="button" data-sc="bookmark" title="Bookmark this page (Ctrl+D)"><b>Ctrl+D</b> bookmark</button>
           </div>
         </div>
       </div>
@@ -1417,7 +1418,7 @@
     };
   }
   // Shortcuts row pills double as buttons: F11 fullscreen, Ctrl+H History,
-  // Ctrl+J Downloads (same actions the keys fire)
+  // Ctrl+J Downloads, Ctrl+D bookmark (same actions the keys fire)
   document.querySelectorAll('.pillact').forEach(function (b) {
     b.addEventListener('click', function () { send('shortcut|' + b.dataset.sc); });
   });

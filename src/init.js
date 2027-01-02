@@ -46,7 +46,8 @@
 
   // ---- browser shortcuts: work while a page has keyboard focus ----------
   // The chrome layer (ferrumShortcut) decides what each one does: Ctrl+T/W/L/
-  // R/F, Ctrl+Shift+T (reopen), Ctrl +/-/0 (zoom), Alt+Left/Right, F5.
+  // R/F/H/J, Ctrl+D (bookmark), Ctrl+Shift+T (reopen), Ctrl +/-/0 (zoom),
+  // Alt+Left/Right, F5, F11.
   window.addEventListener('keydown', function (e) {
     var mod = e.ctrlKey || e.metaKey;
     var k = (e.key || '').toLowerCase();
@@ -59,6 +60,7 @@
     else if (mod && e.key === 'Tab') name = e.shiftKey ? 'prevtab' : 'nexttab';
     else if (mod && e.shiftKey && k === 't') name = 'reopen';
     else if (mod && e.shiftKey && k === 'd') name = 'duplicate';
+    else if (mod && !e.shiftKey && k === 'd') name = 'bookmark';
     else if (mod && !e.shiftKey && k === 't') name = 'newtab';
     else if (mod && !e.shiftKey && k === 'w') name = 'close';
     else if (mod && !e.shiftKey && k === 'l') name = 'locate';

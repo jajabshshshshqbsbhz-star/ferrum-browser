@@ -1285,7 +1285,7 @@
       <div class="pill">
         <svg id="addrIcon" viewBox="0 0 24 24" data-kind="search"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
         <input id="addr" type="text" spellcheck="false" autocomplete="off" placeholder="Search Google or type a URL" aria-label="Address bar">
-        <button class="star" id="star" title="Bookmark this page" aria-label="Bookmark this page" aria-pressed="false" disabled>
+        <button class="star" id="star" title="Bookmark this page (Ctrl+D)" aria-label="Bookmark this page" aria-pressed="false" disabled>
           <svg viewBox="0 0 24 24"><path d="M12 3.6l2.6 5.3 5.9.9-4.3 4.1 1 5.9L12 17l-5.2 2.8 1-5.9-4.3-4.1 5.9-.9z"/></svg>
         </button>
       </div>
@@ -2149,6 +2149,7 @@
     else if (mod && e.key === 'Tab') name = e.shiftKey ? 'prevtab' : 'nexttab';
     else if (mod && e.shiftKey && k === 't') name = 'reopen';
     else if (mod && e.shiftKey && k === 'd') name = 'duplicate';
+    else if (mod && !e.shiftKey && k === 'd') name = 'bookmark';
     else if (mod && !e.shiftKey && k === 'l') name = 'locate';
     else if (mod && !e.shiftKey && k === 't') name = 'newtab';
     else if (mod && !e.shiftKey && k === 'w') name = 'close';
@@ -2813,7 +2814,7 @@
       star.classList.remove('on');
       starOn = false;
       if (star.getAttribute('aria-pressed') !== 'false') star.setAttribute('aria-pressed', 'false');
-      if (star.title !== 'Bookmark this page') star.title = 'Bookmark this page';
+      if (star.title !== 'Bookmark this page (Ctrl+D)') star.title = 'Bookmark this page (Ctrl+D)';
     }
   }
   window.ferrumBookmarkState = function (on) {
@@ -2821,7 +2822,7 @@
     starOn = !!on && !star.disabled;
     star.classList.toggle('on', starOn);
     star.setAttribute('aria-pressed', starOn ? 'true' : 'false');
-    if (!star.disabled) star.title = starOn ? 'Remove bookmark' : 'Bookmark this page';
+    if (!star.disabled) star.title = starOn ? 'Remove bookmark (Ctrl+D)' : 'Bookmark this page (Ctrl+D)';
     // YouTube-style pop when the page gets bookmarked
     if (starOn && !was) {
       star.classList.remove('pop');
@@ -2976,6 +2977,7 @@
       case 'newtab': send('tab|new'); break;
       case 'reopen': send('tab|reopen'); break;
       case 'duplicate': send('tab|duplicate'); break;
+      case 'bookmark': if (star && !star.disabled) send('bookmark|toggle'); break;
       case 'fullscreen': send('win|fullscreen'); break;
       case 'nexttab': cycleTab(1); break;
       case 'prevtab': cycleTab(-1); break;
