@@ -678,8 +678,15 @@ fn main() -> wry::Result<()> {
                         "stop" => {
                             if !sheet_ch.borrow().open {
                                 with_active(&tabs_ch, |v| {
-                                    let _ = v
-                                        .evaluate_script("try { window.stop(); } catch (e) {}");
+                                    // Native Stop aborts the pending navigation
+                                    // itself. window.stop() only halted the old
+                                    // document: a slow response still committed
+                                    // an empty page later, whose load|1 re-lit
+                                    // the bead/Stop button with no load|0 to
+                                    // clear it (stuck until the 15 s watchdog).
+                                    if !unsafe { stop_webview(v) } {
+                                        let _ = v.evaluate_script("try { window.stop(); } catch (e) {}");
+                                    }
                                 });
                             }
                         }
@@ -2097,6 +2104,22 @@ unsafe impl Send for SendJob {}
 unsafe fn use_wry_controller_close(v: &WebView) -> bool {
     use wry::WebViewExtWindows;
     unsafe { v.controller().Close().is_ok() }
+}
+
+/// Native WebView2 `Stop()` through wry's handle — cancels the in-flight
+/// navigation instead of merely halting the current document's parser. With
+/// `window.stop()` a slow server's response still committed an empty document
+/// seconds later; its init.js posted `load|1` and, because the aborted parse
+/// never fired DOMContentLoaded, no `load|0` followed (bead + Stop button
+/// stuck until the JS watchdog).
+unsafe fn stop_webview(v: &WebView) -> bool {
+    use wry::WebViewExtWindows;
+    unsafe {
+        v.controller()
+            .CoreWebView2()
+            .ok()
+            .is_some_and(|core| core.Stop().is_ok())
+    }
 }
 
 /// Drop the Job's kill-on-close flag so the WebView2 tree can shut down
