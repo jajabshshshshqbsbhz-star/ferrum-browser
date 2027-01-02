@@ -142,6 +142,9 @@
     transition: background .16s var(--ease), color .16s var(--ease), transform .26s var(--ease-spring);
   }
   .search .qclear[hidden] { display: none; }
+  /* pops in with a small spring the moment there is text to clear (same as Home) */
+  .search .qclear:not([hidden]) { animation: qcIn .24s var(--ease-spring); }
+  @keyframes qcIn { from { opacity: 0; transform: scale(.5); } }
   .search .qclear svg { width: 11px; height: 11px; margin: 0; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; }
   .search .qclear:hover { background: rgba(201,107,74,.28); color: #fff; transform: scale(1.08); }
   .search .qclear:active { transform: scale(.9); }

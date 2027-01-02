@@ -308,6 +308,9 @@
   #gauge:hover svg { transform: rotate(-10deg); }
   .win button svg { transition: transform .34s var(--ease-spring); }
   #wmax:hover svg { transform: scale(1.12); }
+  /* the maximize glyph swaps to Restore (and back) with a quick pop */
+  #wmaxicon.swap { animation: winSwap .26s var(--ease-spring); }
+  @keyframes winSwap { from { opacity: .2; transform: scale(.7); } to { opacity: 1; transform: none; } }
   #wclose:hover svg { transform: rotate(90deg) scale(1.06); }
 
   .center { flex: 1; display: flex; justify-content: flex-start; min-width: 0; }
@@ -658,11 +661,15 @@
   .tab .t-title {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     font-size: 12px; font-weight: 500; color: #8a929b;
+    position: relative; /* above the ::before active-card layer */
     transition: color .16s var(--ease);
   }
   .tab:hover .t-title { color: var(--bone); }
-  /* the one lit surface in the strip: warm oxide-tinted glass card */
-  .tab.active {
+  /* the one lit surface in the strip: warm oxide-tinted glass card. It sits on
+     ::before so it can fade in / out when the active tab changes (a gradient
+     on the tab itself could not tween and snapped between tabs) */
+  .tab::before {
+    content: ''; position: absolute; inset: 0; border-radius: 8px; pointer-events: none;
     background:
       radial-gradient(130% 170% at 50% 0%, rgba(232,151,122,.18), transparent 70%),
       linear-gradient(180deg, rgba(46,43,48,.70) 0%, rgba(25,26,31,.62) 100%);
@@ -671,7 +678,13 @@
       inset 0 1px 0 rgba(255,240,230,.17),
       0 2px 10px rgba(0,0,0,.30),
       0 0 20px rgba(201,107,74,.07);
+    opacity: 0; transition: opacity .22s var(--ease-std);
   }
+  .tab.active::before { opacity: 1; }
+  /* active keeps the lit card even while hovered (no grey hover wash) */
+  .tab.active, .tab.active:hover { background: transparent; box-shadow: none; }
+  /* the picked-up tab carries its own lifted gradient - drop the card layer */
+  .tab.dragging::before { display: none; }
   .tab.active .t-title { color: #f4efe9; font-weight: 600; }
   /* one oxide underline pill for the whole strip, tucked inside the active
      tab's foot: it glides and stretches between tabs when the active one
@@ -692,6 +705,7 @@
   body.tab-dragging .tab-ind { opacity: 0; }
   .tab .t-x {
     flex: none; width: 16px; height: 16px; border-radius: 50%;
+    position: relative; /* above the ::before active-card layer */
     display: flex; align-items: center; justify-content: center;
     color: var(--muted); opacity: 0;
     transition: opacity .16s var(--ease), background .16s var(--ease), color .16s var(--ease), transform .12s var(--ease);
@@ -2878,6 +2892,10 @@
       wmaxIconEl.innerHTML = restore
         ? '<rect x="5.5" y="8.5" width="9" height="9" rx="1"/><path d="M9 8.5V6.5a1 1 0 011-1h8a1 1 0 011 1v8a1 1 0 01-1 1h-2"/>'
         : '<rect x="7" y="7" width="10" height="10" rx="1"/>';
+      // pop the new glyph in (the class stays; remove + reflow replays it)
+      wmaxIconEl.classList.remove('swap');
+      void wmaxIconEl.getBoundingClientRect();
+      wmaxIconEl.classList.add('swap');
     }
     var title = fs ? 'Exit fullscreen' : (isMax ? 'Restore' : 'Maximize');
     if (wmaxBtn.title !== title) {

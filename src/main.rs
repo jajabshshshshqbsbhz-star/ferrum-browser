@@ -8650,4 +8650,36 @@ mod tests {
             assert!(h.contains(needle), "history.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_four_tweaks_are_wired() {
+        // active tab card fades via ::before, the maximize glyph pops when it
+        // swaps, and the History/Downloads search clear buttons pop in
+        let ch = include_str!("chrome.html");
+        for needle in [
+            ".tab::before {",
+            ".tab.active::before { opacity: 1; }",
+            ".tab.active, .tab.active:hover { background: transparent; box-shadow: none; }",
+            ".tab.dragging::before { display: none; }",
+            "position: relative; /* above the ::before active-card layer */",
+            "#wmaxicon.swap { animation: winSwap .26s var(--ease-spring); }",
+            "@keyframes winSwap { from { opacity: .2; transform: scale(.7); } to { opacity: 1; transform: none; } }",
+            "wmaxIconEl.classList.add('swap');",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        // the old hard gradient on .tab.active (which could not tween) is gone
+        assert!(!ch.contains("glass card */"));
+        for (name, src) in [
+            ("history.html", include_str!("history.html")),
+            ("downloads.html", include_str!("downloads.html")),
+        ] {
+            for needle in [
+                ".search .qclear:not([hidden]) { animation: qcIn .24s var(--ease-spring); }",
+                "@keyframes qcIn { from { opacity: 0; transform: scale(.5); } }",
+            ] {
+                assert!(src.contains(needle), "{name} missing {needle}");
+            }
+        }
+    }
 }
