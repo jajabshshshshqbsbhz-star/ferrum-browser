@@ -437,11 +437,11 @@
   .tabs {
     grid-area: 2 / 2;
     display: flex; align-items: center; gap: 5px;
-    padding: 0 5px;
+    padding: 0 6px;
     /* continues the toolbar's ramp seamlessly (starts exactly at the toolbar's foot #161a20),
        with just a faint oxide whisper on the left - no highlight line / lighter band at the seam */
     background:
-      radial-gradient(300px 46px at 3% 0%, rgba(201,107,74,.055), transparent 72%),
+      radial-gradient(320px 46px at 2% 0%, rgba(201,107,74,.06), transparent 72%),
       linear-gradient(180deg, #161a20 0%, #13161b 100%);
     border-bottom: 1px solid var(--line);
     overflow: hidden;
@@ -465,18 +465,18 @@
   .tscroll.fade-r { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent 100%); }
   .tscroll.fade-l.fade-r { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); mask-image: linear-gradient(90deg, transparent 0, #000 22px, #000 calc(100% - 22px), transparent 100%); }
 
-  /* Resting tabs are quiet glass pills (faint gradient + hairline ring) so the
-     row reads as a set of tabs instead of floating text; the active tab lifts
-     with a brighter steel gradient, highlight and the oxide underline. Compact
-     24 px tabs keep more page on screen; short titles like "Home" stay tight
+  /* Resting tabs are quiet ghosts - no box, just a muted label - so the strip
+     stays calm and the active tab is the only lit surface: a warm oxide-tinted
+     card with a glowing pill underline tucked inside its foot. Compact 24 px
+     tabs keep more page on screen; short titles like "Home" stay tight
      (min 84 px) while long ones ellipsis at 168. */
   .tab {
     flex: none; height: 24px; max-width: 168px; min-width: 84px;
     display: flex; align-items: center; gap: 6px;
     padding: 0 4px 0 5px;
     border-radius: 8px;
-    background: linear-gradient(180deg, rgba(255,255,255,.038), rgba(255,255,255,.012));
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.045), inset 0 1px 0 rgba(255,255,255,.035);
+    background: transparent;
+    box-shadow: none;
     cursor: pointer;
     transition: background .18s var(--ease-std), box-shadow .18s var(--ease-std), color .18s var(--ease-std), transform .28s var(--ease-spring);
     position: relative;
@@ -490,13 +490,13 @@
     flex: none; width: 16px; height: 16px; border-radius: 5px;
     display: flex; align-items: center; justify-content: center;
     font: 700 9px "Segoe UI", system-ui, sans-serif; letter-spacing: 0;
-    opacity: .9;
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.08), 0 1px 3px rgba(0,0,0,.25);
-    transition: opacity .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .3s var(--ease-spring);
+    opacity: .72; filter: saturate(.85);
+    box-shadow: inset 0 0 0 1px rgba(255,255,255,.07), 0 1px 3px rgba(0,0,0,.25);
+    transition: opacity .16s var(--ease-std), filter .16s var(--ease-std), box-shadow .16s var(--ease-std), transform .3s var(--ease-spring);
   }
   .tab .t-fav svg { width: 10.5px; height: 10.5px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
-  .tab:hover .t-fav, .tab.active .t-fav { opacity: 1; }
-  .tab.active .t-fav { box-shadow: inset 0 0 0 1px rgba(255,255,255,.16), 0 0 10px rgba(201,107,74,.24); transform: scale(1.05); }
+  .tab:hover .t-fav, .tab.active .t-fav { opacity: 1; filter: none; }
+  .tab.active .t-fav { box-shadow: inset 0 0 0 1px rgba(232,151,122,.38), 0 0 10px rgba(201,107,74,.28); transform: scale(1.05); }
   /* loading bead: pulses on the tile while the page loads — visible on
      background tabs too, so you can tell WHICH tab is still working */
   .tab.loading .t-fav::after {
@@ -520,21 +520,21 @@
     from { opacity: 1; transform: none; }
     to { opacity: 0; transform: translateY(-5px) scale(.8); }
   }
-  .tab:hover { background: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.03)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.095), inset 0 1px 0 rgba(255,255,255,.075); color: var(--bone); }
+  .tab:hover { background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); color: var(--bone); }
   .tab:active { transform: scale(.96); transition-duration: .05s; }
   /* ---------- draggable tabs (Chrome-style reorder) ---------- */
   /* while a tab is being dragged the neighbours slide quickly to open a gap */
   .tabs.reorder .tab { transition: transform .18s var(--ease-dec), background .18s var(--ease-std), box-shadow .18s var(--ease-std), color .18s var(--ease-std); }
   /* ...and don't light up as the floating tab passes over them (back to the quiet resting pill) */
-  .tabs.reorder .tab:not(.active):not(.dragging):hover { background: linear-gradient(180deg, rgba(255,255,255,.038), rgba(255,255,255,.012)); box-shadow: inset 0 0 0 1px rgba(255,255,255,.045), inset 0 1px 0 rgba(255,255,255,.035); }
-  .tabs.reorder .tab:not(.active):not(.dragging):hover .t-title { color: var(--muted); }
+  .tabs.reorder .tab:not(.active):not(.dragging):hover { background: transparent; box-shadow: none; }
+  .tabs.reorder .tab:not(.active):not(.dragging):hover .t-title { color: #8a929b; }
   .tab.dragging {
     position: fixed; z-index: 80; margin: 0; flex: none;
     pointer-events: none; transition: none !important; animation: none !important;
-    background: linear-gradient(180deg, #303844 0%, #262d37 58%, #20252d 100%);
-    box-shadow: 0 12px 26px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.15), inset 0 1px 0 rgba(255,255,255,.12);
+    background: linear-gradient(180deg, #2b2c31 0%, #232428 58%, #1d1e22 100%);
+    box-shadow: 0 12px 26px rgba(0,0,0,.62), 0 0 0 1px rgba(201,107,74,.32), inset 0 1px 0 rgba(255,255,255,.1);
   }
-  .tab.dragging.active { background: linear-gradient(180deg, #353e4b 0%, #2a323d 55%, #232932 100%); }
+  .tab.dragging.active { background: linear-gradient(180deg, #2e2e33 0%, #26262a 55%, #202024 100%); }
   .tab.dragging .t-title { color: var(--bone); }
   .tab.dragging .t-x { opacity: .85; }
   /* invisible slot that holds the dragged tab's place in the flex row while it
@@ -545,22 +545,30 @@
   body.tab-dragging, body.tab-dragging * { cursor: grabbing !important; }
   .tab .t-title {
     flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-    font-size: 12px; font-weight: 500; color: #a7afb8;
+    font-size: 12px; font-weight: 500; color: #8a929b;
     transition: color .16s var(--ease);
   }
   .tab:hover .t-title { color: var(--bone); }
+  /* the one lit surface in the strip: warm oxide-tinted glass card */
   .tab.active {
-    background: linear-gradient(180deg, #303844 0%, #262d37 54%, #1f252d 100%);
-    box-shadow: inset 0 0 0 1px rgba(255,255,255,.11), inset 0 1px 0 rgba(255,255,255,.13), 0 2px 9px rgba(0,0,0,.42);
+    background:
+      radial-gradient(130% 170% at 50% 0%, rgba(232,151,122,.17), transparent 70%),
+      linear-gradient(180deg, #24262c 0%, #1a1c21 100%);
+    box-shadow:
+      inset 0 0 0 1px rgba(201,107,74,.34),
+      inset 0 1px 0 rgba(255,255,255,.09),
+      0 2px 10px rgba(0,0,0,.42),
+      0 0 20px rgba(201,107,74,.07);
   }
-  .tab.active .t-title { color: var(--bone); font-weight: 600; }
-  /* one oxide underline for the whole strip: it glides and stretches between
-     tabs when the active one changes (positioned by updateTabInd in JS) */
+  .tab.active .t-title { color: #f4efe9; font-weight: 600; }
+  /* one oxide underline pill for the whole strip, tucked inside the active
+     tab's foot: it glides and stretches between tabs when the active one
+     changes (positioned by updateTabInd in JS) */
   .tab-ind {
-    position: absolute; left: 0; bottom: 0; height: 2px; width: 0;
-    border-radius: 2px 2px 0 0;
+    position: absolute; left: 0; bottom: 2px; height: 3px; width: 0;
+    border-radius: 99px;
     background: linear-gradient(90deg, var(--oxide), var(--oxide-hi) 50%, var(--oxide));
-    box-shadow: 0 0 8px rgba(201,107,74,.7), 0 -1px 11px rgba(201,107,74,.3);
+    box-shadow: 0 0 8px rgba(201,107,74,.75), 0 0 16px rgba(201,107,74,.28);
     opacity: 0; pointer-events: none;
     transition: transform .3s var(--ease-dec), width .3s var(--ease-dec), opacity .2s var(--ease-std);
     will-change: transform;
@@ -574,27 +582,28 @@
     color: var(--muted); opacity: 0;
     transition: opacity .16s var(--ease), background .16s var(--ease), color .16s var(--ease), transform .12s var(--ease);
   }
-  .tab:hover .t-x, .tab.active .t-x { opacity: .85; }
+  .tab:hover .t-x, .tab.active .t-x { opacity: .8; }
+  .tab.active .t-x { color: #b7a9a0; }
   .tab .t-x:hover { background: #b3392a; color: #fff; opacity: 1; transform: scale(1.08); }
   .tab .t-x svg { width: 8.5px; height: 8.5px; stroke: currentColor; fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
 
   /* the + sits right after the last tab inside the scrolled row (scrolls with
-     the tabs); same 24 px baseline + quiet glass look as the resting tabs */
+     the tabs) - a quiet ghost button like the resting tabs, warming to oxide
+     on hover */
   .newtab {
-    flex: none; width: 24px; height: 24px; border-radius: 8px;
-    color: var(--muted);
-    background: linear-gradient(180deg, rgba(255,255,255,.038), rgba(255,255,255,.012));
-    border: 1px solid rgba(255,255,255,.055);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.04);
-    transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .3s var(--ease-spring);
+    flex: none; width: 24px; height: 24px; border-radius: 7px;
+    color: #7e868f;
+    background: transparent;
+    border: none;
+    box-shadow: none;
+    transition: color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), transform .3s var(--ease-spring);
   }
-  .newtab svg { width: 12px; height: 12px; transition: transform .36s var(--ease-spring); }
+  .newtab svg { width: 13px; height: 13px; transition: transform .36s var(--ease-spring); }
   .newtab:hover svg { transform: rotate(90deg); }
   .newtab:hover {
     color: var(--oxide-hi);
-    background: linear-gradient(180deg, rgba(201,107,74,.14), rgba(201,107,74,.05));
-    border-color: rgba(201,107,74,.42);
-    box-shadow: 0 0 14px rgba(201,107,74,.2), inset 0 1px 0 rgba(255,255,255,.06);
+    background: rgba(201,107,74,.12);
+    box-shadow: inset 0 0 0 1px rgba(201,107,74,.34), 0 0 12px rgba(201,107,74,.14);
   }
   .newtab:active { transform: scale(.92); transition-duration: .05s; }
 
@@ -2015,8 +2024,8 @@
     var rec = tabEls[activeTabId];
     if (!rec || !rec.el.isConnected) { ind.classList.remove('on'); return; }
     var el = rec.el;
-    var x = el.offsetLeft + 7;
-    var w = Math.max(10, el.offsetWidth - 14);
+    var x = el.offsetLeft + 11;
+    var w = Math.max(10, el.offsetWidth - 22);
     if (!tabIndShown) {
       ind.style.transition = 'none';
       ind.style.transform = 'translateX(' + x + 'px)';
