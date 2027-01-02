@@ -240,6 +240,46 @@ pub(crate) const UPDATES: &[Release] = &[
         )],
     ),
     (
+        "0.3.2",
+        &[
+            (
+                "tabs",
+                "Drag tabs to reorder",
+                "Lift, slide, drop — the new order sticks",
+            ),
+            (
+                "window",
+                "Fullscreen transition",
+                "F11 sweeps the molten edge and toasts the way out",
+            ),
+            (
+                "flame",
+                "Edge sweep refined",
+                "A cleaner molten edge with a gentler ease",
+            ),
+            (
+                "bug",
+                "Click animation fixes",
+                "Ripples stay inside their buttons; pages fade in as one",
+            ),
+            (
+                "window",
+                "Open buttons close",
+                "Click an open page's button again to close it",
+            ),
+            (
+                "spark",
+                "Spam-click smoothing",
+                "Hammer a button and it stays smooth",
+            ),
+            (
+                "bolt",
+                "Deep performance pass",
+                "Instant history filtering, even shader pacing, smarter memory saves",
+            ),
+        ],
+    ),
+    (
         "0.3.3",
         &[
             (
@@ -281,209 +321,6 @@ pub(crate) const UPDATES: &[Release] = &[
                 "home",
                 "Home",
                 "Tiles lift and squish; the search bar eases in",
-            ),
-        ],
-    ),
-    (
-        "0.3.6",
-        &[
-            (
-                "spark",
-                "What's-new dialog rebuilt",
-                "One headline per change; older versions fold away",
-            ),
-            (
-                "spark",
-                "Clear dismissal",
-                "'Got it', ✕ or Esc closes and marks it seen",
-            ),
-            (
-                "bug",
-                "Changelog fix",
-                "Restored a garbled line in the v0.2.3 notes",
-            ),
-        ],
-    ),
-    (
-        "0.3.7",
-        &[
-            (
-                "window",
-                "Confirm dialogs",
-                "The CPU-limit warning is now a proper Ferrum dialog",
-            ),
-            (
-                "tabs",
-                "Rail knows where you are",
-                "Rail shortcuts stay lit while you're on that site",
-            ),
-            (
-                "bug",
-                "Smaller fixes",
-                "No corner blur, an opaque + button, oxide carets everywhere",
-            ),
-        ],
-    ),
-    (
-        "0.3.8",
-        &[
-            (
-                "spark",
-                "Hover micro-motions",
-                "Icons lean, turn and pop toward what they do",
-            ),
-            (
-                "palette",
-                "Row hover polish",
-                "History and Downloads rows grow an oxide accent",
-            ),
-            (
-                "gift",
-                "Small extras",
-                "Download chips slide in; springs everywhere",
-            ),
-        ],
-    ),
-    (
-        "0.3.9",
-        &[
-            (
-                "bug",
-                "Search fixes",
-                "café, 中文 and emoji searches work; empty submit uses your engine",
-            ),
-            (
-                "bug",
-                "Address bar & session fixes",
-                "Esc restores the current URL; the session toggle saves again",
-            ),
-            (
-                "lock",
-                "Privacy & robustness",
-                "Autofill matches only the right site; paths can't escape Downloads",
-            ),
-            (
-                "code",
-                "Code health",
-                "Cleaner logging, dead code gone, new tests",
-            ),
-        ],
-    ),
-    (
-        "0.4.0",
-        &[
-            (
-                "spark",
-                "Changelog, one click away",
-                "Settings → About Ferrum → View changes",
-            ),
-            (
-                "search",
-                "History search manners",
-                "/ jumps to search; Esc clears the filter first",
-            ),
-            (
-                "gift",
-                "Small polish",
-                "Oxide selection on Home; the About row matches the rest",
-            ),
-        ],
-    ),
-    (
-        "0.4.1",
-        &[(
-            "tabs",
-            "Titles arrive on time",
-            "Tabs follow the real page title from the first moment",
-        )],
-    ),
-    (
-        "0.4.2",
-        &[
-            (
-                "keyboard",
-                "Ctrl+Tab",
-                "Next tab, Shift for previous, wrapping at both ends",
-            ),
-            (
-                "keyboard",
-                "Home keyboard manners",
-                "/ jumps to search; Esc clears the field",
-            ),
-            (
-                "bug",
-                "No more title flicker",
-                "Reloads no longer flash the hostname",
-            ),
-        ],
-    ),
-    (
-        "0.5.0",
-        &[
-            (
-                "window",
-                "Built-in pages are a sheet",
-                "One overlay over your page — the tab strip never grows",
-            ),
-            (
-                "palette",
-                "One scrollbar style",
-                "A dark floating pill everywhere; white tracks can't appear",
-            ),
-            (
-                "bug",
-                "Ten UI fixes",
-                "Trim RAM stays put, chips stop replaying, ripples honour reduced motion",
-            ),
-            (
-                "spark",
-                "Dialog polish",
-                "The backdrop nudges instead of closing; ✕ / Got it / Esc dismiss",
-            ),
-            (
-                "palette",
-                "Top bars match",
-                "One continuous steel gradient across the top",
-            ),
-        ],
-    ),
-    (
-        "0.3.2",
-        &[
-            (
-                "tabs",
-                "Drag tabs to reorder",
-                "Lift, slide, drop — the new order sticks",
-            ),
-            (
-                "window",
-                "Fullscreen transition",
-                "F11 sweeps the molten edge and toasts the way out",
-            ),
-            (
-                "flame",
-                "Edge sweep refined",
-                "A cleaner molten edge with a gentler ease",
-            ),
-            (
-                "bug",
-                "Click animation fixes",
-                "Ripples stay inside their buttons; pages fade in as one",
-            ),
-            (
-                "window",
-                "Open buttons close",
-                "Click an open page's button again to close it",
-            ),
-            (
-                "spark",
-                "Spam-click smoothing",
-                "Hammer a button and it stays smooth",
-            ),
-            (
-                "bolt",
-                "Deep performance pass",
-                "Instant history filtering, even shader pacing, smarter memory saves",
             ),
         ],
     ),
@@ -554,6 +391,21 @@ pub(crate) const UPDATES: &[Release] = &[
                 "gear",
                 "More browser settings",
                 "GPU acceleration, Memory saver and Home glow toggles, instant Auto trim and Relaunch Ferrum",
+            ),
+            (
+                "spark",
+                "What's-new dialog rebuilt",
+                "One headline per change; older versions fold away",
+            ),
+            (
+                "spark",
+                "Clear dismissal",
+                "'Got it', ✕ or Esc closes and marks it seen",
+            ),
+            (
+                "bug",
+                "Changelog fix",
+                "Restored a garbled line in the v0.2.3 notes",
             ),
         ],
     ),
