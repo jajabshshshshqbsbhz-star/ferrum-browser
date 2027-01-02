@@ -334,6 +334,8 @@
   .empty .ring svg { width: 26px; height: 26px; fill: none; stroke: var(--oxide); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .empty .big { font-size: 15px; color: var(--bone); font-weight: 500; margin-bottom: 4px; }
   .empty .small { font-size: 12.5px; color: var(--muted); }
+  .empty .btn { margin-top: 14px; }
+  .empty .btn[hidden] { display: none; }
   /* the loading ring breathes while the worker prepares the list */
   .empty.busy .ring { animation: ringBusy 1.1s ease-in-out infinite; }
   @keyframes ringBusy { 50% { opacity: .4; transform: scale(.93); } }
@@ -402,6 +404,10 @@
       </div>
       <div class="big" id="emptyBig">No downloads yet</div>
       <div class="small" id="emptySmall">Files you download with Ferrum show up here - they're saved to your Downloads folder.</div>
+      <button class="btn" id="emptyOpen" type="button" hidden>
+        <svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2z"/></svg>
+        Open Downloads folder
+      </button>
     </div>
 
     <div id="list"></div>
@@ -451,6 +457,8 @@
   var empty = document.getElementById('empty');
   var emptyBig = document.getElementById('emptyBig');
   var emptySmall = document.getElementById('emptySmall');
+  var emptyOpen = document.getElementById('emptyOpen');
+  if (emptyOpen) emptyOpen.onclick = function () { send('dlfile|openfolder'); };
   var shownCount = document.getElementById('shownCount');
   var shownWord = document.getElementById('shownWord');
   var shownRest = document.getElementById('shownRest');
@@ -719,9 +727,11 @@
         emptyBig.textContent = 'Loading your downloads.';
         emptySmall.textContent = 'Checking the files saved in your Downloads folder.';
         empty.classList.add('busy');
+        if (emptyOpen) emptyOpen.hidden = true;
       } else {
         emptyBig.textContent = 'No downloads yet';
         emptySmall.textContent = "Files you download with Ferrum show up here - they're saved to your Downloads folder.";
+        if (emptyOpen) emptyOpen.hidden = false;
       }
       empty.classList.add('show');
       return;
@@ -729,6 +739,7 @@
     if (!items.length) {
       emptyBig.textContent = 'No matches';
       emptySmall.textContent = qv ? 'Nothing matches "' + state.q.trim() + '".' : 'No downloads for this day.';
+      if (emptyOpen) emptyOpen.hidden = true;
       empty.classList.add('show');
       return;
     }

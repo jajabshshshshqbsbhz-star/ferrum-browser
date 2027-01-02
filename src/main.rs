@@ -5624,6 +5624,10 @@ fn handle_dlfile(arg: &str) {
             write_atomic(&p, b"");
         }
         DOWNLOADS_GEN.fetch_add(1, Ordering::Relaxed);
+    } else if arg == "openfolder" {
+        // empty-state button: reveal the real Downloads folder, which also
+        // holds files that weren't downloaded through Ferrum
+        open_path(downloads_dir());
     } else if let Some((what, path)) = arg.split_once('\t') {
         // only files that really live inside the user's Downloads folder —
         // canonicalized, so "Downloads\..\..\x" style paths can't escape it
