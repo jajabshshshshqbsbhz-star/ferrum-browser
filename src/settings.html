@@ -271,8 +271,9 @@
     transition: opacity .22s var(--ease), transform .26s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), color .16s var(--ease);
   }
   .totop.show { opacity: 1; transform: none; pointer-events: auto; }
-  .totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .28s var(--ease-spring); }
   .totop:hover { border-color: var(--oxide); color: var(--oxide-hi); box-shadow: 0 10px 26px rgba(0,0,0,.45), var(--glow), var(--bloom-soft); }
+  .totop:hover svg { transform: translateY(-2px); } /* the arrow points the way it will scroll, like the toolbar Home button */
   .totop:active { transform: scale(.88); transition-duration: .05s; }
   .page-title h1 { font-size: 26px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
   .page-title p { font-size: 13px; color: var(--muted); margin-top: 5px; }

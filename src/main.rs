@@ -8825,4 +8825,44 @@ mod tests {
             assert!(h.contains(needle), "home.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_ten_tweaks_are_wired() {
+        // the find bar's close x twists on hover like the other closes, History /
+        // Downloads row sublines warm up with the title, and the back-to-top
+        // arrow nudges upward on hover in all three sheets
+        let ch = include_str!("chrome.html");
+        for needle in [
+            ".findbar #findClose svg { transition: transform .34s var(--ease-spring); }",
+            ".findbar #findClose:hover svg { transform: rotate(90deg); }",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        let his = include_str!("history.html");
+        for needle in [
+            ".hit:hover .s { color: #aab2ba; } /* the URL line warms up with the title, like Settings rows */",
+            "transition: color .15s var(--ease);",
+        ] {
+            assert!(his.contains(needle), "history.html missing {needle}");
+        }
+        let d = include_str!("downloads.html");
+        for needle in [
+            ".hit:not(.missing):hover .s { color: #aab2ba; } /* the path warms up with the title, like Settings rows; missing rows stay quiet */",
+            "transition: color .15s var(--ease); }",
+        ] {
+            assert!(d.contains(needle), "downloads.html missing {needle}");
+        }
+        for (name, src) in [
+            ("history.html", his),
+            ("downloads.html", d),
+            ("settings.html", include_str!("settings.html")),
+        ] {
+            for needle in [
+                ".totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .28s var(--ease-spring); }",
+                ".totop:hover svg { transform: translateY(-2px); } /* the arrow points the way it will scroll, like the toolbar Home button */",
+            ] {
+                assert!(src.contains(needle), "{name} missing {needle}");
+            }
+        }
+    }
 }

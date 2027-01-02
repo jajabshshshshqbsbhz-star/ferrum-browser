@@ -317,7 +317,8 @@
   .hit .t { font-size: 13.5px; color: var(--bone); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s var(--ease); }
   .hit:hover .t { color: var(--oxide-hi); }
   .hit.missing .t { color: var(--muted); }
-  .hit .s { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hit .s { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s var(--ease); }
+  .hit:not(.missing):hover .s { color: #aab2ba; } /* the path warms up with the title, like Settings rows; missing rows stay quiet */
   /* missing-file badge: small amber pill before the path */
   .hit .s .miss {
     display: inline-block; font: 700 9px Consolas, "Cascadia Mono", monospace; letter-spacing: .6px; text-transform: uppercase;
@@ -379,8 +380,9 @@
     transition: opacity .22s var(--ease), transform .26s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), color .16s var(--ease);
   }
   .totop.show { opacity: 1; transform: none; pointer-events: auto; }
-  .totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+  .totop svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .28s var(--ease-spring); }
   .totop:hover { border-color: var(--oxide); color: var(--oxide-hi); box-shadow: 0 10px 26px rgba(0,0,0,.45), var(--glow), var(--bloom-soft); }
+  .totop:hover svg { transform: translateY(-2px); } /* the arrow points the way it will scroll, like the toolbar Home button */
   .totop:active { transform: scale(.88); transition-duration: .05s; }
   .foot { margin-top: 30px; padding-top: 14px; border-top: 1px solid rgba(255,255,255,.055); font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; opacity: .8; }
 

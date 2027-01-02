@@ -494,6 +494,9 @@
   .findbar .fbtn:disabled { opacity: .3; cursor: default; background: transparent; color: var(--muted); box-shadow: none; }
   .findbar .fbtn:disabled svg { transform: none; }
   .findbar #findClose { margin-left: 2px; }
+  /* the find bar's close x twists on hover like every other close in Ferrum */
+  .findbar #findClose svg { transition: transform .34s var(--ease-spring); }
+  .findbar #findClose:hover svg { transform: rotate(90deg); }
 
   /* ---------- fullscreen toast (right end of the tab strip, auto-hides) ---------- */
   /* ---------- narrow windows: keep the toolbar on one line ---------- */
