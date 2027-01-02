@@ -206,7 +206,7 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 0 0 2px rgba(201,107,74,.25), var(--glow), var(--bloom);
   }
   .cell:active { transform: scale(.93); transition-duration: .05s; }
-  .cell .sym { font-weight: 700; font-size: 16px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
+  .cell .sym { font-weight: 700; font-size: 15px; letter-spacing: .2px; text-shadow: 0 0 16px rgba(232,151,122,.22); display: inline-block; transition: transform .34s var(--ease-spring); }
   .cell:hover .sym { transform: scale(1.12); }
   .cell .sym span { color: var(--oxide); text-shadow: 0 0 14px rgba(201,107,74,.55); }
 
@@ -670,7 +670,7 @@
     /* same 38px column as the Fe tile above (3px side margins), floating a
        touch closer to the tab strip and the bottom edge */
     margin: 6px 3px 7px 3px;
-    padding: 8px 0 8px; gap: 5px;
+    padding: 9px 0 9px; gap: 5px;
     border-radius: 19px;
     border: 1px solid rgba(255,236,222,.07);
     /* Glass that melts into the page behind it (no backdrop-filter pass):
@@ -702,13 +702,13 @@
   .rail-sites { display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .rail-spacer { flex: 1 1 auto; min-height: 6px; }
   .rail-sep {
-    flex: none; width: 22px; height: 1px; margin: 2px 0;
+    flex: none; width: 20px; height: 1px; margin: 2px 0;
     background: linear-gradient(90deg, transparent, rgba(255,255,255,.16), transparent);
   }
   .rail-utils { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .rail-sites button {
     --brand: #c96b4a; --glow: rgba(201,107,74,.5);
-    width: 32px; height: 32px; border-radius: 9px;
+    width: 30px; height: 30px; border-radius: 9px;
     display: flex; align-items: center; justify-content: center;
     position: relative;
     background: transparent;
@@ -720,7 +720,7 @@
   }
   .rail-sites button:active { transform: scale(.93); }
   .rail .glyph {
-    width: 26px; height: 26px; border-radius: 7px;
+    width: 24px; height: 24px; border-radius: 7px;
     display: flex; align-items: center; justify-content: center;
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.12), inset 0 1px 0 rgba(255,255,255,.15), 0 2px 7px rgba(0,0,0,.42);
     transition: box-shadow .2s var(--ease), transform .18s var(--ease), filter .2s var(--ease);
@@ -731,11 +731,11 @@
     box-shadow: inset 0 0 0 1px rgba(255,255,255,.22), inset 0 1px 0 rgba(255,255,255,.2), 0 4px 12px rgba(0,0,0,.5), 0 0 16px var(--glow);
   }
   .rail-sites button:active .glyph { transform: scale(.95); }
-  .rail .glyph svg { width: 17px; height: 17px; display: block; stroke: none; }
-  .rail .glyph .wtxt { font: 700 15px Georgia, "Times New Roman", serif; color: #ecebe8; line-height: 1; transform: translateY(-1px); }
+  .rail .glyph svg { width: 16px; height: 16px; display: block; stroke: none; }
+  .rail .glyph .wtxt { font: 700 14px Georgia, "Times New Roman", serif; color: #ecebe8; line-height: 1; transform: translateY(-1px); }
   /* selection pill tucked inside the capsule's left rim (grows/shrinks) */
   .rail-sites button::after {
-    content: ''; position: absolute; left: -2px; top: 50%; height: 0; width: 3px;
+    content: ''; position: absolute; left: -3px; top: 50%; height: 0; width: 3px;
     border-radius: 2px;
     background: var(--brand);
     box-shadow: 0 0 8px var(--glow), 0 0 2px rgba(255,214,186,.55);
@@ -756,7 +756,7 @@
   .rail-sites button.active:hover .glyph { transform: scale(1.08); }
   /* pinned bottom utilities (History / Downloads sheets) */
   .rail-util {
-    width: 32px; height: 32px; border-radius: 9px; padding: 0;
+    width: 30px; height: 30px; border-radius: 9px; padding: 0;
     display: flex; align-items: center; justify-content: center;
     color: #aab1b9; overflow: hidden;
     background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02));
@@ -764,7 +764,7 @@
     box-shadow: inset 0 1px 0 rgba(255,240,230,.07), 0 1px 3px rgba(0,0,0,.18);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .2s var(--ease-spring);
   }
-  .rail-util svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .rail-util svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   .rail-util:hover { color: var(--bone); border-color: rgba(255,240,230,.18); background: rgba(255,255,255,.10); transform: translateY(-1px); }
   .rail-util:active { transform: scale(.93); }
   .rail-util.active {
