@@ -4750,7 +4750,8 @@ fn offline_page_html(url: &str, status: i32) -> String {
 /// key relay, Ctrl+wheel zoom, Esc relay and buttons are therefore installed
 /// again here, mirroring init.js so the offline card answers the keyboard like
 /// any other page: Ctrl+T/W/L/R/F/H/J, Ctrl+D, Ctrl+Tab, Ctrl+Shift+T/D,
-/// Ctrl +/-/0, F5, F11, Alt+Left/Right. Posts go through wry's `window.ipc` when present
+/// Ctrl +/-/0, F5, F11, Alt+Left/Right and the mouse Back/Forward side buttons
+/// (button 3/4). Posts go through wry's `window.ipc` when present
 /// (it is on the error document) and fall back to WebView2's native bridge
 /// otherwise.
 fn offline_page_script(url: &str, status: i32) -> String {
@@ -4785,6 +4786,7 @@ else if(mod&&(k==='-'||k==='_'||code==='NumpadSubtract'))n='zoomout';\
 else if(mod&&(k==='0'||code==='Numpad0'))n='zoomreset';\
 if(!n)return;e.preventDefault();e.stopPropagation();post('shortcut|'+n);\
 }},true);\
+['mousedown','mouseup','auxclick'].forEach(function(t){{addEventListener(t,function(e){{if(e.button!==3&&e.button!==4)return;e.preventDefault();e.stopPropagation();if(e.type==='auxclick')post('shortcut|'+(e.button===3?'back':'forward'));}},{{capture:true,passive:false}});}});\
 addEventListener('wheel',function(e){{if(!e.ctrlKey||e.defaultPrevented)return;e.preventDefault();post('shortcut|'+(e.deltaY<0?'zoomin':'zoomout'));}},{{passive:false,capture:true}});\
 }})();",
         html = js_str(&html)
@@ -8171,5 +8173,37 @@ mod tests {
         assert!(!can_bookmark("about:blank"));
         assert!(!can_bookmark("file:///C:/x"));
         assert!(!can_bookmark("javascript:alert(1)"));
+    }
+
+    #[test]
+    fn mouse_back_and_forward_buttons_use_ferrum_history() {
+        // Side mouse buttons (DOM button 3 = back, 4 = forward) are swallowed
+        // in every layer and relayed through the same back/forward shortcut
+        // path as Alt+Left/Right. preventDefault sits on mousedown + mouseup +
+        // auxclick so WebView2's native back/forward never double-fires on
+        // pages; the relay fires on auxclick.
+        let offline = offline_page_script("http://example.com/", 12);
+        for (name, src) in [
+            ("init.js", include_str!("init.js")),
+            ("chrome.html", include_str!("chrome.html")),
+            ("offline", offline.as_str()),
+        ] {
+            assert!(
+                src.contains("e.button !== 3 && e.button !== 4")
+                    || src.contains("e.button!==3&&e.button!==4"),
+                "{name}: side buttons not gated"
+            );
+            assert!(
+                src.contains("post('shortcut|' + (e.button === 3 ? 'back' : 'forward'))")
+                    || src.contains("post('shortcut|'+(e.button===3?'back':'forward'))")
+                    || src.contains("window.ferrumShortcut(e.button === 3 ? 'back' : 'forward')"),
+                "{name}: side buttons not relayed as back/forward"
+            );
+            assert!(
+                src.contains("'mousedown', 'mouseup', 'auxclick'")
+                    || src.contains("['mousedown','mouseup','auxclick']"),
+                "{name}: mousedown/mouseup/auxclick not all prevented"
+            );
+        }
     }
 }

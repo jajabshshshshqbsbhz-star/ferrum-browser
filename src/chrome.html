@@ -2119,6 +2119,21 @@
       e.stopPropagation(); // Esc here only cancels the edit - don't also close the panel / sheet
     }
   });
+  // Mouse back / forward side buttons over the chrome layer (toolbar, tab
+  // strip, rail, panel): same actions as the toolbar arrows - back also closes
+  // an open sheet, matching Alt+Left - and ignored while a warning dialog is up.
+  ['mousedown', 'mouseup', 'auxclick'].forEach(function (t) {
+    window.addEventListener(t, function (e) {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type !== 'auxclick') return;
+      var am = document.getElementById('atWarnModal');
+      var wm = document.getElementById('warnModal');
+      if ((am && am.classList.contains('show')) || (wm && wm.classList.contains('show'))) return;
+      window.ferrumShortcut(e.button === 3 ? 'back' : 'forward');
+    }, { capture: true, passive: false });
+  });
   document.addEventListener('keydown', function (e) {
     // A warning dialog is modal: until it is answered, keys must not reach
     // browser shortcuts or the Home typing relay behind the hidden page.

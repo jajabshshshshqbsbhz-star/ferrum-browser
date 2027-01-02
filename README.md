@@ -34,7 +34,7 @@ Most browsers treat RAM like an all-you-can-eat buffet. Ferrum is a small, fast,
 - **🔒 Password vault** — import Chrome's password export (CSV); stored **DPAPI-encrypted**, autofilled on sign-in pages. Optional.
 - **⚡ Instant tabs** — new tabs reuse a pre-warmed Home; Settings, History and Downloads open as one sheet *over* the page (not extra tabs).
 - **🌑 Dark by design** — steel `#171a1f` pages, never a white flash, one arrow-less floating scrollbar everywhere.
-- **⌨️ Keyboard-first** — Ctrl+T/W/L/R/F, Ctrl+Tab, Ctrl+Shift+T, Ctrl+Shift+D, Ctrl+D bookmark, Ctrl + wheel zoom (110% default), bookmarks, 3 search engines, drag-to-reorder tabs.
+- **⌨️ Keyboard-first** — Ctrl+T/W/L/R/F, Ctrl+Tab, Ctrl+Shift+T, Ctrl+Shift+D, Ctrl+D bookmark, mouse Back/Forward buttons, Ctrl + wheel zoom (110% default), bookmarks, 3 search engines, drag-to-reorder tabs.
 - **📊 Honest numbers** — the RAM meter is Task Manager's private working set, not a flattering guess.
 
 ## ⬇️ Download

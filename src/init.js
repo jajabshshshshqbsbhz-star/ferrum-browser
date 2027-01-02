@@ -77,6 +77,24 @@
     post('shortcut|' + name);
   }, true);
 
+  // ---- mouse back / forward side buttons: same path as Alt+Left/Right ---
+  // WebView2 navigates natively on buttons 3/4, bypassing Ferrum's history
+  // handler (which closes a built-in sheet, resets the find bar and restores
+  // focus). Swallow the press here and relay it on auxclick instead;
+  // preventDefault has to sit on mousedown + mouseup + auxclick together to
+  // stop the engine's own back/forward navigation.
+  (function () {
+    function side(e) {
+      if (e.button !== 3 && e.button !== 4) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.type === 'auxclick') post('shortcut|' + (e.button === 3 ? 'back' : 'forward'));
+    }
+    ['mousedown', 'mouseup', 'auxclick'].forEach(function (t) {
+      window.addEventListener(t, side, { capture: true, passive: false });
+    });
+  })();
+
   // ---- Ctrl + mouse wheel zoom: same 10% steps as Ctrl+Plus/Minus. Goes
   // through the page shortcut relay ("shortcut|zoomin") like the keyboard
   // shortcuts do, so the shell's sheet guard, clamping, zoom chip and
