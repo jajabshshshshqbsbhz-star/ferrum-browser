@@ -522,12 +522,14 @@
   @media (max-width: 300px) {
     .wrap { padding-top: 3vh; }
     .brand { gap: 4px; margin-bottom: 12px; }
-    .brand .fe { font-size: 30px; }
+    .brand .fe { font-size: min(30px, 22vw); } /* stays inside when zoomed past 120% */
     .brand .tag { display: none; }
     .search { height: 38px; padding: 0 12px; margin-bottom: 16px; }
     .search svg { width: 15px; height: 15px; margin-right: 8px; }
     .search input { font-size: 12px; }
-    .grid { grid-template-columns: 100px; gap: 10px; }
+    /* the single tile column shrinks with the viewport instead of hanging off
+       both edges when the Home page is zoomed beside Fe Control */
+    .grid { grid-template-columns: minmax(0, 100px); gap: 10px; max-width: 100%; }
     .bm { width: 88vw; }
     .foot { padding: 10px 10px 8px; }
   }
