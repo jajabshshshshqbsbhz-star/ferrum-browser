@@ -671,7 +671,7 @@
         if (shownBytes) shownRest.appendChild(document.createTextNode('· ' + fmtBytes(shownBytes) + ' on disk'));
       }
     } else {
-      shownWord.textContent = 'files';
+      shownWord.textContent = DATA.length === 1 ? 'file' : 'files';
       shownRest.innerHTML = '';
       if (DATA.length) {
         if (totalBytes) shownRest.appendChild(document.createTextNode('· ' + fmtBytes(totalBytes) + ' on disk'));
