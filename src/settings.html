@@ -87,8 +87,8 @@
   /* ---------- top bar ---------- */
   .top {
     position: sticky; top: 0; z-index: 10;
-    display: flex; align-items: center; gap: 16px;
-    padding: 15px 32px 13px;
+    display: flex; align-items: center; gap: 18px;
+    padding: 18px 36px 16px; /* same frame metrics as History / Downloads so switching sheets never shifts the header */
     /* solid bar (echo of the page's top-right glow) with a soft fade hanging
        below it when scrolled: content never ghosts through the header text */
     background:
@@ -110,7 +110,7 @@
   .brand .sep { color: var(--line); font-size: 16px; }
   .brand .crumb { font-family: Consolas, "Cascadia Mono", monospace; font-size: 12px; color: var(--muted); letter-spacing: .4px; }
   .search {
-    margin-left: auto; width: min(300px, 40vw); height: 36px;
+    margin-left: auto; width: min(340px, 44vw); height: 36px; /* same width as the History / Downloads search box */
     display: flex; align-items: center; cursor: text;
     background: rgba(20,23,27,.55);
     border: 1px solid rgba(255,255,255,.10); border-radius: 18px;
@@ -156,11 +156,11 @@
   /* ---------- shell ---------- */
   .shell {
     max-width: 1120px; margin: 0 auto;
-    padding: 16px 32px 60px;
-    display: grid; grid-template-columns: 216px 1fr; gap: 28px;
+    padding: 20px 36px 70px; /* matches History / Downloads: same gutters, sidebar column and title anchor */
+    display: grid; grid-template-columns: 216px 1fr; gap: 34px;
     align-items: start;
   }
-  .side { position: sticky; top: 76px; display: flex; flex-direction: column; gap: 3px; }
+  .side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }
   .side .lbl {
     font: 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px;
     color: var(--muted); text-transform: uppercase; padding: 4px 11px 7px;
@@ -250,7 +250,7 @@
   /* ---------- sections + cards ---------- */
   .main { min-width: 0; }
   /* page title block */
-  .page-title { margin: 2px 2px 18px; }
+  .page-title { margin: 0 2px 18px; }
   .pt-row { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
   .autosave {
     display: inline-flex; align-items: center; gap: 7px; height: 26px; padding: 0 11px;
@@ -277,7 +277,7 @@
   .totop:active { transform: scale(.88); transition-duration: .05s; }
   .page-title h1 { font-size: 26px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
   .page-title p { font-size: 13px; color: var(--muted); margin-top: 5px; }
-  .sec { margin-bottom: 32px; scroll-margin-top: 78px; } /* clears the sticky top bar */
+  .sec { margin-bottom: 32px; scroll-margin-top: 84px; } /* clears the sticky top bar (same offset as History / Downloads' sidebar) */
   .sec .head { display: flex; align-items: center; gap: 11px; margin: 0 2px 11px; }
   .hicon {
     width: 28px; height: 28px; border-radius: 9px; flex: none;

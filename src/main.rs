@@ -8973,4 +8973,38 @@ mod tests {
             ), "{name} missing search hover");
         }
     }
+
+    #[test]
+    fn settings_frame_geometry_matches_the_other_sheets() {
+        // the three sheets share one frame: same top bar padding / gap, same
+        // search width, same shell gutters and sidebar column, same sticky
+        // offsets - switching sheets never shifts the brand, search or title
+        let h = include_str!("history.html");
+        let d = include_str!("downloads.html");
+        let s = include_str!("settings.html");
+        for (name, src) in [("history.html", h), ("downloads.html", d)] {
+            for needle in [
+                "padding: 18px 36px 16px;",
+                "padding: 20px 36px 70px;",
+                "grid-template-columns: 216px 1fr; gap: 34px;",
+                "width: min(340px, 44vw); height: 36px;",
+            ] {
+                assert!(
+                    src.contains(needle),
+                    "{name} reference metric changed: {needle}"
+                );
+            }
+        }
+        for needle in [
+            "padding: 18px 36px 16px; /* same frame metrics as History / Downloads so switching sheets never shifts the header */",
+            "margin-left: auto; width: min(340px, 44vw); height: 36px; /* same width as the History / Downloads search box */",
+            "padding: 20px 36px 70px; /* matches History / Downloads: same gutters, sidebar column and title anchor */",
+            "display: grid; grid-template-columns: 216px 1fr; gap: 34px;",
+            ".side { position: sticky; top: 84px; display: flex; flex-direction: column; gap: 3px; }",
+            ".page-title { margin: 0 2px 18px; }",
+            ".sec { margin-bottom: 32px; scroll-margin-top: 84px; } /* clears the sticky top bar (same offset as History / Downloads' sidebar) */",
+        ] {
+            assert!(s.contains(needle), "settings.html missing {needle}");
+        }
+    }
 }
