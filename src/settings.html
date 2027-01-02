@@ -429,10 +429,25 @@
     border-bottom: 1px solid var(--line); }
   /* no cookies yet: the filter / Delete all bar hides and the empty line is the whole panel */
   .ck-top[hidden] { display: none; }
+  .ck-search { flex: 1; min-width: 0; position: relative; display: flex; align-items: center; }
   .ck-q { flex: 1; min-width: 0; height: 30px; padding: 0 12px; border-radius: 8px;
     background: rgba(10,13,16,.7); border: 1px solid var(--line); color: var(--bone);
-    font: 12.5px "Segoe UI", system-ui, sans-serif; outline: none; }
+    font: 12.5px "Segoe UI", system-ui, sans-serif; outline: none;
+    transition: border-color .18s var(--ease-std), box-shadow .18s var(--ease-std); }
   .ck-q:focus { border-color: var(--oxide-dim); box-shadow: 0 0 0 2px rgba(201,107,74,.14); }
+  .ck-search.hasq .ck-q { padding-right: 30px; }
+  /* clear the site filter without select-all + delete (or Esc) */
+  .ck-x {
+    position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+    width: 22px; height: 22px; padding: 0; border-radius: 50%; border: none; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.06); color: var(--muted);
+    transition: background .16s var(--ease), color .16s var(--ease), transform .22s var(--ease-spring);
+  }
+  .ck-x[hidden] { display: none; }
+  .ck-x svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+  .ck-x:hover { background: rgba(201,107,74,.28); color: #fff; transform: translateY(-50%) scale(1.08); }
+  .ck-x:active { transform: translateY(-50%) scale(.9); }
   .ck-total { flex: none; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
   .btn.sm { height: 28px; padding: 0 10px; font-size: 11px; }
   .ck-list { max-height: 264px; overflow-y: auto; }
@@ -457,6 +472,8 @@
   .ck-n { flex: none; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
   .ck-row .btn { height: 24px; padding: 0 9px; font-size: 10.5px; }
   .ck-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 12px; }
+  .ck-empty .btn { margin-top: 10px; }
+  .ck-empty .btn[hidden] { display: none; }
   /* the panel slides open like every other Ferrum surface, its rows stagger
      in, and a departing row slides out instead of blinking away */
   .ckbox { animation: ckIn .22s var(--ease-dec); }
@@ -694,12 +711,18 @@
         </div>
         <div class="ckbox" id="cookieBox" hidden>
           <div class="ck-top">
-            <input id="ckq" type="text" class="ck-q" placeholder="Filter sites" spellcheck="false" autocomplete="off" aria-label="Filter cookie sites">
+            <span class="ck-search" id="ckSearch">
+              <input id="ckq" type="text" class="ck-q" placeholder="Filter sites" spellcheck="false" autocomplete="off" aria-label="Filter cookie sites">
+              <button class="ck-x" id="ckClear" type="button" title="Clear filter" aria-label="Clear filter" tabindex="-1" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+            </span>
             <span class="ck-total" id="ckTotal" aria-live="polite"></span>
             <button class="btn danger sm" id="ckAll" type="button" title="Remove every cookie from this browser">Delete all</button>
           </div>
           <div class="ck-list" id="ckList" role="list" aria-label="Cookie sites"></div>
-          <div class="ck-empty" id="ckEmpty" aria-live="polite" hidden>No cookies yet - sites you visit will keep them here.</div>
+          <div class="ck-empty" id="ckEmpty" aria-live="polite" hidden>
+            <div id="ckEmptyText">No cookies yet - sites you visit will keep them here.</div>
+            <button class="btn sm" id="ckClearEmpty" type="button" hidden>Clear filter</button>
+          </div>
         </div>
       </div>
     </section>
@@ -1075,6 +1098,10 @@
   var cookieBtn = document.getElementById('cookieBtn');
   var ckList = document.getElementById('ckList');
   var ckEmpty = document.getElementById('ckEmpty');
+  var ckEmptyText = document.getElementById('ckEmptyText');
+  var ckClear = document.getElementById('ckClear');
+  var ckClearEmpty = document.getElementById('ckClearEmpty');
+  var ckSearch = document.getElementById('ckSearch');
   var ckTop = cookieBox.querySelector('.ck-top');
   var ckTotal = document.getElementById('ckTotal');
   var ckq = document.getElementById('ckq');
@@ -1101,16 +1128,22 @@
       if (!q || s.d.indexOf(q) !== -1) { shown++; matched += s.n; }
     });
     ckEmpty.hidden = shown !== 0;
+    // clear X rides inside the filter field only while there is text in it
+    var hasFilter = !!ckq.value;
+    if (ckClear) ckClear.hidden = !hasFilter;
+    if (ckSearch) ckSearch.classList.toggle('hasq', hasFilter);
+    if (ckClearEmpty) ckClearEmpty.hidden = true;
     if (shown) {
       ckEmpty.classList.remove('scanning');
     } else if (total) {
       // cookies exist, the filter just excludes every site: never claim the
       // jar is empty while the toolbar above counts sites
       var qf = ckq.value.trim();
-      ckEmpty.textContent = qf ? ('No sites match "' + qf + '".') : 'No sites match the filter.';
+      ckEmptyText.textContent = qf ? ('No sites match "' + qf + '".') : 'No sites match the filter.';
+      if (ckClearEmpty) ckClearEmpty.hidden = !hasFilter;
       ckEmpty.classList.remove('scanning');
     } else {
-      ckEmpty.textContent = ckLoaded
+      ckEmptyText.textContent = ckLoaded
         ? 'No cookies yet — sites you visit will keep them here.'
         : 'Scanning cookies…';
       ckEmpty.classList.toggle('scanning', !ckLoaded);
@@ -1202,6 +1235,13 @@
       }, 150);
     }
   };
+  function clearCkFilter() {
+    ckq.value = '';
+    paintCkRows();
+    try { ckq.focus(); } catch (e) {}
+  }
+  if (ckClear) ckClear.onclick = clearCkFilter;
+  if (ckClearEmpty) ckClearEmpty.onclick = clearCkFilter;
   ckq.addEventListener('input', paintCkRows);
   // Esc in the filter: clear the text first, then close the panel - it never
   // closes the whole Settings sheet while the cookie manager is open
