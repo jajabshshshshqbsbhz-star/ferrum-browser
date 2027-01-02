@@ -221,6 +221,10 @@
   /* compact, evenly weighted icon buttons for the bar */
   .nav { display: flex; gap: 2px; flex: none; margin-left: 0; }
   .nav button { width: 30px; height: 30px; border-radius: 8px; }
+  /* nowhere to go: the arrow sits quiet and stops reacting to hover / press */
+  .nav button:disabled { opacity: .3; cursor: default; }
+  .nav button:disabled:hover { background: transparent; color: var(--muted); box-shadow: none; }
+  .nav button:disabled:active { transform: none; }
   button {
     width: 34px; height: 34px;
     background: transparent; border: none; border-radius: 9px;
@@ -1260,6 +1264,13 @@
     setTimeout(function () { s.remove(); }, 700); // safety net if the animation never fires
   }, { passive: true });
 
+  // Back / Forward availability, pushed by Rust after every navigation commit,
+  // load finish, tab switch and sheet open/close
+  window.ferrumNavState = function (back, fwd) {
+    var b = document.getElementById('back'), f = document.getElementById('fwd');
+    if (b) { b.disabled = !back; b.classList.toggle('off', !back); }
+    if (f) { f.disabled = !fwd; f.classList.toggle('off', !fwd); }
+  };
   document.getElementById('back').onclick = function () { send('back|'); };
   document.getElementById('fwd').onclick = function () { send('forward|'); };
   document.getElementById('reload').onclick = function () {

@@ -2982,6 +2982,11 @@ fn materialize_tab(
                                 "window.ferrumTabLoad && window.ferrumTabLoad({id}, {})",
                                 arg == "1"
                             ));
+                            // a load start / finish is when WebView2 updates its
+                            // back-forward list: keep the arrows in sync
+                            if tabs_cl.borrow().active == id {
+                                push_nav_state(&c, &tabs_cl, &sheet_cl);
+                            }
                         }
                     }
                     // pages report URL and title changes
@@ -3050,6 +3055,7 @@ fn materialize_tab(
                                         is_bookmarked(&url),
                                         mode
                                     ));
+                                    push_nav_state(c, &tabs_cl, &sheet_cl);
                                 }
                         }
                     }
@@ -3177,6 +3183,7 @@ fn materialize_tab(
                                 let _ = c.evaluate_script("window.ferrumUrl && window.ferrumUrl(\"\")");
                             }
                             push_page_mode(c, &tabs_cl, &sheet_cl);
+                            push_nav_state(c, &tabs_cl, &sheet_cl);
                         }
                     }
                     // Settings page: toggles + clear browsing data
@@ -3485,12 +3492,59 @@ fn layout_tabs(
         js.push_str("window.ferrumPage&&window.ferrumPage(\"");
         js.push_str(if is_home { "home" } else { "web" });
         js.push_str("\");");
+        // Back / Forward arrows dim when there is nowhere to go (with a sheet
+        // open Back closes the sheet, so it stays available)
+        let (can_back, can_fwd) = if sh.open {
+            (true, false)
+        } else {
+            active
+                .and_then(|t| t.view.as_ref())
+                .map(|v| {
+                    (
+                        v.can_go_back().unwrap_or(false),
+                        v.can_go_forward().unwrap_or(false),
+                    )
+                })
+                .unwrap_or((false, false))
+        };
+        let _ = write!(
+            js,
+            "window.ferrumNavState&&window.ferrumNavState({can_back},{can_fwd});"
+        );
     }
     js.push_str("window.ferrumTabs&&window.ferrumTabs(");
     push_tabs_json(&mut js, tabs);
     js.push_str(");");
     let _ = chrome.evaluate_script(&js);
     save_session(tabs);
+}
+
+/// Push Back / Forward availability for the active view to the chrome arrows.
+/// Cheap enough to call on every navigation commit / load finish / page
+/// announcement (two WebView2 state reads + one tiny script evaluate).
+fn push_nav_state(chrome: &WebView, tabs: &Shared<TabsState>, sheet: &SharedSheet) {
+    let (can_back, can_fwd) = {
+        let sh = sheet.borrow();
+        if sh.open {
+            (true, false)
+        } else {
+            let ts = tabs.borrow();
+            ts.tabs
+                .iter()
+                .find(|t| t.id == ts.active)
+                .and_then(|t| t.view.as_ref())
+                .map(|v| {
+                    (
+                        v.can_go_back().unwrap_or(false),
+                        v.can_go_forward().unwrap_or(false),
+                    )
+                })
+                .unwrap_or((false, false))
+        }
+    };
+    let _ = chrome.evaluate_script(&format!(
+        "window.ferrumNavState && window.ferrumNavState({can_back}, {can_fwd})"
+    ));
 }
 
 /// Tell the chrome layer what kind of page is visible. The WebGL shader only
