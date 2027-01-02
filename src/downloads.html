@@ -134,6 +134,18 @@
     font: 13px Consolas, "Cascadia Mono", monospace; color: var(--bone);
   }
   .search input::placeholder { color: var(--muted); }
+  /* clear button inside the pill while there is text to clear (same as Home) */
+  .search .qclear {
+    flex: none; width: 24px; height: 24px; margin-left: 8px; padding: 0; border-radius: 50%;
+    border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
+    background: rgba(255,255,255,.06); color: var(--muted);
+    transition: background .16s var(--ease), color .16s var(--ease), transform .26s var(--ease-spring);
+  }
+  .search .qclear[hidden] { display: none; }
+  .search .qclear svg { width: 11px; height: 11px; margin: 0; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; }
+  .search .qclear:hover { background: rgba(201,107,74,.28); color: #fff; transform: scale(1.08); }
+  .search .qclear:active { transform: scale(.9); }
+  .search.hasq kbd { display: none; }
 
   /* ---------- shell: sidebar filters + file groups (same grid as History) ---------- */
   .shell {
@@ -385,6 +397,7 @@
   <div class="search">
     <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
     <input id="q" type="text" placeholder="Search downloads" spellcheck="false" autocomplete="off" aria-label="Search downloads">
+    <button class="qclear" id="qClear" type="button" title="Clear" aria-label="Clear search" tabindex="-1" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
     <kbd>/</kbd>
   </div>
   <button class="sheetx" id="sheetClose" title="Close (Esc)" aria-label="Close">
@@ -486,6 +499,19 @@
   var clearBtn = document.getElementById('clearBtn');
   var allItem = document.querySelector('.side .item[data-day="all"]');
   var q = document.getElementById('q');
+  var qClear = document.getElementById('qClear');
+  var searchBox = document.querySelector('.search');
+  function syncClear() {
+    if (qClear) qClear.hidden = !q.value;
+    if (searchBox) searchBox.classList.toggle('hasq', !!q.value);
+  }
+  if (qClear) qClear.onclick = function () {
+    q.value = '';
+    state.q = '';
+    syncClear();
+    q.focus();
+    render();
+  };
   var enterInTimer = 0;
 
   function pad2(n) { return n < 10 ? '0' + n : '' + n; }
@@ -811,6 +837,7 @@
   var filterRaf = 0;
   q.addEventListener('input', function () {
     state.q = q.value;
+    syncClear();
     if (filterRaf) return;
     filterRaf = requestAnimationFrame(function () { filterRaf = 0; render(); });
   });
@@ -820,6 +847,7 @@
       e.stopPropagation();
       q.value = '';
       state.q = '';
+      syncClear();
       render();
     }
   });
@@ -879,6 +907,7 @@
     state.q = '';
     state.day = 'all';
     if (q) q.value = '';
+    syncClear();
     buildDates();
     render();
     clearBtn.disabled = true;
@@ -926,6 +955,7 @@
     state.q = '';
     state.day = 'all';
     if (q && q.value) q.value = '';
+    syncClear();
     prepData();
     buildDates();
     render();
