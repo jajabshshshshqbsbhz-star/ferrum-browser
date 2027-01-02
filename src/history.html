@@ -67,6 +67,9 @@
   #list.enter-in > *:nth-child(5) { animation-delay: .18s; }
   #list.enter-in > *:nth-child(6) { animation-delay: .225s; }
   #list.enter-in > *:nth-child(n+7) { animation-delay: .27s; }
+  /* the explicit "Show N more" button slides its freshly added rows in with a
+     short cascade (auto-load on scroll and search typing stay instant) */
+  #list .hit.chunk-in { animation: listIn .36s var(--ease-dec) backwards; }
   /* close button - built-in pages live in a sheet over the page, not a tab */
   .sheetx {
     flex: none; width: 32px; height: 32px; border-radius: 9px;
@@ -857,16 +860,23 @@
 
   // Materialise matched entries up to (absolute matched) position `target`.
   // No layout reads inside the loop, so a whole chunk lands in one reflow.
-  function renderTo(target) {
+  // animateNew (the explicit "Show N more" click) cascades the added rows in.
+  function renderTo(target, animateNew) {
     var total = matchedCount();
     target = Math.min(target, total);
+    var added = 0;
     while (rendered < target) {
       var e = entryAt(rendered);
       var g = ensureGroup(e);
       var row = makeRow(e);
+      if (animateNew) {
+        row.classList.add('chunk-in');
+        row.style.animationDelay = Math.min(added, 8) * 32 + 'ms';
+      }
       g.cardEl.appendChild(row);
       g.rows.push(row);
       rendered++;
+      added++;
     }
     paintShowMore();
   }
@@ -994,7 +1004,7 @@
   list.addEventListener('click', function (ev) {
     var mb = ev.target && ev.target.closest ? ev.target.closest('.morebox') : null;
     if (mb) {
-      renderTo(rendered + CHUNK);
+      renderTo(rendered + CHUNK, true);
       return;
     }
     var row = ev.target && ev.target.closest ? ev.target.closest('.hit') : null;

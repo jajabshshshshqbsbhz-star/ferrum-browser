@@ -8626,4 +8626,28 @@ mod tests {
             assert!(h.contains(needle), "home.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_three_tweaks_are_wired() {
+        // toolbar lit-icon glow eases, the rail-edit check pops in, and the
+        // explicit History "Show N more" button cascades the rows it adds
+        let ch = include_str!("chrome.html");
+        for needle in [
+            ".bar button svg { transition: transform .34s var(--ease-spring), filter .28s var(--ease-std); }",
+            ".rail-edit.on svg { animation: railCheck .3s var(--ease-spring); }",
+            "@keyframes railCheck { from { opacity: 0; transform: scale(.45) rotate(-40deg); } }",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        let h = include_str!("history.html");
+        for needle in [
+            "#list .hit.chunk-in { animation: listIn .36s var(--ease-dec) backwards; }",
+            "function renderTo(target, animateNew) {",
+            "row.classList.add('chunk-in');",
+            "row.style.animationDelay = Math.min(added, 8) * 32 + 'ms';",
+            "renderTo(rendered + CHUNK, true);",
+        ] {
+            assert!(h.contains(needle), "history.html missing {needle}");
+        }
+    }
 }

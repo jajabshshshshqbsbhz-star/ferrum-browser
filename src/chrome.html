@@ -289,7 +289,7 @@
   .nav button svg { width: 16px; height: 16px; stroke-width: 1.9; }
   .right button svg { width: 16px; height: 16px; stroke-width: 1.9; }
   /* every toolbar icon leans toward what it does on hover */
-  .bar button svg { transition: transform .34s var(--ease-spring); }
+  .bar button svg { transition: transform .34s var(--ease-spring), filter .28s var(--ease-std); }
   #back:hover svg { transform: translateX(-2px); }
   #fwd:hover svg { transform: translateX(2px); }
   #reload:hover svg { transform: rotate(90deg); }
@@ -882,6 +882,9 @@
     box-shadow: inset 0 0 0 1px rgba(201,107,74,.42), 0 0 12px rgba(201,107,74,.18);
   }
   .rail-edit.on:hover { color: var(--oxide-hi); background: rgba(201,107,74,.24); box-shadow: inset 0 0 0 1px rgba(201,107,74,.55), 0 0 14px rgba(201,107,74,.24); }
+  /* the check that replaces the pencil pops in with a small spring */
+  .rail-edit.on svg { animation: railCheck .3s var(--ease-spring); }
+  @keyframes railCheck { from { opacity: 0; transform: scale(.45) rotate(-40deg); } }
   body.rail-editing .rail-sites button { cursor: grab; }
   @media (prefers-reduced-motion: no-preference) {
     body.rail-editing .rail-sites button:not(.rail-drag) { animation: railWiggle .3s ease-in-out infinite alternate; }
