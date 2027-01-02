@@ -283,10 +283,12 @@
      release cards stay optically centred; the stable gutter stops them shifting
      sideways when "Earlier releases" rows expand or collapse */
   .upd-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 10px 12px 22px; scrollbar-gutter: stable; }
-  /* soft fade at the bottom while there is more to scroll (toggled by JS) */
+  /* soft fade at the bottom while there is more to scroll (toggled by JS).
+     Kept shallow (12px): the "Show N more changes" button sits in the last
+     rows of the initial view, and a deep mask dimmed it to look disabled. */
   .upd-body.can-scroll-more {
-    -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent 100%);
-    mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent 100%); }
+    -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 12px), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 calc(100% - 12px), transparent 100%); }
 
   /* newest release — highlighted card with a hero header */
   .rel-now { border: 1px solid rgba(201,107,74,.28); border-radius: 15px; overflow: hidden;
