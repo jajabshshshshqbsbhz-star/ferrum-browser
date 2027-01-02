@@ -161,6 +161,8 @@ enum Msg {
     /// built-in offline page in that tab instead of the engine's error document.
     NavFailed {
         id: u64,
+        /// view generation: failures from a since-replaced view are ignored
+        view_gen: u64,
         url: String,
         status: i32,
     },
@@ -240,6 +242,9 @@ struct Tab {
     /// navigation failed): Reload / Try again retries `url` instead of
     /// reloading the offline document
     offline: bool,
+    /// generation of the view in `view`: a failure event from a view that has
+    /// since been replaced (built-in page rebuild) is stale and ignored
+    view_gen: u64,
     /// page zoom factor relative to ZOOM_BASE (Ctrl+/-/0 and Ctrl+wheel) -
     /// survives ghosting, applied on materialize
     zoom: f64,
@@ -1543,7 +1548,12 @@ fn main() -> wry::Result<()> {
                 layout_tabs(&tabs_run, &chrome_run, s.width, s.height, panel_open.get(), &sheet_run);
                 focus_visible(&chrome_run, &tabs_run, &sheet_run);
             }
-            Event::UserEvent(Msg::NavFailed { id, url, status }) => {
+            Event::UserEvent(Msg::NavFailed {
+                id,
+                view_gen,
+                url,
+                status,
+            }) => {
                 // A web navigation failed (refused, DNS, timeout, ...). Show
                 // Ferrum's offline page in the tab instead of WebView2's default
                 // error document, and give the tab the real address + title now
@@ -1552,9 +1562,10 @@ fn main() -> wry::Result<()> {
                 let view = {
                     let mut ts = tabs_run.borrow_mut();
                     match ts.tabs.iter_mut().find(|t| t.id == id) {
-                        // ignore spare tabs and tabs that already moved on to a
-                        // built-in page (a late failure from the dropped view)
-                        Some(t) if !t.spare && t.internal.is_empty() => {
+                        // ignore spare tabs, ghosts and late failures from a view
+                        // that was replaced (e.g. after rebuilding onto Home);
+                        // Forward from a built-in page into a dead URL still counts
+                        Some(t) if !t.spare && t.view.is_some() && t.view_gen == view_gen => {
                             let host = host_of(&url)
                                 .map(std::borrow::Cow::into_owned)
                                 .unwrap_or_else(|| url.clone());
@@ -1570,7 +1581,9 @@ fn main() -> wry::Result<()> {
                 };
                 if let Some(v) = view {
                     apply_view_surface(&v, "");
-                    let _ = v.load_html(&offline_page_html(&url, status));
+                    // in place (document.write): no extra history entry, so Back
+                    // leaves the offline page instead of re-failing the same URL
+                    let _ = v.evaluate_script(&offline_page_script(&url, status));
                     push_tabs(&chrome_slot_run, &tabs_run);
                     save_session(&tabs_run);
                     if tabs_run.borrow().active == id {
@@ -2218,20 +2231,32 @@ unsafe fn stop_webview(v: &WebView) -> bool {
     }
 }
 
+/// Every materialized tab view gets the next generation number; `Tab.view_gen`
+/// remembers which one is current so stale failure events can be dropped.
+static NEXT_VIEW_GEN: AtomicU64 = AtomicU64::new(1);
+
 /// Watch a tab view's WebView2 `NavigationCompleted` event: a failed web
 /// navigation (refused, DNS, timeout, ...) is sent to the event loop as
 /// `Msg::NavFailed` so the tab can show Ferrum's own offline page rather than
 /// the engine's default error document (which is light-themed, carries a white
 /// scrollbar and never reports a URL or title, leaving the tab stale).
-fn watch_nav_failures(view: &WebView, id: u64, proxy: tao::event_loop::EventLoopProxy<Msg>) {
+fn watch_nav_failures(
+    view: &WebView,
+    id: u64,
+    view_gen: u64,
+    proxy: tao::event_loop::EventLoopProxy<Msg>,
+) {
     use std::cell::Cell;
     use webview2_com::Microsoft::Web::WebView2::Win32::{
         COREWEBVIEW2_WEB_ERROR_STATUS, COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED,
         ICoreWebView2, ICoreWebView2NavigationCompletedEventArgs,
         ICoreWebView2NavigationStartingEventArgs,
     };
-    use webview2_com::{NavigationCompletedEventHandler, NavigationStartingEventHandler};
-    use windows_core::{BOOL, PWSTR};
+    use webview2_com::{
+        ExecuteScriptCompletedHandler, NavigationCompletedEventHandler,
+        NavigationStartingEventHandler,
+    };
+    use windows_core::{BOOL, HSTRING, PWSTR};
     use wry::WebViewExtWindows;
 
     let core = match unsafe { view.controller().CoreWebView2() } {
@@ -2256,6 +2281,7 @@ fn watch_nav_failures(view: &WebView, id: u64, proxy: tao::event_loop::EventLoop
             Ok(())
         },
     ));
+    let core_es = core.clone();
     let handler = NavigationCompletedEventHandler::create(Box::new(
         move |sender: Option<ICoreWebView2>,
               args: Option<ICoreWebView2NavigationCompletedEventArgs>|
@@ -2294,13 +2320,39 @@ fn watch_nav_failures(view: &WebView, id: u64, proxy: tao::event_loop::EventLoop
                     }
                 }
             }
-            if url.starts_with("http://") || url.starts_with("https://") {
-                let _ = proxy.send_event(Msg::NavFailed {
-                    id,
-                    url,
-                    status: status.0,
-                });
+            if !(url.starts_with("http://") || url.starts_with("https://")) {
+                return Ok(());
             }
+            // IsSuccess is also false for HTTP error responses (404, 500, ...)
+            // and for navigations that turned into a download - in both cases
+            // the document on screen is a real page, not the engine's error
+            // page. Only the error document (chrome-error://chromewebdata/)
+            // means the site could not be reached, so ask what is showing.
+            let latest_probe = latest.clone();
+            let proxy = proxy.clone();
+            let probe = HSTRING::from("location.href === 'chrome-error://chromewebdata/'");
+            let _ = unsafe {
+                core_es.ExecuteScript(
+                    &probe,
+                    &ExecuteScriptCompletedHandler::create(Box::new(
+                        move |res: windows_core::Result<()>,
+                              result: String|
+                              -> windows_core::Result<()> {
+                            let error_doc =
+                                res.is_ok() && nid == latest_probe.get() && result == "true";
+                            if error_doc {
+                                let _ = proxy.send_event(Msg::NavFailed {
+                                    id,
+                                    view_gen,
+                                    url: url.clone(),
+                                    status: status.0,
+                                });
+                            }
+                            Ok(())
+                        },
+                    )),
+                )
+            };
             Ok(())
         },
     ));
@@ -2548,6 +2600,7 @@ fn new_ghost_tab(tabs: &Shared<TabsState>, url: Option<&str>) -> u64 {
         is_home,
         internal: internal.to_string(),
         offline: false,
+        view_gen: 0,
         zoom: 1.0,
         last_active: std::time::Instant::now(),
         spare: false,
@@ -2573,6 +2626,7 @@ fn new_spare_home_tab(tabs: &Shared<TabsState>) -> u64 {
         is_home: true,
         internal: "home".to_string(),
         offline: false,
+        view_gen: 0,
         zoom: 1.0,
         last_active: std::time::Instant::now(),
         spare: true,
@@ -2598,6 +2652,7 @@ fn new_internal_tab(tabs: &Shared<TabsState>, kind: &str) -> u64 {
         is_home: kind == "home",
         internal: kind.to_string(),
         offline: false,
+        view_gen: 0,
         zoom: 1.0,
         last_active: std::time::Instant::now(),
         spare: false,
@@ -3629,7 +3684,8 @@ fn materialize_tab(
             return;
         }
     };
-    watch_nav_failures(&view, id, proxy.clone());
+    let view_gen = NEXT_VIEW_GEN.fetch_add(1, Ordering::Relaxed);
+    watch_nav_failures(&view, id, view_gen, proxy.clone());
     apply_view_surface(&view, surface_kind);
     if starts_web {
         push_tab_loading(chrome_slot.borrow().as_deref(), id);
@@ -3649,6 +3705,7 @@ fn materialize_tab(
     ts.last_view_change = std::time::Instant::now();
     if let Some(t) = ts.tabs.iter_mut().find(|t| t.id == id) {
         t.view = Some(view);
+        t.view_gen = view_gen;
         t.shown = false;
         t.bounds = (init_w, init_h);
     }
@@ -4528,16 +4585,6 @@ const OFFLINE_PAGE: &str = r#"<!doctype html>
     <div class="hint">Check the address or your connection, then try again.</div>
   </div>
 </div>
-<script>
-(function () {
-  function post(m) { try { window.ipc.postMessage(m); } catch (e) {} }
-  document.getElementById('retry').onclick = function () { post('retry|'); };
-  document.getElementById('home').onclick = function () { post('nav|home'); };
-  addEventListener('keydown', function (e) {
-    if (e.key === 'Enter' && !e.defaultPrevented && e.target === document.body) { e.preventDefault(); post('retry|'); }
-  });
-})();
-</script>
 </body>
 </html>
 "#;
@@ -4554,6 +4601,30 @@ fn offline_page_html(url: &str, status: i32) -> String {
         .replace("@@HOST@@", &html_esc(&shown))
         .replace("@@MSG@@", &html_esc(&msg))
         .replace("@@CODE@@", &html_esc(code))
+}
+
+/// Script that swaps the engine's error document for `offline_page_html` in
+/// place (document.write keeps the current history entry). Navigating to the
+/// page with load_html would push a second entry on top of the failed URL, so
+/// Back would land on the failed entry, fail again and trap the tab on the
+/// offline page. In place, Back goes straight to the page before the failure
+/// and Forward returns to this card.
+///
+/// Runs on the error document, where wry's `window.ipc` shim is never injected
+/// and inline scripts written later do not run: the buttons are wired here and
+/// post through WebView2's native `chrome.webview.postMessage` bridge (the same
+/// call `window.ipc.postMessage` makes on normal pages).
+fn offline_page_script(url: &str, status: i32) -> String {
+    let html = offline_page_html(url, status);
+    format!(
+        "(function(){{var d=document;d.open();d.write(\"{html}\");d.close();\
+function post(m){{try{{(window.chrome&&window.chrome.webview?window.chrome.webview:window.ipc).postMessage(m);}}catch(e){{}}}}\
+var r=d.getElementById('retry');if(r)r.onclick=function(){{post('retry|');}};\
+var h=d.getElementById('home');if(h)h.onclick=function(){{post('nav|home');}};\
+addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.defaultPrevented&&e.target===d.body){{e.preventDefault();post('retry|');}}}});\
+}})();",
+        html = js_str(&html)
+    )
 }
 
 /// Home page of the search engine picked in Settings (empty address bar).
@@ -7125,6 +7196,7 @@ mod tests {
             is_home: false,
             internal: String::new(),
             offline: false,
+            view_gen: 0,
             zoom: 1.0,
             last_active,
             spare: false,
@@ -7635,10 +7707,16 @@ mod tests {
         assert!(html.contains("<title>exa&lt;mple.com</title>"));
         assert!(html.contains(">exa&lt;mple.com:8080</div>"));
         assert!(html.contains("ERR_CONNECTION_REFUSED"));
-        assert!(html.contains("post('retry|')"));
-        assert!(html.contains("post('nav|home')"));
         assert!(!html.contains("<mple"));
         assert!(!html.contains("@@"));
+        // the error document is swapped in place (history entry kept) and the
+        // buttons are wired from the injected script, posting over WebView2's
+        // native bridge (window.ipc never exists on an error document)
+        let js = offline_page_script("http://exa<mple.com:8080/a?b=1&c=2", 12);
+        assert!(js.contains("d.open();d.write(\"<!doctype html>"));
+        assert!(js.contains("chrome.webview"));
+        assert!(js.contains("post('retry|')"));
+        assert!(js.contains("post('nav|home')"));
         let (msg, code) = offline_copy(13, "nowhere.invalid");
         assert!(msg.contains("couldn't find nowhere.invalid"));
         assert_eq!(code, "ERR_NAME_NOT_RESOLVED");
