@@ -476,7 +476,8 @@ fn main() -> wry::Result<()> {
         // and a visible window during that time is an empty frame. ChromeReady
         // (or the EnsureShown fallback) shows it the moment the UI has painted.
         .with_visible(false)
-        .with_inner_size(tao::dpi::LogicalSize::new(1280.0, 860.0))
+        // slightly wider default window (1400-class outer width, same height)
+        .with_inner_size(tao::dpi::LogicalSize::new(1380.0, 860.0))
         .with_min_inner_size(tao::dpi::LogicalSize::new(720.0, 480.0))
         .build(&event_loop)
         .expect("create window");
