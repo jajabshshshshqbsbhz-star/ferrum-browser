@@ -2868,7 +2868,20 @@ fn sheet_shell_html() -> String {
     let mut s = String::from(
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>Ferrum</title><style>\
          html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#101216}\
-         iframe.pg{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:#101216}\
+         iframe.pg{position:absolute;inset:0;width:100%;height:100%;border:0;display:none;background:#101216;will-change:opacity,transform}\
+         iframe.pg.on{display:block;z-index:3}\
+         iframe.pg.leaving{display:block;z-index:2;pointer-events:none}\
+         iframe.pg.in-open{animation:pgOpen .30s cubic-bezier(.2,.8,.2,1) backwards}\
+         iframe.pg.in-down{animation:pgInDown .30s cubic-bezier(.2,.8,.2,1) backwards}\
+         iframe.pg.in-up{animation:pgInUp .30s cubic-bezier(.2,.8,.2,1) backwards}\
+         iframe.pg.out-down{animation:pgOutDown .24s cubic-bezier(.4,0,.8,.4) forwards}\
+         iframe.pg.out-up{animation:pgOutUp .24s cubic-bezier(.4,0,.8,.4) forwards}\
+         @keyframes pgOpen{from{opacity:0;transform:translateY(12px) scale(.994)}to{opacity:1;transform:none}}\
+         @keyframes pgInDown{from{opacity:0;transform:translateY(22px)}to{opacity:1;transform:none}}\
+         @keyframes pgInUp{from{opacity:0;transform:translateY(-22px)}to{opacity:1;transform:none}}\
+         @keyframes pgOutDown{from{opacity:1;transform:none}to{opacity:0;transform:translateY(-14px) scale(.995)}}\
+         @keyframes pgOutUp{from{opacity:1;transform:none}to{opacity:0;transform:translateY(14px) scale(.995)}}\
+         @media (prefers-reduced-motion:reduce){iframe.pg{animation:none !important}}\
          </style></head><body><script>\n(function(){\n\
          var PAGES={settings:\"",
     );
@@ -2883,7 +2896,36 @@ fn sheet_shell_html() -> String {
          var frames={},active='',loaded={},waiting=3,readySent=false;\n\
          var data={history:null,downloads:null};\n\
          var settingsSync=null;\n\
+         var ORDER=['settings','history','downloads'];\n\
+         var REDUCE=false;try{REDUCE=matchMedia('(prefers-reduced-motion: reduce)').matches;}catch(e){}\n\
+         var outTimers={};\n\
          function sheetReady(){if(readySent)return;readySent=true;try{window.ipc.postMessage('sheet|ready');}catch(e){}}\n\
+         // ---- page transitions ------------------------------------------------\n\
+         // Switching between the three pages glides the new page in over the\n\
+         // outgoing one (direction follows the rail: settings > history >\n\
+         // downloads), and every (re)open settles with a gentle rise. Purely\n\
+         // class-driven so the outgoing frame can finish its exit underneath;\n\
+         // reduced motion keeps the instant swap.\n\
+         function clearFrame(k){\n\
+           if(outTimers[k]){clearTimeout(outTimers[k]);outTimers[k]=0;}\n\
+           var f=frames[k];if(f){f.className='pg';f._inCls='';}\n\
+         }\n\
+         function showFrame(k,cls){\n\
+           var f=frames[k];if(!f)return;clearFrame(k);\n\
+           f.style.display='block';f.classList.add('on');\n\
+           if(REDUCE||!cls)return;\n\
+           void f.offsetWidth; // restart the entrance on a quick reopen\n\
+           f.classList.add(cls);f._inCls=cls;\n\
+           setTimeout(function(){if(f._inCls===cls){f.classList.remove(cls);f._inCls='';}},360);\n\
+         }\n\
+         function leaveFrame(k,dir){\n\
+           var f=frames[k];if(!f)return;clearFrame(k);\n\
+           f.style.display='block';f.classList.add('leaving','out-'+dir);\n\
+           outTimers[k]=setTimeout(function(){outTimers[k]=0;if(k!==active){f.className='pg';f.style.display='none';}},320);\n\
+         }\n\
+         function hideOthers(a,b){\n\
+           for(var k in frames){if(k===a||k===b)continue;clearFrame(k);frames[k].style.display='none';}\n\
+         }\n\
          function win(k){var f=frames[k];return f&&f.contentWindow;}\n\
          function enter(k){\n\
            var w=win(k);if(!w)return;\n\
@@ -2914,7 +2956,7 @@ fn sheet_shell_html() -> String {
              if(k==='settings'&&settingsSync){try{w.__fePageSync(settingsSync);}catch(e){}}\n\
              warm(k);\n\
              if(!loaded[k]){loaded[k]=true;if(--waiting<=0)sheetReady();}\n\
-             if(active===k){f.style.display='block';enter(k);}\n\
+             if(active===k){showFrame(k,'in-open');enter(k);}\n\
            });\n\
            f.srcdoc=PAGES[k];\n\
            document.body.appendChild(f);\n\
@@ -2922,16 +2964,26 @@ fn sheet_shell_html() -> String {
          }\n\
          window.__feSheetShow=function(kind){\n\
            if(!frames[kind])return;\n\
-           if(active&&active!==kind){\n\
-             var old=win(active);\n\
+           var prev=active;\n\
+           if(prev&&prev!==kind){\n\
+             var old=win(prev);\n\
              try{if(old&&old.document&&old.document.activeElement)old.document.activeElement.blur();}catch(e){}\n\
            }\n\
            active=kind;\n\
            document.title=TITLES[kind]||'Ferrum';\n\
            // never display a page before its document has loaded (it would\n\
            // show an empty frame); the load handler flips it on when ready\n\
-           for(var k in frames)frames[k].style.display=(k===kind&&loaded[k])?'block':'none';\n\
-           if(loaded[kind])enter(kind);\n\
+           if(!loaded[kind]){hideOthers(null,null);return;}\n\
+           if(prev&&prev!==kind&&loaded[prev]&&!REDUCE){\n\
+             hideOthers(prev,kind);\n\
+             var dir=ORDER.indexOf(kind)>ORDER.indexOf(prev)?'down':'up';\n\
+             leaveFrame(prev,dir);\n\
+             showFrame(kind,'in-'+dir);\n\
+           }else{\n\
+             hideOthers(kind,null);\n\
+             showFrame(kind,'in-open');\n\
+           }\n\
+           enter(kind);\n\
          };\n\
          window.__feSheetSettings=function(a,h,s,e,hl,cc,g,sh,ms,hb){\n\
            settingsSync={autofill:!!a,history:!!h,session:!!s,engine:e|0,histlimit:hl|0,cookieclear:!!cc,gpu:!!g,shader:!!sh,memorysaver:!!ms,homebookmarks:!!hb};\n\
@@ -8469,5 +8521,56 @@ mod tests {
                 ("plain".to_string(), 0.7),
             ]
         );
+    }
+
+    #[test]
+    fn sheet_page_switches_glide_instead_of_hard_cutting() {
+        // the sheet shell swaps Settings / History / Downloads with a
+        // directional slide (rail order: settings > history > downloads) and
+        // a gentle open rise, all compositor-only (opacity + transform) and
+        // switched off for prefers-reduced-motion
+        let shell = sheet_shell_html();
+        for needle in [
+            "iframe.pg.on{display:block;z-index:3}",
+            "iframe.pg.leaving{display:block;z-index:2;pointer-events:none}",
+            "iframe.pg.in-open{animation:pgOpen",
+            "iframe.pg.in-down{animation:pgInDown",
+            "iframe.pg.in-up{animation:pgInUp",
+            "iframe.pg.out-down{animation:pgOutDown",
+            "iframe.pg.out-up{animation:pgOutUp",
+            "@keyframes pgOpen{from{opacity:0;transform:translateY(12px) scale(.994)}",
+            "@keyframes pgInDown{from{opacity:0;transform:translateY(22px)}",
+            "@keyframes pgOutDown{from{opacity:1;transform:none}to{opacity:0;transform:translateY(-14px) scale(.995)}}",
+            "@media (prefers-reduced-motion:reduce){iframe.pg{animation:none !important}}",
+            "var ORDER=['settings','history','downloads'];",
+            "function showFrame(k,cls){",
+            "function leaveFrame(k,dir){",
+            "function hideOthers(a,b){",
+            "if(prev&&prev!==kind&&loaded[prev]&&!REDUCE){",
+            "var dir=ORDER.indexOf(kind)>ORDER.indexOf(prev)?'down':'up';",
+            "leaveFrame(prev,dir);",
+            "showFrame(kind,'in-'+dir);",
+            "showFrame(kind,'in-open');",
+            "if(active===k){showFrame(k,'in-open');enter(k);}",
+        ] {
+            assert!(shell.contains(needle), "sheet shell missing {needle}");
+        }
+        // the old hard cut (display flip only, no exit frame) is gone
+        assert!(!shell.contains("frames[k].style.display=(k===kind&&loaded[k])?'block':'none'"));
+    }
+
+    #[test]
+    fn whats_new_show_more_cascades() {
+        // "Show N more changes" unfolds its hidden rows with the same gentle
+        // staggered rise the dialog opens with, then drops the class
+        let h = include_str!("home.html");
+        for needle in [
+            ".upd.show .rel-now .rel-rest.unfold > .chg { animation: chgIn .36s var(--ease-dec) backwards; animation-delay: calc(min(var(--j), 10) * 30ms); }",
+            "row.style.setProperty('--j', restRows.length);",
+            "rest.classList.add('unfold');",
+            "restUnfoldTimer = setTimeout(function () { rest.classList.remove('unfold'); }, 900);",
+        ] {
+            assert!(h.contains(needle), "home.html missing {needle}");
+        }
     }
 }

@@ -369,6 +369,9 @@
   /* "show more changes" expander inside the latest-release card: the 4 key
      changes stay up front, the rest fold away until asked for */
   .rel-rest[hidden] { display: none; }
+  /* "Show N more" unfolds its rows with a short cascade (the chevron above
+     flips first, then the rows rise in; capped so long releases settle fast) */
+  .upd.show .rel-now .rel-rest.unfold > .chg { animation: chgIn .36s var(--ease-dec) backwards; animation-delay: calc(min(var(--j), 10) * 30ms); }
   .rel-more { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%;
     padding: 11px 16px 12px; border: none; border-top: 1px solid rgba(255,255,255,.06);
     background: rgba(255,255,255,.015); color: var(--muted);
@@ -935,6 +938,7 @@
             relCard.appendChild(row);
             clampRow(row);
           } else {
+            row.style.setProperty('--j', restRows.length);
             restRows.push(row);
             rest.appendChild(row);
           }
@@ -949,13 +953,21 @@
           moreBtn.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg>');
           var restWord = restRows.length === 1 ? 'change' : 'changes';
           moreLbl.textContent = 'Show ' + restRows.length + ' more ' + restWord;
+          var restUnfoldTimer = 0;
           moreBtn.onclick = function () {
             var opening = rest.hidden;
             rest.hidden = !opening;
             moreBtn.classList.toggle('open', opening);
             moreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
             moreLbl.textContent = opening ? 'Show fewer changes' : ('Show ' + restRows.length + ' more ' + restWord);
-            if (opening) restRows.forEach(clampRow);
+            clearTimeout(restUnfoldTimer);
+            rest.classList.remove('unfold');
+            if (opening) {
+              void rest.offsetWidth; // restart the cascade on every open
+              rest.classList.add('unfold');
+              restRows.forEach(clampRow);
+              restUnfoldTimer = setTimeout(function () { rest.classList.remove('unfold'); }, 900);
+            }
             requestAnimationFrame(updateUpdFade);
           };
           relCard.appendChild(moreBtn);
