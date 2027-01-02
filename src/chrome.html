@@ -717,11 +717,21 @@
       0 8px 24px rgba(0,0,0,.38),
       0 2px 6px rgba(0,0,0,.26);
     position: relative;
+    overflow: hidden;
+  }
+  .rail-sites {
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    /* the shortcuts are the only scrollable part of the capsule: on a short
+       window the list scrolls under soft edge fades while the pencil and the
+       History / Downloads dock stay pinned below */
+    flex: 0 1 auto; min-height: 0; width: 100%;
     overflow-y: auto; overflow-x: hidden;
     scrollbar-width: none;
   }
-  .rail::-webkit-scrollbar { display: none; }
-  .rail-sites { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .rail-sites::-webkit-scrollbar { display: none; }
+  .rail-sites.ovf-t { -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px); mask-image: linear-gradient(180deg, transparent 0, #000 14px); }
+  .rail-sites.ovf-b { -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent 100%); mask-image: linear-gradient(180deg, #000 calc(100% - 14px), transparent 100%); }
+  .rail-sites.ovf-t.ovf-b { -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); mask-image: linear-gradient(180deg, transparent 0, #000 14px, #000 calc(100% - 14px), transparent 100%); }
   .rail-spacer { flex: 1 1 auto; min-height: 6px; }
   .rail-sep {
     flex: none; width: 22px; height: 1px; margin: 2px 0;
@@ -730,6 +740,7 @@
   .rail-utils { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; }
   .rail-sites button {
     --brand: #c96b4a; --glow: rgba(201,107,74,.5);
+    flex: none;
     width: 32px; height: 32px; border-radius: 10px;
     display: flex; align-items: center; justify-content: center;
     position: relative;
@@ -2610,6 +2621,22 @@
   }
   // rail shortcuts light up while the active tab is on that site
   var railEl = document.getElementById('railTop');
+  // on a short window only the shortcut list scrolls (the edit pencil and
+  // History / Downloads stay pinned); fade the clipped edge like the sheet chips
+  function updateRailFade() {
+    if (!railEl) return;
+    var max = railEl.scrollHeight - railEl.clientHeight;
+    if (max <= 1) { railEl.classList.remove('ovf-t', 'ovf-b'); return; }
+    railEl.classList.toggle('ovf-t', railEl.scrollTop > 2);
+    railEl.classList.toggle('ovf-b', max - railEl.scrollTop > 2);
+  }
+  if (railEl) {
+    railEl.addEventListener('scroll', updateRailFade, { passive: true });
+    window.addEventListener('resize', updateRailFade);
+    if (window.ResizeObserver) {
+      try { new ResizeObserver(updateRailFade).observe(railEl); } catch (e) {}
+    }
+  }
   function paintRail(u) {
     var m = /^https?:\/\/([^\/?#:]+)/i.exec(u || '');
     var host = m ? m[1].toLowerCase().replace(/^www\./, '') : '';
@@ -3466,6 +3493,7 @@
     };
     railEl.appendChild(b);
   });
+  updateRailFade();
 
   // ---- sidebar shortcut edit mode (the lil pencil) -----------------------
   // Only the site shortcuts move; History / Downloads stay pinned at the
@@ -3496,6 +3524,7 @@
     railSuppressClick = true;
     setTimeout(function () { railSuppressClick = false; }, 80);
     if (commit) commitRailOrder();
+    updateRailFade();
   }
   function setRailEditing(on) {
     on = !!on;
@@ -3567,6 +3596,7 @@
     else return;
     b.focus();
     commitRailOrder();
+    updateRailFade();
   });
   // pinned bottom utility shortcuts: History / Downloads sheets (active synced in ferrumSheet)
   var railHist = document.getElementById('railHist');
