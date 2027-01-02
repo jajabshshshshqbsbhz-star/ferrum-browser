@@ -78,8 +78,9 @@
     cursor: pointer;
     transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), transform .12s var(--ease);
   }
-  .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; transition: transform .34s var(--ease-spring); }
   .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3), 0 0 22px rgba(179,57,42,.16); }
+  .sheetx:hover svg { transform: rotate(90deg); } /* same twist as the window / What's-new close */
   .sheetx:active { transform: scale(.92); }
   .empty.show { animation: rise .3s var(--ease) backwards; }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }

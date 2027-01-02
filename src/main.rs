@@ -8682,4 +8682,38 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn motion_pass_five_tweaks_are_wired() {
+        // the Fe Control + sheet close buttons twist their x on hover like the
+        // window / What's-new close, cookie rows ease their hover, and the
+        // cookie-filter clear button pops in
+        let ch = include_str!("chrome.html");
+        for needle in [
+            ".pclose svg { width: 11px; height: 11px; stroke-width: 2.2; transition: transform .34s var(--ease-spring); }",
+            ".pclose:hover svg { transform: rotate(90deg); } /* same twist as the window / What's-new close */",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        for (name, src) in [
+            ("history.html", include_str!("history.html")),
+            ("downloads.html", include_str!("downloads.html")),
+            ("settings.html", include_str!("settings.html")),
+        ] {
+            for needle in [
+                ".sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; transition: transform .34s var(--ease-spring); }",
+                ".sheetx:hover svg { transform: rotate(90deg); } /* same twist as the window / What's-new close */",
+            ] {
+                assert!(src.contains(needle), "{name} missing {needle}");
+            }
+        }
+        let s = include_str!("settings.html");
+        for needle in [
+            ".ck-x:not([hidden]) { animation: ckXIn .24s var(--ease-spring); }",
+            "@keyframes ckXIn { from { opacity: 0; transform: translateY(-50%) scale(.5); } }",
+            ".ck-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; transition: background .16s var(--ease-std); }",
+        ] {
+            assert!(s.contains(needle), "settings.html missing {needle}");
+        }
+    }
 }

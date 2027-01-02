@@ -75,8 +75,9 @@
     cursor: pointer;
     transition: color .16s var(--ease), border-color .16s var(--ease), background .16s var(--ease), box-shadow .16s var(--ease), transform .12s var(--ease);
   }
-  .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
+  .sheetx svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; transition: transform .34s var(--ease-spring); }
   .sheetx:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3), 0 0 22px rgba(179,57,42,.16); }
+  .sheetx:hover svg { transform: rotate(90deg); } /* same twist as the window / What's-new close */
   .sheetx:active { transform: scale(.92); }
   button { font: inherit; color: inherit; background: none; border: none; cursor: pointer; }
   button:focus-visible, input:focus-visible, a:focus-visible {
@@ -447,13 +448,16 @@
     transition: background .16s var(--ease), color .16s var(--ease), transform .22s var(--ease-spring);
   }
   .ck-x[hidden] { display: none; }
+  /* pops in with a small spring the moment there is a site filter to clear */
+  .ck-x:not([hidden]) { animation: ckXIn .24s var(--ease-spring); }
+  @keyframes ckXIn { from { opacity: 0; transform: translateY(-50%) scale(.5); } }
   .ck-x svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
   .ck-x:hover { background: rgba(201,107,74,.28); color: #fff; transform: translateY(-50%) scale(1.08); }
   .ck-x:active { transform: translateY(-50%) scale(.9); }
   .ck-total { flex: none; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); }
   .btn.sm { height: 28px; padding: 0 10px; font-size: 11px; }
   .ck-list { max-height: 264px; overflow-y: auto; }
-  .ck-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; }
+  .ck-row { display: flex; align-items: center; gap: 10px; padding: 7px 12px; transition: background .16s var(--ease-std); }
   .ck-row + .ck-row { border-top: 1px solid rgba(255,255,255,.04); }
   .ck-row:hover { background: rgba(255,255,255,.03); }
   /* local coloured site letter tile (same family as History rows; no remote

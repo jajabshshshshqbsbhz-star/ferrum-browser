@@ -1099,8 +1099,9 @@
   .panel .sub .verlink:hover { color: var(--bone); background: rgba(201,107,74,.2); border-color: var(--oxide); box-shadow: 0 0 12px rgba(201,107,74,.22); }
   .panel .sub .verlink:focus-visible { outline: 1px solid var(--oxide); outline-offset: 1px; }
   .pclose { width: 26px; height: 26px; border-radius: 8px; flex: none; color: var(--muted); background: rgba(20,23,27,.5); border: 1px solid var(--line); padding: 0; }
-  .pclose svg { width: 11px; height: 11px; stroke-width: 2.2; }
+  .pclose svg { width: 11px; height: 11px; stroke-width: 2.2; transition: transform .34s var(--ease-spring); }
   .pclose:hover { color: #fff; border-color: #b3392a; background: rgba(179,57,42,.28); box-shadow: 0 0 12px rgba(179,57,42,.3); }
+  .pclose:hover svg { transform: rotate(90deg); } /* same twist as the window / What's-new close */
 
   .pcard {
     background: linear-gradient(180deg, rgba(255,255,255,.032), rgba(255,255,255,0) 46%), rgba(11,14,17,.55);
