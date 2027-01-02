@@ -519,6 +519,14 @@ fn main() -> wry::Result<()> {
                 },
             ),
             ("RAIL_ORDER", rail_order.as_str()),
+            (
+                "AUTOTRIM_WARN",
+                if autotrim_warn_enabled() {
+                    "true"
+                } else {
+                    "false"
+                },
+            ),
         ],
     );
     // init script = update-popup data (window.__FE_UPDATE__) + page hooks
@@ -622,6 +630,8 @@ fn main() -> wry::Result<()> {
                         }
                         // sidebar pencil edit mode: remember the shortcut order
                         "railorder" => save_rail_order(arg),
+                        // "Don't show this warning again" on the Auto trim prompt
+                        "atwarn" => dismiss_autotrim_warn(),
                         "nav" => {
                             if sheet_ch.borrow().open {
                                 // typing a URL / Home while a sheet is open: close
@@ -5819,6 +5829,29 @@ fn save_rail_order(arg: &str) {
     }
 }
 
+// ---- Auto trim warning (%APPDATA%\ferrum\autotrim-warn.txt) --------------
+// Written as "off" when the user ticks "Don't show this warning again" on the
+// Auto trim prompt; missing or any other text keeps the warning on.
+
+fn autotrim_warn_file() -> Option<std::path::PathBuf> {
+    data_file("autotrim-warn.txt")
+}
+
+fn autotrim_warn_enabled_from(raw: Option<&str>) -> bool {
+    raw.map(|t| t.trim() != "off").unwrap_or(true)
+}
+
+fn autotrim_warn_enabled() -> bool {
+    let raw = autotrim_warn_file().and_then(|p| std::fs::read_to_string(p).ok());
+    autotrim_warn_enabled_from(raw.as_deref())
+}
+
+fn dismiss_autotrim_warn() {
+    if let Some(p) = autotrim_warn_file() {
+        write_atomic(&p, b"off");
+    }
+}
+
 // ---- downloads: saved to %USERPROFILE%\Downloads, logged to downloads.tsv ----
 
 fn downloads_dir() -> &'static std::path::Path {
@@ -7012,7 +7045,11 @@ mod tests {
         // chrome layer: the baked toggles are filled at startup
         let chrome = fill_template(
             include_str!("chrome.html"),
-            &[("SHADER_ALLOWED", "false"), ("RAIL_ORDER", "[]")],
+            &[
+                ("SHADER_ALLOWED", "false"),
+                ("RAIL_ORDER", "[]"),
+                ("AUTOTRIM_WARN", "true"),
+            ],
         );
         assert!(
             placeholders(&chrome).is_empty(),
@@ -7052,5 +7089,14 @@ mod tests {
             vec!["github.com", "wikipedia.org"]
         );
         assert!(rail_keys(",,, ,").is_empty());
+    }
+
+    #[test]
+    fn autotrim_warning_stays_on_until_ticked_off() {
+        assert!(autotrim_warn_enabled_from(None));
+        assert!(autotrim_warn_enabled_from(Some("")));
+        assert!(autotrim_warn_enabled_from(Some("on")));
+        assert!(!autotrim_warn_enabled_from(Some("off")));
+        assert!(!autotrim_warn_enabled_from(Some(" off \n")));
     }
 }
