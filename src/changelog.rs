@@ -358,11 +358,6 @@ pub(crate) const UPDATES: &[Release] = &[
         "0.3.6",
         &[
             (
-                "spark",
-                "Full polish pass",
-                "Compact top bar, redesigned sidebar and Downloads, refined tabs, animations and dialogs",
-            ),
-            (
                 "gear",
                 "More browser settings",
                 "GPU acceleration, Memory saver and Home glow toggles, instant Auto trim and Relaunch Ferrum",
