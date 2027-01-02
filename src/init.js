@@ -23,6 +23,17 @@
     } catch (e) {}
   }
 
+  // ---- Ferrum's own documents: no WebView2 / Edge context menu ----------
+  // Home, the Settings/History/Downloads sheet pages and the offline card are
+  // custom HTML; WebView2's default menu ("Save image as" on a tile or icon,
+  // "Refresh / Print / Save as", the Emoji/Paste text-edit menu) looked foreign
+  // there. Real web pages (http/https) and their own frames keep their menu -
+  // only top-level local documents and the shell's srcdoc sheet frames opt out.
+  if ((location.protocol !== 'http:' && location.protocol !== 'https:') &&
+      (window === window.top || location.href === 'about:srcdoc')) {
+    window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
+  }
+
   // ---- load state -> the tab's dot + the molten edge --------------------
   // Fires once per real page load (SPA route changes don't refire it).
   // DOMContentLoaded is the "done" signal: the page is on screen by then.

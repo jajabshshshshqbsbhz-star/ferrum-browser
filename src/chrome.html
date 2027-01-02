@@ -1480,6 +1480,9 @@
 
 <script>
 (function () {
+  // Ferrum's own chrome UI: never let WebView2's Edge context menu ("Save
+  // image as" / "Copy image" on icons, text-edit items) pop over it
+  window.addEventListener('contextmenu', function (e) { e.preventDefault(); }, true);
   var addr = document.getElementById('addr');
   var ram = document.getElementById('ram');
   var pour = document.getElementById('pour');

@@ -971,6 +971,9 @@ fn main() -> wry::Result<()> {
             })
             .build_as_child(&window)?,
     );
+    // the chrome layer is Ferrum's own UI: never show WebView2's Edge menu
+    // ("Save image as" / "Copy image" on icons) over it
+    set_default_context_menus(&chrome, false);
     *chrome_slot.borrow_mut() = Some(chrome.clone());
     // Share the chrome webview's WebView2 environment with every other view:
     // each `WebViewBuilder` used to spin up its own environment (extra IPC +
@@ -3192,6 +3195,9 @@ fn ensure_sheet_view(
         .build_as_child(window)
         .ok()?;
     let view = Rc::new(view);
+    // Settings / History / Downloads are Ferrum-authored pages in a shell:
+    // the engine's Edge menu ("Refresh / Print / Save as") does not belong there
+    set_default_context_menus(&view, false);
     {
         let mut sh = sheet.borrow_mut();
         sh.view = Some(view.clone());
@@ -4360,6 +4366,27 @@ fn run_shortcut(
 
 // --- helpers ---------------------------------------------------------
 
+/// WebView2's built-in context menu ("Save image as", "Refresh", "Print",
+/// "Emoji" / "Paste" text-edit items...) is the Edge menu. Over Ferrum's own
+/// UI - chrome layer, Home, the Settings/History/Downloads sheets, the offline
+/// card - it looks foreign: right-clicking a tab offered to "Save image as" the
+/// favicon. Views that only ever show Ferrum HTML (the chrome layer and the
+/// sheet shell) turn the engine menu off here, once, at creation. Tab views
+/// mix Home and real websites, so they are left at the WebView2 default and
+/// Ferrum's own documents suppress the menu in JS instead (init.js / the
+/// offline card script) - a view reused between Home and a website then keeps
+/// the page menu on websites and never shows it over Home.
+fn set_default_context_menus(view: &WebView, enabled: bool) {
+    use wry::WebViewExtWindows;
+    unsafe {
+        if let Ok(core) = view.controller().CoreWebView2()
+            && let Ok(settings) = core.Settings()
+        {
+            let _ = settings.SetAreDefaultContextMenusEnabled(enabled);
+        }
+    }
+}
+
 /// Web tab webviews get an opaque dark default surface (PAGE_BG): WebView2
 /// presents it while a navigation loads / before the first paint, so pages
 /// never show a white frame. Home is the one transparent case - the chrome
@@ -4695,12 +4722,13 @@ fn offline_page_html(url: &str, status: i32) -> String {
 /// Runs on the error document. init.js did run there when the engine created
 /// the document (so `__feFind` and `__feFsToast` live on `window`), but
 /// document.open() - the whole point of swapping the document in place - drops
-/// every event listener registered on the window. The key relay, Ctrl+wheel
-/// zoom, Esc relay and buttons are therefore installed again here, mirroring
-/// init.js so the offline card answers the keyboard like any other page:
-/// Ctrl+T/W/L/R/F/H/J, Ctrl+Tab, Ctrl+Shift+T/D, Ctrl +/-/0, F5, F11,
-/// Alt+Left/Right. Posts go through wry's `window.ipc` when present (it is on
-/// the error document) and fall back to WebView2's native bridge otherwise.
+/// every event listener registered on the window. The context-menu guard, the
+/// key relay, Ctrl+wheel zoom, Esc relay and buttons are therefore installed
+/// again here, mirroring init.js so the offline card answers the keyboard like
+/// any other page: Ctrl+T/W/L/R/F/H/J, Ctrl+Tab, Ctrl+Shift+T/D, Ctrl +/-/0,
+/// F5, F11, Alt+Left/Right. Posts go through wry's `window.ipc` when present
+/// (it is on the error document) and fall back to WebView2's native bridge
+/// otherwise.
 fn offline_page_script(url: &str, status: i32) -> String {
     let html = offline_page_html(url, status);
     format!(
@@ -4708,6 +4736,7 @@ fn offline_page_script(url: &str, status: i32) -> String {
 function post(m){{try{{if(window.ipc){{window.ipc.postMessage(m);return;}}}}catch(e){{}}try{{window.chrome.webview.postMessage(m);}}catch(e2){{}}}}\
 var r=d.getElementById('retry');if(r)r.onclick=function(){{post('retry|');}};\
 var h=d.getElementById('home');if(h)h.onclick=function(){{post('nav|home');}};\
+addEventListener('contextmenu',function(e){{e.preventDefault();}},true);\
 addEventListener('keydown',function(e){{\
 if(e.key==='Enter'&&!e.defaultPrevented&&e.target===d.body){{e.preventDefault();post('retry|');return;}}\
 if(e.key==='Escape'&&!e.defaultPrevented&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){{setTimeout(function(){{if(!e.defaultPrevented)post('shortcut|esc');}},0);return;}}\
@@ -7960,6 +7989,7 @@ mod tests {
         assert!(js.contains("chrome.webview"));
         assert!(js.contains("post('retry|')"));
         assert!(js.contains("post('nav|home')"));
+        assert!(js.contains("addEventListener('contextmenu'"));
         assert!(js.contains("post('shortcut|esc')"));
         assert!(js.contains("post('shortcut|'+n)"));
         for key in [
@@ -7985,6 +8015,19 @@ mod tests {
             authority_of("https://user:pw@www.example.com:8443/x?y=1#z"),
             "www.example.com:8443"
         );
+    }
+
+    #[test]
+    fn ferrum_ui_documents_block_the_edge_context_menu() {
+        // The chrome layer and the injected init script (Home, the sheet pages,
+        // local documents) suppress WebView2's default Edge menu themselves; the
+        // init script only opts out top-level local documents and the shell's
+        // srcdoc sheet frames, so real http/https pages keep their menu.
+        assert!(include_str!("chrome.html").contains("addEventListener('contextmenu'"));
+        let init = include_str!("init.js");
+        assert!(init.contains("addEventListener('contextmenu'"));
+        assert!(init.contains("location.href === 'about:srcdoc'"));
+        assert!(init.contains("location.protocol !== 'http:' && location.protocol !== 'https:'"));
     }
 
     #[test]
