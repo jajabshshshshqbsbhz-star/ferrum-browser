@@ -1566,9 +1566,13 @@ fn main() -> wry::Result<()> {
                 }
             }
             Event::UserEvent(Msg::OpenWhatsNew) => {
-                // Settings -> View changes: close the sheet, focus (or open) the
-                // Home tab, reloading it fresh; its internal|home announcement
+                // Settings -> View changes: close the sheet and Fe Control (same
+                // as the version chip in the panel), focus (or open) the Home tab
+                // full-width, reloading it fresh; its internal|home announcement
                 // then pops the dialog.
+                panel_open.set(false);
+                let _ = chrome_run
+                    .evaluate_script("window.ferrumClosePanel && window.ferrumClosePanel()");
                 close_sheet(&sheet_run);
                 reset_find(&chrome_run, &tabs_run, &sheet_run);
                 PENDING_WHATS_NEW.store(true, Ordering::Relaxed);

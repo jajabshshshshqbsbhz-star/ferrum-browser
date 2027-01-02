@@ -1975,8 +1975,10 @@
   };
   // Fe Control header ✕
   document.getElementById('panelClose').onclick = function () { togglePanel(false); };
-  // the Settings page can ask for the Fe Control panel
+  // the Settings page can ask for the Fe Control panel (and the changelog
+  // closes it again so What's new opens across the whole window)
   window.ferrumOpenPanel = function () { togglePanel(true); };
+  window.ferrumClosePanel = function () { togglePanel(false); };
 
   // the frameless window is dragged / maximized from the empty parts of the
   // bar, the tab strip and the corner block around the Fe cell (plain JS, no
