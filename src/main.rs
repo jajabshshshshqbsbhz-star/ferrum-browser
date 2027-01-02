@@ -6282,15 +6282,13 @@ const FX_SEED: u64 = 0x51_7c_c1_b7_27_22_0a_95;
 
 impl std::hash::Hasher for FxHasher {
     fn write(&mut self, bytes: &[u8]) {
-        // 8 bytes at a time (chunks_exact; the as_chunks it suggests is
-        // still unstable), then the tail
-        #[allow(clippy::chunks_exact_to_as_chunks)]
-        let mut chunks = bytes.chunks_exact(8);
-        for ch in &mut chunks {
-            let n = u64::from_le_bytes(ch.try_into().unwrap());
+        // 8 bytes at a time, then the tail (as_chunks gives the full [u8; 8]
+        // blocks and the remainder directly - no allow, no try_into().unwrap())
+        let (chunks, rem) = bytes.as_chunks::<8>();
+        for ch in chunks {
+            let n = u64::from_le_bytes(*ch);
             self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(FX_SEED);
         }
-        let rem = chunks.remainder();
         if !rem.is_empty() {
             let mut n = 0u64;
             for &b in rem {
@@ -7799,10 +7797,10 @@ mod tests {
     }
 
     #[test]
-    #[ignore] // timings only: cargo test --release -- --ignored --nocapture
+    #[ignore = "timings only: cargo test --release -- --ignored --nocapture"]
     fn bench_history_hot_paths() {
         let mut t = String::new();
-        let now = 1735000000i64;
+        let now = 1_735_000_000i64;
         for i in 0..120_000 {
             let _ = writeln!(
                 t,
@@ -8092,7 +8090,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore] // timings only: cargo test --release -- --ignored --nocapture
+    #[ignore = "timings only: cargo test --release -- --ignored --nocapture"]
     fn bench_stats_hot_paths() {
         let pids = tree_pids();
         let _ = tree_totals(&pids);
@@ -9005,6 +9003,38 @@ mod tests {
             ".sec { margin-bottom: 32px; scroll-margin-top: 84px; } /* clears the sticky top bar (same offset as History / Downloads' sidebar) */",
         ] {
             assert!(s.contains(needle), "settings.html missing {needle}");
+        }
+    }
+
+    #[test]
+    fn fx_hasher_matches_the_reference_over_chunk_boundaries() {
+        // independent reference: same multiply-xor walk, consuming the input
+        // 8 bytes at a time little-endian and then the tail byte by byte -
+        // covers empty input, exact 8-byte multiples and 1..=7 byte remainders
+        fn reference(bytes: &[u8]) -> u64 {
+            let mut h = 0u64;
+            for c in bytes.chunks(8) {
+                let n = if c.len() == 8 {
+                    u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])
+                } else {
+                    let mut n = 0u64;
+                    for &b in c {
+                        n = (n << 8) | b as u64;
+                    }
+                    n
+                };
+                h = (h.rotate_left(5) ^ n).wrapping_mul(FX_SEED);
+            }
+            h
+        }
+        use std::hash::{BuildHasher, Hasher};
+        for len in 0..=41usize {
+            let data: Vec<u8> = (0..len)
+                .map(|i| (i as u8).wrapping_mul(37).wrapping_add(11))
+                .collect();
+            let mut h = FxBuild::default().build_hasher();
+            h.write(&data);
+            assert_eq!(h.finish(), reference(&data), "len {len}");
         }
     }
 }
