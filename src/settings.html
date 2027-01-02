@@ -810,7 +810,7 @@
             <div class="t">Motion</div>
             <div class="s">Page fade-ins, tab glow and the top-edge sweep. Follows Windows "Show animations" (reduce motion turns it off).</div>
           </div>
-          <div class="ctl"><span class="pillstat"><b>On</b> system</span></div>
+          <div class="ctl"><span class="pillstat" id="motionStat"><b>On</b> system</span></div>
         </div>
         <div class="row">
           <div class="txt">
@@ -945,6 +945,21 @@
   }
 
   var reduceMotionMq = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  // Appearance -> Motion shows the real system state instead of a hardcoded
+  // "On system", and follows Windows "Show animations" live if it flips
+  var motionStat = document.getElementById('motionStat');
+  function paintMotion() {
+    if (!motionStat) return;
+    var rm = !!reduceMotionMq.matches;
+    motionStat.textContent = '';
+    var b = document.createElement('b');
+    b.textContent = rm ? 'Off' : 'On';
+    motionStat.appendChild(b);
+    motionStat.appendChild(document.createTextNode(rm ? ' reduced motion' : ' system'));
+  }
+  paintMotion();
+  if (reduceMotionMq && reduceMotionMq.addEventListener) reduceMotionMq.addEventListener('change', paintMotion);
+  else if (reduceMotionMq && reduceMotionMq.addListener) reduceMotionMq.addListener(paintMotion);
   // Material / YouTube-style touch ripple on buttons and rows
   document.addEventListener('pointerdown', function (e) {
     if (e.button !== 0) return;
