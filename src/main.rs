@@ -8802,4 +8802,27 @@ mod tests {
             ".hit .act:active { transform: scale(.94); } /* press-in like the sheet buttons */"
         ));
     }
+
+    #[test]
+    fn motion_pass_nine_tweaks_are_wired() {
+        // toolbar buttons (back / forward) ease between dim and lit, the Fe
+        // Control trim button eases its disabled fade, the find bar magnifier
+        // pops on focus like the sheet search icons, and Home bookmark favicon
+        // tiles lift on hover like every other favicon tile
+        let ch = include_str!("chrome.html");
+        for needle in [
+            "transition: background .18s var(--ease-std), color .18s var(--ease-std), opacity .18s var(--ease-std), transform .3s var(--ease-spring), box-shadow .18s var(--ease-std);",
+            ".findbar .ffield:focus-within svg { stroke: var(--oxide-hi); transform: scale(1.12); } /* magnifier pops like the sheet search icons */",
+            "transition: filter .18s var(--ease-std), box-shadow .24s var(--ease-std), transform .3s var(--ease-spring), background .18s var(--ease-std), color .18s var(--ease-std), border-color .18s var(--ease-std), opacity .2s var(--ease-std);",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        let h = include_str!("home.html");
+        for needle in [
+            "transition: transform .3s var(--ease-spring), box-shadow .2s var(--ease-std); }",
+            ".bm-chip:hover .bfav, .bm-chip:focus-within .bfav { transform: scale(1.08); box-shadow: inset 0 0 0 1px rgba(201,107,74,.38); }",
+        ] {
+            assert!(h.contains(needle), "home.html missing {needle}");
+        }
+    }
 }
