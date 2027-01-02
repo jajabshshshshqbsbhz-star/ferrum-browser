@@ -310,16 +310,16 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.08), 0 2px 8px rgba(0,0,0,.28);
     transition: transform .3s var(--ease-spring), filter .28s var(--ease-std), opacity .28s var(--ease-std);
   }
-  .hit:hover .ficon { transform: scale(1.07); }
+  .hit:hover .ficon, .hit:focus-visible .ficon { transform: scale(1.07); }
   .hit.missing .ficon { filter: grayscale(.7); opacity: .6; }
   /* a missing file can't be opened: don't pop its icon like a live row */
-  .hit.missing:hover .ficon { transform: none; }
+  .hit.missing:hover .ficon, .hit.missing:focus-visible .ficon { transform: none; }
   .hit .meta { flex: 1; min-width: 0; }
   .hit .t { font-size: 13.5px; color: var(--bone); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s var(--ease); }
-  .hit:hover .t { color: var(--oxide-hi); }
-  .hit.missing .t { color: var(--muted); }
+  .hit:hover .t, .hit:focus-visible .t { color: var(--oxide-hi); } /* tabbing through rows warms them like hovering */
+  .hit.missing .t { color: var(--muted); } /* declared after the warm rule: missing rows stay quiet */
   .hit .s { font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s var(--ease); }
-  .hit:not(.missing):hover .s { color: #aab2ba; } /* the path warms up with the title, like Settings rows; missing rows stay quiet */
+  .hit:not(.missing):hover .s, .hit:not(.missing):focus-visible .s { color: #aab2ba; } /* the path warms up with the title, like Settings rows; missing rows stay quiet */
   /* missing-file badge: small amber pill before the path */
   .hit .s .miss {
     display: inline-block; font: 700 9px Consolas, "Cascadia Mono", monospace; letter-spacing: .6px; text-transform: uppercase;

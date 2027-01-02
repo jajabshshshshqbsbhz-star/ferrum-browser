@@ -330,7 +330,7 @@
     contain-intrinsic-size: auto 51px;
   }
   .hit + .hit { border-top: 1px solid rgba(255,255,255,.055); }
-  .hit:hover { background: rgba(255,255,255,.03); }
+  .hit:hover, .hit:focus-visible { background: rgba(255,255,255,.03); } /* keyboard focus gets the same row wash as hover */
   .hit:active { background: rgba(255,255,255,.06); transition-duration: .05s; }
   /* oxide accent bar grows out from the middle of the row on hover */
   .hit::before {
@@ -347,7 +347,7 @@
     display: flex; align-items: center; justify-content: center;
     transition: transform .3s var(--ease-spring), border-color .2s var(--ease-std);
   }
-  .hit:hover .fav { transform: scale(1.08); border-color: rgba(201,107,74,.38); }
+  .hit:hover .fav, .hit:focus-visible .fav { transform: scale(1.08); border-color: rgba(201,107,74,.38); }
   .fav .fb {
     position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
     font: 600 12px "Segoe UI", system-ui, sans-serif; z-index: 0;
@@ -364,13 +364,13 @@
     border-radius: 3px; padding: 0 1px;
     box-shadow: 0 0 8px rgba(201,107,74,.18);
   }
-  .hit:hover .t { color: var(--oxide-hi); }
+  .hit:hover .t, .hit:focus-visible .t { color: var(--oxide-hi); } /* tabbing through rows warms them like hovering */
   .hit .s {
     font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); margin-top: 2px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     transition: color .15s var(--ease);
   }
-  .hit:hover .s { color: #aab2ba; } /* the URL line warms up with the title, like Settings rows */
+  .hit:hover .s, .hit:focus-visible .s { color: #aab2ba; } /* the URL line warms up with the title, like Settings rows */
   .hit .rm {
     flex: none; width: 30px; height: 30px; border-radius: 8px;
     display: flex; align-items: center; justify-content: center;

@@ -8838,14 +8838,14 @@ mod tests {
         }
         let his = include_str!("history.html");
         for needle in [
-            ".hit:hover .s { color: #aab2ba; } /* the URL line warms up with the title, like Settings rows */",
+            ".hit:hover .s, .hit:focus-visible .s { color: #aab2ba; } /* the URL line warms up with the title, like Settings rows */",
             "transition: color .15s var(--ease);",
         ] {
             assert!(his.contains(needle), "history.html missing {needle}");
         }
         let d = include_str!("downloads.html");
         for needle in [
-            ".hit:not(.missing):hover .s { color: #aab2ba; } /* the path warms up with the title, like Settings rows; missing rows stay quiet */",
+            ".hit:not(.missing):hover .s, .hit:not(.missing):focus-visible .s { color: #aab2ba; } /* the path warms up with the title, like Settings rows; missing rows stay quiet */",
             "transition: color .15s var(--ease); }",
         ] {
             assert!(d.contains(needle), "downloads.html missing {needle}");
@@ -9055,6 +9055,41 @@ mod tests {
                 assert!(src.contains(needle), "{name} missing {needle}");
             }
         }
+    }
+
+    #[test]
+    fn keyboard_focused_rows_get_the_hover_wash() {
+        // tabbing to a History / Downloads row lights it up exactly like the
+        // mouse does: row wash, warm title + secondary line, popped icon -
+        // and the missing-file rows of Downloads stay quiet
+        let h = include_str!("history.html");
+        for needle in [
+            ".hit:hover, .hit:focus-visible { background: rgba(255,255,255,.03); }",
+            ".hit:hover .fav, .hit:focus-visible .fav { transform: scale(1.08); border-color: rgba(201,107,74,.38); }",
+            ".hit:hover .t, .hit:focus-visible .t { color: var(--oxide-hi); }",
+            ".hit:hover .s, .hit:focus-visible .s { color: #aab2ba; }",
+        ] {
+            assert!(h.contains(needle), "history.html missing {needle}");
+        }
+        let d = include_str!("downloads.html");
+        for needle in [
+            ".hit:hover .ficon, .hit:focus-visible .ficon { transform: scale(1.07); }",
+            ".hit.missing:hover .ficon, .hit.missing:focus-visible .ficon { transform: none; }",
+            ".hit:hover .t, .hit:focus-visible .t { color: var(--oxide-hi); }",
+            ".hit:not(.missing):hover .s, .hit:not(.missing):focus-visible .s { color: #aab2ba; }",
+        ] {
+            assert!(d.contains(needle), "downloads.html missing {needle}");
+        }
+        let warm = d
+            .find(".hit:hover .t, .hit:focus-visible .t")
+            .expect("warm title rule");
+        let quiet = d
+            .find(".hit.missing .t { color: var(--muted); }")
+            .expect("missing title rule");
+        assert!(
+            warm < quiet,
+            "missing-row title rule must override the warm focus rule"
+        );
     }
 
     #[test]
