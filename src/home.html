@@ -196,16 +196,22 @@
   /* ---- what's-new dialog: newest release up front, older ones fold away ---- */
   .upd { position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
     padding: 24px;
-    background: rgba(8,10,12,.76); /* no backdrop-filter blur: expensive full-screen GPU pass over the shader */
+    /* warm vignette + dark veil (no backdrop-filter blur: expensive full-screen GPU pass over the shader) */
+    background: radial-gradient(680px 440px at 50% 42%, rgba(201,107,74,.10), transparent 72%), rgba(8,10,12,.78);
     opacity: 0; visibility: hidden; pointer-events: none;
     transition: opacity .2s var(--ease-acc), visibility 0s linear .2s; }
   .upd.show { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .2s var(--ease-std), visibility 0s; }
-  .upd-card { width: 520px; max-width: 94vw; max-height: min(86vh, 720px);
+  .upd-card { position: relative; width: 560px; max-width: 94vw; max-height: min(88vh, 760px);
     display: flex; flex-direction: column;
-    background: rgba(16,19,22,.985); border: 1px solid var(--line); border-top: 2px solid var(--oxide);
-    border-radius: 16px; overflow: hidden; outline: none;
-    box-shadow: 0 28px 70px rgba(0,0,0,.7), 0 0 46px rgba(201,107,74,.13), inset 0 1px 0 rgba(255,255,255,.04);
+    background: linear-gradient(180deg, rgba(22,26,31,.99), rgba(14,17,20,.99));
+    border: 1px solid var(--line);
+    border-radius: 18px; overflow: hidden; outline: none;
+    box-shadow: 0 30px 80px rgba(0,0,0,.72), 0 0 60px rgba(201,107,74,.14), inset 0 1px 0 rgba(255,255,255,.05);
     transform: translateY(16px) scale(.92); transition: transform .2s var(--ease-acc); }
+  /* molten accent along the top edge (soft gradient instead of a flat 2px border) */
+  .upd-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 2px; z-index: 2;
+    background: linear-gradient(90deg, var(--oxide-dim), var(--oxide-hi) 36%, rgba(232,151,122,.35) 72%, transparent);
+    box-shadow: 0 0 14px rgba(201,107,74,.45); }
   .upd.show .upd-card { transform: none; transition: transform .44s var(--ease-spring); }
   /* backdrop clicks never close the dialog - the card just nudges to show the click landed */
   .upd-card.nudge { animation: updNudge .28s var(--ease-std); }
@@ -217,25 +223,25 @@
   }
 
   /* header */
-  .upd-head { flex: none; display: flex; align-items: center; gap: 12px; padding: 16px 18px 14px 20px;
+  .upd-head { flex: none; display: flex; align-items: center; gap: 14px; padding: 19px 18px 16px 22px;
     background:
-      radial-gradient(280px 100px at 0% 0%, rgba(201,107,74,.16), transparent 70%),
-      linear-gradient(180deg, rgba(255,255,255,.03), transparent);
+      radial-gradient(320px 120px at 0% 0%, rgba(201,107,74,.19), transparent 72%),
+      linear-gradient(180deg, rgba(255,255,255,.032), transparent);
     border-bottom: 1px solid var(--line); }
-  .upd-mark { width: 36px; height: 36px; border-radius: 10px; flex: none;
+  .upd-mark { width: 40px; height: 40px; border-radius: 11px; flex: none;
     display: flex; align-items: center; justify-content: center;
-    font-weight: 700; font-size: 16px; letter-spacing: .2px;
-    background: rgba(20,23,27,.7); border: 1px solid rgba(201,107,74,.32);
-    box-shadow: 0 4px 14px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06), 0 0 18px rgba(201,107,74,.16); }
+    font-weight: 700; font-size: 17px; letter-spacing: .2px;
+    background: rgba(20,23,27,.72); border: 1px solid rgba(201,107,74,.34);
+    box-shadow: 0 4px 14px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.07), 0 0 20px rgba(201,107,74,.18); }
   .upd-mark span { color: var(--oxide); text-shadow: 0 0 12px rgba(201,107,74,.6); }
   .upd-title { flex: 1; min-width: 0; }
-  .upd-title b { display: block; font-size: 15px; font-weight: 600; color: var(--bone); letter-spacing: .1px; }
-  .upd-lbl { display: block; margin-top: 2px; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
+  .upd-title b { display: block; font-size: 17px; font-weight: 700; color: var(--bone); letter-spacing: .1px; line-height: 1.15; }
+  .upd-lbl { display: block; margin-top: 3px; font: 11.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
   .upd-lbl b { display: inline; font: inherit; color: var(--oxide-hi); font-weight: 600; }
   /* current version chip in the header (oxide glass pill) */
   .upd-ver { flex: none; font: 700 12px Consolas, "Cascadia Mono", monospace; color: var(--oxide-hi); letter-spacing: .3px;
-    padding: 4px 10px; border-radius: 99px; border: 1px solid rgba(201,107,74,.35);
-    background: linear-gradient(180deg, rgba(201,107,74,.15), rgba(201,107,74,.05));
+    padding: 5px 11px; border-radius: 99px; border: 1px solid rgba(201,107,74,.35);
+    background: linear-gradient(180deg, rgba(201,107,74,.16), rgba(201,107,74,.05));
     box-shadow: 0 0 14px rgba(201,107,74,.12), inset 0 1px 0 rgba(255,255,255,.05); }
   .upd-x { width: 30px; height: 30px; border-radius: 9px; background: transparent; position: relative; overflow: hidden; flex: none;
     display: flex; align-items: center; justify-content: center; padding: 0;
@@ -250,23 +256,30 @@
   /* right padding + the 11px scrollbar lane add up to the 20px left padding so the
      release cards stay optically centred; the stable gutter stops them shifting
      sideways when "Earlier releases" rows expand or collapse */
-  .upd-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 16px 9px 10px 20px; scrollbar-gutter: stable; }
+  .upd-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 10px 12px 22px; scrollbar-gutter: stable; }
+  /* soft fade at the bottom while there is more to scroll (toggled by JS) */
+  .upd-body.can-scroll-more {
+    -webkit-mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(180deg, #000 calc(100% - 28px), transparent 100%); }
 
-  /* newest release — highlighted card with numbered changes */
-  .rel-now { border: 1px solid rgba(201,107,74,.26); border-radius: 13px; overflow: hidden;
-    background: linear-gradient(180deg, rgba(201,107,74,.085), rgba(201,107,74,.02) 40%, transparent), rgba(255,255,255,.018);
-    box-shadow: 0 8px 24px rgba(0,0,0,.25), 0 0 24px rgba(201,107,74,.06); }
-  .rel-top { display: flex; align-items: center; gap: 10px; padding: 11px 14px 10px;
-    background: linear-gradient(90deg, rgba(201,107,74,.11), rgba(201,107,74,.02) 62%, transparent);
+  /* newest release — highlighted card with a hero header */
+  .rel-now { border: 1px solid rgba(201,107,74,.28); border-radius: 15px; overflow: hidden;
+    background: linear-gradient(180deg, rgba(201,107,74,.09), rgba(201,107,74,.02) 40%, transparent), rgba(255,255,255,.018);
+    box-shadow: 0 10px 28px rgba(0,0,0,.28), 0 0 28px rgba(201,107,74,.07), inset 0 1px 0 rgba(255,255,255,.04); }
+  .rel-top { display: flex; align-items: center; gap: 11px; padding: 14px 16px 12px;
+    background:
+      radial-gradient(240px 80px at 0% 0%, rgba(201,107,74,.22), transparent 75%),
+      linear-gradient(90deg, rgba(201,107,74,.12), rgba(201,107,74,.02) 62%, transparent);
     border-bottom: 1px solid rgba(255,255,255,.07); }
   .rel-ver { font: 700 14px Consolas, "Cascadia Mono", monospace; color: var(--bone); letter-spacing: .2px; }
-  .rel-now .rel-ver { font-size: 19px; color: var(--oxide-hi); text-shadow: 0 0 14px rgba(201,107,74,.35); }
-  .rel-tag { position: relative; font: 700 9.5px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.1px; text-transform: uppercase; color: #1a0f0b;
-    background: linear-gradient(180deg, var(--oxide-hi), var(--oxide)); padding: 2px 9px; border-radius: 99px;
-    box-shadow: 0 0 12px rgba(201,107,74,.45); }
-  .rel-cnt { margin-left: auto; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px; }
-  /* latest-release rows: same structure, just tighter rhythm so more of the changelog fits */
-  .chg { display: flex; gap: 10px; padding: 9px 14px 10px; }
+  .rel-now .rel-ver { font-size: 22px; color: var(--oxide-hi); text-shadow: 0 0 16px rgba(201,107,74,.4); letter-spacing: .3px; }
+  .rel-tag { position: relative; font: 700 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.2px; text-transform: uppercase; color: #1a0f0b;
+    background: linear-gradient(180deg, var(--oxide-hi), var(--oxide)); padding: 3px 10px; border-radius: 99px;
+    box-shadow: 0 0 14px rgba(201,107,74,.5), inset 0 1px 0 rgba(255,255,255,.28); }
+  .rel-cnt { margin-left: auto; font: 600 10.5px Consolas, "Cascadia Mono", monospace; color: #b6bdc5; letter-spacing: .3px;
+    border: 1px solid rgba(255,255,255,.09); border-radius: 99px; padding: 3px 10px; background: rgba(0,0,0,.22); }
+  /* latest-release rows: roomier rhythm, bigger icon chips */
+  .chg { display: flex; gap: 11px; padding: 11px 16px 12px; }
   .chg + .chg { border-top: 1px solid rgba(255,255,255,.055); }
   .chg-n { flex: none; font: 600 9.5px Consolas, "Cascadia Mono", monospace; color: var(--oxide-hi); letter-spacing: .3px;
     width: 20px; height: 19px; border-radius: 6px; display: flex; align-items: center; justify-content: center;
@@ -275,11 +288,11 @@
   .chg-t { font-size: 13.5px; font-weight: 600; color: var(--bone); line-height: 1.32; letter-spacing: .1px; }
   .chg-s { font-size: 12.5px; line-height: 1.5; color: #b6bdc5; margin-top: 2px; }
   /* icon chip: one glyph per change, same slot the numbers used to take */
-  .chg-i { flex: none; width: 26px; height: 26px; border-radius: 8px; display: flex; align-items: center; justify-content: center;
+  .chg-i { flex: none; width: 28px; height: 28px; border-radius: 9px; display: flex; align-items: center; justify-content: center;
     margin-top: 1px; color: var(--oxide-hi);
-    background: rgba(201,107,74,.12); border: 1px solid rgba(201,107,74,.26);
-    box-shadow: 0 0 10px rgba(201,107,74,.08); }
-  .chg-i svg { width: 13.5px; height: 13.5px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    background: linear-gradient(180deg, rgba(201,107,74,.17), rgba(201,107,74,.07)); border: 1px solid rgba(201,107,74,.28);
+    box-shadow: 0 0 12px rgba(201,107,74,.09), inset 0 1px 0 rgba(255,255,255,.05); }
+  .chg-i svg { width: 14.5px; height: 14.5px; stroke: currentColor; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   .rel-now .chg-t { font-size: 14px; }
   .chg { border-radius: 9px; transition: background .15s var(--ease-std); }
   .rel-now .chg:hover { background: rgba(255,255,255,.03); }
@@ -301,13 +314,13 @@
      changes stay up front, the rest fold away until asked for */
   .rel-rest[hidden] { display: none; }
   .rel-more { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%;
-    padding: 9px 14px 10px; border: none; border-top: 1px solid rgba(255,255,255,.06);
+    padding: 11px 16px 12px; border: none; border-top: 1px solid rgba(255,255,255,.06);
     background: rgba(255,255,255,.015); color: var(--muted);
-    font: 600 12px "Segoe UI", system-ui, sans-serif; cursor: pointer; letter-spacing: .1px;
+    font: 600 12.5px "Segoe UI", system-ui, sans-serif; cursor: pointer; letter-spacing: .15px;
     transition: background .16s var(--ease-std), color .16s var(--ease-std); }
-  .rel-more:hover { background: rgba(201,107,74,.075); color: var(--bone); }
+  .rel-more:hover { background: rgba(201,107,74,.09); color: var(--bone); }
   .rel-more:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; }
-  .rel-more svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  .rel-more svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
     transition: transform .28s var(--ease-dec), stroke .16s var(--ease-std); }
   .rel-more:hover svg { stroke: var(--oxide-hi); }
   .rel-more.open svg { transform: rotate(180deg); }
@@ -330,29 +343,34 @@
   }
 
   /* earlier releases — folded rows, click to expand */
-  .upd-sec { display: flex; align-items: center; gap: 10px; margin: 18px 2px 9px; }
-  .upd-sec .lbl { font: 600 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.4px; text-transform: uppercase; color: var(--muted); }
+  .upd-sec { display: flex; align-items: center; gap: 10px; margin: 22px 2px 11px; }
+  .upd-sec .lbl { font: 600 10px Consolas, "Cascadia Mono", monospace; letter-spacing: 1.5px; text-transform: uppercase; color: #b6bdc5; }
+  .upd-sec-n { font: 600 9.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); letter-spacing: .3px;
+    border: 1px solid var(--line); border-radius: 99px; padding: 1px 8px; background: rgba(0,0,0,.22); }
   .upd-sec .line { flex: 1; height: 1px; background: linear-gradient(90deg, var(--line), transparent); }
-  .upd-all { background: transparent; border: none; padding: 3px 7px; border-radius: 6px; cursor: pointer;
+  .upd-all { background: rgba(201,107,74,.07); border: 1px solid rgba(201,107,74,.26); padding: 4px 11px; border-radius: 99px; cursor: pointer;
     font: 600 10px Consolas, "Cascadia Mono", monospace; letter-spacing: .5px; color: var(--oxide-hi);
-    transition: background .15s var(--ease-std); }
-  .upd-all:hover { background: rgba(201,107,74,.14); }
-  details.rel { border: 1px solid rgba(255,255,255,.07); border-radius: 11px; background: rgba(255,255,255,.018); margin-bottom: 7px; overflow: hidden; }
-  details.rel summary { list-style: none; display: flex; align-items: center; gap: 9px; padding: 10px 12px; cursor: pointer; user-select: none;
+    transition: background .15s var(--ease-std), border-color .15s var(--ease-std), box-shadow .15s var(--ease-std); }
+  .upd-all:hover { background: rgba(201,107,74,.17); border-color: rgba(201,107,74,.45); box-shadow: 0 0 12px rgba(201,107,74,.16); }
+  .upd-all:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
+  details.rel { border: 1px solid rgba(255,255,255,.07); border-radius: 12px; background: rgba(255,255,255,.022); margin-bottom: 8px; overflow: hidden;
+    transition: border-color .18s var(--ease-std), background .18s var(--ease-std); }
+  details.rel summary { list-style: none; display: flex; align-items: center; gap: 10px; padding: 11px 13px; cursor: pointer; user-select: none;
     transition: background .15s var(--ease-std); }
   details.rel summary::-webkit-details-marker { display: none; }
-  details.rel summary:hover { background: rgba(255,255,255,.035); }
-  details.rel summary:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; border-radius: 11px; }
-  details.rel .rel-ver { font-size: 12.5px; flex: none; }
-  details.rel .rel-gist { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  details.rel .rel-n { flex: none; font: 600 10px Consolas, "Cascadia Mono", monospace; color: var(--muted);
-    border: 1px solid var(--line); border-radius: 99px; padding: 1px 7px; background: rgba(0,0,0,.22); }
-  details.rel .rel-chev { flex: none; width: 13px; height: 13px; stroke: var(--muted); fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
+  details.rel summary:hover { background: rgba(255,255,255,.04); }
+  details.rel summary:focus-visible { outline: 1px solid var(--oxide); outline-offset: -2px; border-radius: 12px; }
+  details.rel .rel-ver { font-size: 12.5px; flex: none; color: var(--oxide-hi); }
+  details.rel .rel-gist { flex: 1; min-width: 0; font-size: 12px; color: #a7afb8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  details.rel .rel-n { flex: none; font: 600 10px Consolas, "Cascadia Mono", monospace; color: #b6bdc5;
+    border: 1px solid rgba(255,255,255,.1); border-radius: 99px; padding: 1px 8px; background: rgba(0,0,0,.24); }
+  details.rel .rel-chev { flex: none; width: 14px; height: 14px; stroke: var(--muted); fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round;
     transition: transform .26s var(--ease-spring), stroke .15s var(--ease-std); }
   details.rel summary:hover .rel-chev { transform: translateY(2px); }
+  details.rel[open] { border-color: rgba(201,107,74,.28); background: rgba(255,255,255,.028); }
   details.rel[open] .rel-chev { transform: rotate(180deg); stroke: var(--oxide-hi); }
   details.rel[open] summary:hover .rel-chev { transform: rotate(180deg) translateY(-2px); }
-  details.rel[open] summary { background: rgba(255,255,255,.03); border-bottom: 1px solid rgba(255,255,255,.06); }
+  details.rel[open] summary { background: rgba(255,255,255,.032); border-bottom: 1px solid rgba(255,255,255,.06); }
   details.rel .rel-list { padding: 2px 0 3px; }
   details.rel[open] .rel-list { animation: relOpen .3s var(--ease-dec) backwards; }
   @keyframes relOpen { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: none; } }
@@ -362,11 +380,11 @@
   details.rel .chg-s { font-size: 12px; line-height: 1.55; margin-top: 2px; }
 
   /* footer */
-  .upd-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 18px 13px 20px;
-    border-top: 1px solid var(--line); background: linear-gradient(180deg, rgba(255,255,255,.02), transparent); }
-  .upd-foot .note { flex: 1; min-width: 0; font: 10.5px Consolas, "Cascadia Mono", monospace; color: var(--muted); line-height: 1.5; }
-  .upd-ok { flex: none; height: 34px; padding: 0 20px; border-radius: 10px; cursor: pointer;
-    font: 600 13px "Segoe UI", system-ui, sans-serif; color: #fff7f2;
+  .upd-foot { flex: none; display: flex; align-items: center; gap: 12px; padding: 13px 18px 14px 22px;
+    border-top: 1px solid var(--line); background: linear-gradient(180deg, rgba(255,255,255,.025), transparent); }
+  .upd-foot .note { flex: 1; min-width: 0; font: 11px Consolas, "Cascadia Mono", monospace; color: var(--muted); line-height: 1.5; }
+  .upd-ok { flex: none; height: 36px; padding: 0 22px; border-radius: 11px; cursor: pointer;
+    font: 600 13.5px "Segoe UI", system-ui, sans-serif; color: #fff7f2;
     background: linear-gradient(180deg, #d27653, #b95c3e); border: 1px solid var(--oxide-dim);
     position: relative; overflow: hidden;
     box-shadow: 0 3px 12px rgba(0,0,0,.32), 0 0 16px rgba(201,107,74,.22), inset 0 1px 0 rgba(255,255,255,.2);
@@ -694,6 +712,13 @@
     var body = document.getElementById('updBody');
     var box = document.getElementById('upd');
     var card = box.querySelector('.upd-card');
+    // soft bottom fade while there is more to scroll inside the dialog body
+    function updateUpdFade() {
+      if (!box.classList.contains('show')) return;
+      body.classList.toggle('can-scroll-more', body.scrollHeight - body.clientHeight - body.scrollTop > 8);
+    }
+    body.addEventListener('scroll', updateUpdFade, { passive: true });
+    addEventListener('resize', updateUpdFade);
     var entries = (data.entries || []).map(function (e) {
       // entries are [version, [[icon, headline, details], ...]] (older
       // two-field rows fall back to a spark icon)
@@ -834,6 +859,7 @@
             moreBtn.setAttribute('aria-expanded', opening ? 'true' : 'false');
             moreLbl.textContent = opening ? 'Show fewer changes' : ('Show ' + restRows.length + ' more ' + restWord);
             if (opening) restRows.forEach(clampRow);
+            requestAnimationFrame(updateUpdFade);
           };
           relCard.appendChild(moreBtn);
         }
@@ -854,6 +880,7 @@
       if (older.length) {
         var sec = el('div', 'upd-sec');
         sec.appendChild(el('span', 'lbl', 'Earlier releases'));
+        sec.appendChild(el('span', 'upd-sec-n', String(older.length)));
         sec.appendChild(el('span', 'line'));
         var allBtn = el('button', 'upd-all', 'Expand all');
         allBtn.type = 'button';
@@ -875,6 +902,7 @@
           d.appendChild(list);
           d.addEventListener('toggle', function () {
             allBtn.textContent = dets.every(function (x) { return x.open; }) ? 'Collapse all' : 'Expand all';
+            updateUpdFade();
           });
           dets.push(d);
           body.appendChild(d);
@@ -883,6 +911,7 @@
           var open = !dets.every(function (x) { return x.open; });
           dets.forEach(function (x) { x.open = open; });
           allBtn.textContent = open ? 'Collapse all' : 'Expand all';
+          requestAnimationFrame(updateUpdFade);
         };
       }
     }
@@ -900,7 +929,7 @@
         body.scrollTop = 0;
         // once more after the first layout pass so the latest-release header
         // is never clipped at the top of the scroll area
-        requestAnimationFrame(function () { body.scrollTop = 0; });
+        requestAnimationFrame(function () { body.scrollTop = 0; updateUpdFade(); });
         if (card) card.focus({ preventScroll: true });
       } else if (box.contains(document.activeElement)) {
         document.activeElement.blur();
