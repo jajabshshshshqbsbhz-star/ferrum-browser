@@ -60,18 +60,19 @@
   .search {
     width: min(600px, 88vw); height: 52px;
     display: flex; align-items: center; cursor: text;
-    background: rgba(20,23,27,.50);
-    border: 1px solid rgba(255,255,255,.12); border-radius: 26px;
+    /* glass search pill: clear fill + warm-white rim highlight */
+    background: linear-gradient(180deg, rgba(24,27,33,.46), rgba(14,16,20,.42));
+    border: 1px solid rgba(255,240,230,.14); border-radius: 26px;
     padding: 0 22px; margin-bottom: 52px;
-    box-shadow: 0 4px 18px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06);
+    box-shadow: 0 4px 18px rgba(0,0,0,.32), inset 0 1px 0 rgba(255,240,230,.13), inset 0 -1px 0 rgba(0,0,0,.18);
     transition: border-color .2s var(--ease-std), box-shadow .34s var(--ease-dec), background .24s var(--ease-std), transform .34s var(--ease-spring);
   }
-  .search:hover { border-color: rgba(255,255,255,.2); transform: translateY(-1px); }
+  .search:hover { border-color: rgba(255,240,230,.24); transform: translateY(-1px); }
   .search:focus-within {
     border-color: var(--oxide);
-    background: rgba(20,23,27,.72);
+    background: linear-gradient(180deg, rgba(24,27,33,.66), rgba(14,16,20,.60));
     transform: translateY(-2px);
-    box-shadow: 0 0 0 4px rgba(201,107,74,.16), 0 0 26px rgba(201,107,74,.28), 0 0 44px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,255,255,.08);
+    box-shadow: 0 0 0 4px rgba(201,107,74,.16), 0 0 26px rgba(201,107,74,.28), 0 0 44px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,240,230,.14);
   }
   .search svg { width: 18px; height: 18px; stroke: var(--muted); fill: none; stroke-width: 2; margin-right: 14px; flex: none; transition: stroke .2s var(--ease-std), transform .36s var(--ease-spring); }
   .search:focus-within svg { stroke: var(--oxide); transform: scale(1.14); }
@@ -104,10 +105,12 @@
   .grid { display: grid; grid-template-columns: repeat(4, 104px); gap: 20px; }
   .tile {
     height: 104px; border-radius: 12px;
-    background: var(--sheen), rgba(20,23,27,.62); border: 1px solid rgba(255,255,255,.08);
+    /* glass tile: see-through fill + warm-white rim highlight */
+    background: var(--sheen), linear-gradient(180deg, rgba(28,31,37,.50), rgba(15,17,21,.46));
+    border: 1px solid rgba(255,240,230,.10);
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 11px;
     cursor: pointer; text-decoration: none; color: var(--bone);
-    box-shadow: 0 6px 18px rgba(0,0,0,.22), inset 0 1px 0 rgba(255,255,255,.04);
+    box-shadow: 0 6px 18px rgba(0,0,0,.20), inset 0 1px 0 rgba(255,240,230,.10), inset 0 -1px 0 rgba(0,0,0,.18);
     position: relative; overflow: hidden;
     transition: transform .34s var(--ease-spring), border-color .2s var(--ease-std), box-shadow .26s var(--ease-std), background .2s var(--ease-std);
   }
@@ -124,7 +127,7 @@
     18% { opacity: 1; }
     100% { transform: translateX(330%) skewX(-18deg); opacity: 0; }
   }
-  .tile:hover { transform: translateY(-4px) scale(1.025); border-color: var(--oxide); background: var(--sheen), rgba(31,36,43,.65); box-shadow: 0 12px 28px rgba(0,0,0,.44), 0 0 24px var(--glow, rgba(201,107,74,.30)); }
+  .tile:hover { transform: translateY(-4px) scale(1.025); border-color: var(--oxide); background: var(--sheen), rgba(34,37,44,.58); box-shadow: 0 12px 28px rgba(0,0,0,.42), 0 0 24px var(--glow, rgba(201,107,74,.30)), inset 0 1px 0 rgba(255,240,230,.14); }
   .tile:active { transform: translateY(-1px) scale(.95); transition-duration: .06s; }
 
   .glyph { width: 52px; height: 52px; border-radius: 11px; overflow: hidden;
@@ -147,7 +150,8 @@
   .bm-chip {
     display: flex; align-items: center; gap: 8px; max-width: 200px;
     padding: 6px 8px 6px 7px; border-radius: 10px;
-    background: rgba(20,23,27,.55); border: 1px solid rgba(255,255,255,.08);
+    background: linear-gradient(180deg, rgba(26,29,35,.50), rgba(14,16,20,.44));
+    border: 1px solid rgba(255,240,230,.10);
     color: var(--bone); cursor: pointer; text-decoration: none;
     font-size: 12px; position: relative;
     overflow: hidden;
@@ -161,7 +165,7 @@
     opacity: 0; pointer-events: none;
   }
   .bm-chip:hover::after { animation: tileSheen .7s var(--ease-dec); }
-  .bm-chip:hover { transform: translateY(-2px) scale(1.02); border-color: var(--oxide); background: rgba(31,36,43,.65); box-shadow: 0 6px 18px rgba(0,0,0,.38), 0 0 14px rgba(201,107,74,.28); }
+  .bm-chip:hover { transform: translateY(-2px) scale(1.02); border-color: var(--oxide); background: rgba(34,38,45,.60); box-shadow: 0 6px 18px rgba(0,0,0,.38), 0 0 14px rgba(201,107,74,.28), inset 0 1px 0 rgba(255,240,230,.12); }
   .bm-chip:active { transform: scale(.96); transition-duration: .06s; }
   .bm-chip:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
   /* removing a bookmark: the chip collapses in place (width pinned in JS) so
