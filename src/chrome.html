@@ -559,11 +559,19 @@
   .tab.dragging {
     position: fixed; z-index: 80; margin: 0; flex: none;
     pointer-events: none; transition: none !important; animation: none !important;
-    background: linear-gradient(180deg, #2b2c31 0%, #232428 58%, #1d1e22 100%);
-    box-shadow: 0 12px 26px rgba(0,0,0,.62), 0 0 0 1px rgba(201,107,74,.32), inset 0 1px 0 rgba(255,255,255,.1);
+    /* same warm glass as the active tab, lifted a step higher with a soft
+       oxide halo so it clearly reads as picked up */
+    background:
+      radial-gradient(130% 170% at 50% -10%, rgba(232,151,122,.18), transparent 70%),
+      linear-gradient(180deg, #35333a 0%, #28282d 58%, #202024 100%);
+    box-shadow: 0 14px 28px rgba(0,0,0,.62), 0 0 0 1px rgba(201,107,74,.4), 0 0 22px rgba(201,107,74,.16), inset 0 1px 0 rgba(255,240,230,.16);
   }
-  .tab.dragging.active { background: linear-gradient(180deg, #2e2e33 0%, #26262a 55%, #202024 100%); }
-  .tab.dragging .t-title { color: var(--bone); }
+  .tab.dragging.active {
+    background:
+      radial-gradient(130% 170% at 50% -10%, rgba(232,151,122,.22), transparent 70%),
+      linear-gradient(180deg, #3a373d 0%, #2b2a30 55%, #232327 100%);
+  }
+  .tab.dragging .t-title { color: #f4efe9; }
   .tab.dragging .t-x { opacity: .85; }
   /* invisible slot that holds the dragged tab's place in the flex row while it
      is lifted out of flow: the strip keeps its layout width, scroll position,
