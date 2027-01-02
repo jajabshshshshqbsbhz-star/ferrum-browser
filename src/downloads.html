@@ -262,7 +262,7 @@
   .hit:hover::before, .hit:focus-visible::before { opacity: .75; transform: scaleY(1); }
   .hit.missing { cursor: default; }
   .hit.missing::before, .hit.missing:hover::before { display: none; }
-  .hit.missing:hover { background: transparent; }
+  .hit.missing:hover, .hit.missing:active { background: transparent; }
   .ficon {
     width: 34px; height: 34px; border-radius: 9px; flex: none;
     display: flex; align-items: center; justify-content: center;
@@ -274,6 +274,8 @@
   }
   .hit:hover .ficon { transform: scale(1.07); }
   .hit.missing .ficon { filter: grayscale(.7); opacity: .6; }
+  /* a missing file can't be opened: don't pop its icon like a live row */
+  .hit.missing:hover .ficon { transform: none; }
   .hit .meta { flex: 1; min-width: 0; }
   .hit .t { font-size: 13.5px; color: var(--bone); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; transition: color .15s var(--ease); }
   .hit:hover .t { color: var(--oxide-hi); }

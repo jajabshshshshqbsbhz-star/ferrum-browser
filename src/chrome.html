@@ -468,7 +468,8 @@
 
   .win { display: flex; flex: none; align-self: stretch; margin-left: 2px; border-left: 1px solid rgba(255,240,230,.07); padding-left: 1px; }
   .win button { width: 38px; height: 100%; border-radius: 0; color: var(--muted); }
-  .win button:hover { background: var(--steel-hi); color: var(--bone); box-shadow: none; transform: none; }
+  /* glass hover chip like the toolbar buttons instead of a solid steel bar */
+  .win button:hover { background: rgba(255,255,255,.075); color: var(--bone); box-shadow: inset 0 1px 0 rgba(255,240,230,.11); transform: none; }
   .win #wclose:hover { background: #b3392a; color: #fff; }
   .win button svg { width: 12px; height: 12px; stroke-width: 1.5; }
   .win #wclose:hover svg { stroke: #fff; }
