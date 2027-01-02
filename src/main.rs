@@ -3576,8 +3576,10 @@ fn zoom_active(tabs: &Shared<TabsState>, chrome: Option<&WebView>, arg: &str) {
         t.zoom = nz;
     }
     if let Some(c) = chrome {
+        // flash=true: show every step including 100% while the user zooms;
+        // 100% fades back out on its own after a short pause
         let _ = c.evaluate_script(&format!(
-            "window.ferrumZoom && window.ferrumZoom({:.2})",
+            "window.ferrumZoom && window.ferrumZoom({:.2}, true)",
             nz
         ));
     }

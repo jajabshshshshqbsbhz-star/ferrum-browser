@@ -2407,12 +2407,20 @@
 
   // ---------- zoom chip ----------
   var zoomChip = document.getElementById('zoomChip');
-  window.ferrumZoom = function (z) {
+  var zoomHideTimer = 0;
+  // flash = the user just zoomed (Ctrl+wheel / + / - / 0): always show the
+  // value stepping past, 100% included, then let 100% settle away after a
+  // short pause. Without flash (passive tab-switch sync) 100% stays hidden.
+  window.ferrumZoom = function (z, flash) {
     var pct = Math.round((+z || 1) * 100);
-    if (pct === 100) { zoomChip.hidden = true; return; }
-    zoomChip.hidden = false;
+    clearTimeout(zoomHideTimer);
     var txt = pct + '%';
     if (zoomChip.textContent !== txt) zoomChip.textContent = txt;
+    if (pct === 100 && !flash) { zoomChip.hidden = true; return; }
+    zoomChip.hidden = false;
+    if (pct === 100) {
+      zoomHideTimer = setTimeout(function () { zoomChip.hidden = true; }, 1800);
+    }
   };
   zoomChip.onclick = function () { send('zoom|reset'); };
 
