@@ -1582,7 +1582,9 @@ fn main() -> wry::Result<()> {
                 if let Some(v) = view {
                     apply_view_surface(&v, "");
                     // in place (document.write): no extra history entry, so Back
-                    // leaves the offline page instead of re-failing the same URL
+                    // leaves the offline page instead of re-failing the same URL.
+                    // document.open() also drops the window listeners init.js
+                    // registered, so the script re-installs the key / wheel relay
                     let _ = v.evaluate_script(&offline_page_script(&url, status));
                     push_tabs(&chrome_slot_run, &tabs_run);
                     save_session(&tabs_run);
@@ -4610,18 +4612,46 @@ fn offline_page_html(url: &str, status: i32) -> String {
 /// offline page. In place, Back goes straight to the page before the failure
 /// and Forward returns to this card.
 ///
-/// Runs on the error document, where wry's `window.ipc` shim is never injected
-/// and inline scripts written later do not run: the buttons are wired here and
-/// post through WebView2's native `chrome.webview.postMessage` bridge (the same
-/// call `window.ipc.postMessage` makes on normal pages).
+/// Runs on the error document. init.js did run there when the engine created
+/// the document (so `__feFind` and `__feFsToast` live on `window`), but
+/// document.open() - the whole point of swapping the document in place - drops
+/// every event listener registered on the window. The key relay, Ctrl+wheel
+/// zoom, Esc relay and buttons are therefore installed again here, mirroring
+/// init.js so the offline card answers the keyboard like any other page:
+/// Ctrl+T/W/L/R/F/H/J, Ctrl+Tab, Ctrl+Shift+T/D, Ctrl +/-/0, F5, F11,
+/// Alt+Left/Right. Posts go through wry's `window.ipc` when present (it is on
+/// the error document) and fall back to WebView2's native bridge otherwise.
 fn offline_page_script(url: &str, status: i32) -> String {
     let html = offline_page_html(url, status);
     format!(
         "(function(){{var d=document;d.open();d.write(\"{html}\");d.close();\
-function post(m){{try{{(window.chrome&&window.chrome.webview?window.chrome.webview:window.ipc).postMessage(m);}}catch(e){{}}}}\
+function post(m){{try{{if(window.ipc){{window.ipc.postMessage(m);return;}}}}catch(e){{}}try{{window.chrome.webview.postMessage(m);}}catch(e2){{}}}}\
 var r=d.getElementById('retry');if(r)r.onclick=function(){{post('retry|');}};\
 var h=d.getElementById('home');if(h)h.onclick=function(){{post('nav|home');}};\
-addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.defaultPrevented&&e.target===d.body){{e.preventDefault();post('retry|');}}}});\
+addEventListener('keydown',function(e){{\
+if(e.key==='Enter'&&!e.defaultPrevented&&e.target===d.body){{e.preventDefault();post('retry|');return;}}\
+if(e.key==='Escape'&&!e.defaultPrevented&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey){{setTimeout(function(){{if(!e.defaultPrevented)post('shortcut|esc');}},0);return;}}\
+var mod=e.ctrlKey||e.metaKey,k=(e.key||'').toLowerCase(),code=e.code||'',n='';\
+if(e.altKey&&!mod&&e.key==='ArrowLeft')n='back';\
+else if(e.altKey&&!mod&&e.key==='ArrowRight')n='forward';\
+else if(e.key==='F5'&&!mod)n='reload';\
+else if(e.key==='F11'&&!mod)n='fullscreen';\
+else if(mod&&e.key==='Tab')n=e.shiftKey?'prevtab':'nexttab';\
+else if(mod&&e.shiftKey&&k==='t')n='reopen';\
+else if(mod&&e.shiftKey&&k==='d')n='duplicate';\
+else if(mod&&!e.shiftKey&&k==='t')n='newtab';\
+else if(mod&&!e.shiftKey&&k==='w')n='close';\
+else if(mod&&!e.shiftKey&&k==='l')n='locate';\
+else if(mod&&!e.shiftKey&&k==='r')n='reload';\
+else if(mod&&!e.shiftKey&&k==='f')n='find';\
+else if(mod&&!e.shiftKey&&k==='h')n='history';\
+else if(mod&&!e.shiftKey&&k==='j')n='downloads';\
+else if(mod&&(k==='='||k==='+'||code==='NumpadAdd'))n='zoomin';\
+else if(mod&&(k==='-'||k==='_'||code==='NumpadSubtract'))n='zoomout';\
+else if(mod&&(k==='0'||code==='Numpad0'))n='zoomreset';\
+if(!n)return;e.preventDefault();e.stopPropagation();post('shortcut|'+n);\
+}},true);\
+addEventListener('wheel',function(e){{if(!e.ctrlKey||e.defaultPrevented)return;e.preventDefault();post('shortcut|'+(e.deltaY<0?'zoomin':'zoomout'));}},{{passive:false,capture:true}});\
 }})();",
         html = js_str(&html)
     )
@@ -7710,13 +7740,32 @@ mod tests {
         assert!(!html.contains("<mple"));
         assert!(!html.contains("@@"));
         // the error document is swapped in place (history entry kept) and the
-        // buttons are wired from the injected script, posting over WebView2's
-        // native bridge (window.ipc never exists on an error document)
+        // card re-installs what document.open() dropped: buttons, the key relay
+        // (shortcuts, Esc, Enter) and Ctrl+wheel zoom, posting over wry's ipc
+        // with WebView2's native bridge as the fallback
         let js = offline_page_script("http://exa<mple.com:8080/a?b=1&c=2", 12);
         assert!(js.contains("d.open();d.write(\"<!doctype html>"));
         assert!(js.contains("chrome.webview"));
         assert!(js.contains("post('retry|')"));
         assert!(js.contains("post('nav|home')"));
+        assert!(js.contains("post('shortcut|esc')"));
+        assert!(js.contains("post('shortcut|'+n)"));
+        for key in [
+            "n='back'",
+            "n='forward'",
+            "n='reload'",
+            "n='fullscreen'",
+            "n='newtab'",
+            "n='close'",
+            "n='locate'",
+            "n='find'",
+            "n='zoomin'",
+            "n='zoomout'",
+            "n='zoomreset'",
+        ] {
+            assert!(js.contains(key), "offline key relay missing {key}");
+        }
+        assert!(js.contains("wheel"));
         let (msg, code) = offline_copy(13, "nowhere.invalid");
         assert!(msg.contains("couldn't find nowhere.invalid"));
         assert_eq!(code, "ERR_NAME_NOT_RESOLVED");
