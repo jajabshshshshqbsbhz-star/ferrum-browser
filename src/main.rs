@@ -37,6 +37,9 @@ const SIDEBAR_W: u32 = 48;
 const TOOLBAR_H: u32 = 46;
 const TABSTRIP_H: u32 = 28;
 const PANEL_W: u32 = 300;
+/// Dedicated Find-in-page strip under the tab strip: while it is open the
+/// page / sheet webviews slide down by this much so the strip gets its own row.
+const FINDBAR_H: u32 = 38;
 // --disk-cache-size caps the browser cache at 50 MB (default grew to 113 MB);
 // the Code Cache is also cleared at startup (see clean_webview_caches).
 // GPU acceleration is a Settings toggle: it is read once here when the engine
@@ -100,6 +103,21 @@ static AUTO_TRIM_DELAY_MS: AtomicU64 = AtomicU64::new(100);
 /// False when the last Job Object limit call failed (the panel badge then
 /// reports "limiter off" instead of claiming the limit is armed).
 static JOB_LIMIT_OK: AtomicBool = AtomicBool::new(true);
+/// True while the Find-in-page strip is showing (content webviews sit FINDBAR_H lower).
+static FIND_BAR_OPEN: AtomicBool = AtomicBool::new(false);
+
+fn find_bar_h() -> u32 {
+    if FIND_BAR_OPEN.load(Ordering::Relaxed) {
+        FINDBAR_H
+    } else {
+        0
+    }
+}
+
+/// Screen y where the content area starts (below toolbar + tab strip + find strip).
+fn content_top() -> f64 {
+    (TOOLBAR_H + TABSTRIP_H + find_bar_h()) as f64
+}
 
 #[derive(Debug)]
 enum Msg {
@@ -157,6 +175,9 @@ enum Msg {
     /// The user closed the find bar: give the keyboard back to the page
     /// (unless Fe Control still wants it).
     FindClosed,
+    /// The Find-in-page strip opened (true) or closed (false): slide the
+    /// content webviews down / back up by FINDBAR_H.
+    FindBar(bool),
     /// Settings → "View changes": bring up Home and pop the full changelog.
     OpenWhatsNew,
     /// Ctrl+Shift+T — reopen the last closed tab
@@ -679,6 +700,10 @@ fn main() -> wry::Result<()> {
                                 let _ = proxy_ch.send_event(Msg::FindClosed);
                             }
                         }
+                        // dedicated find strip opened / closed: slide the page down / back
+                        "findbar" => {
+                            let _ = proxy_ch.send_event(Msg::FindBar(arg == "1"));
+                        }
                         // Page zoom: per-tab factor in 10% steps around the
                         // ZOOM_BASE default (ignored while a built-in sheet
                         // covers the page)
@@ -1153,6 +1178,14 @@ fn main() -> wry::Result<()> {
                 // Fe Control is a chrome-layer overlay: keep the keyboard on it
                 if !panel_open.get() {
                     focus_visible(&chrome_run, &tabs_run, &sheet_run);
+                }
+            }
+            Event::UserEvent(Msg::FindBar(on)) => {
+                // Find strip opened/closed: give it its own row by sliding the
+                // page / sheet webviews down FINDBAR_H (bounds only, no JS churn).
+                if FIND_BAR_OPEN.swap(on, Ordering::Relaxed) != on {
+                    let s = window.inner_size();
+                    resize_layout(&tabs_run, &sheet_run, s.width, s.height, panel_open.get());
                 }
             }
             Event::UserEvent(Msg::Modal(open)) => {
@@ -2172,7 +2205,8 @@ fn content_size(w: u32, h: u32, panel: bool) -> (u32, u32) {
     let pw = if panel { PANEL_W } else { 0 };
     (
         w.saturating_sub(SIDEBAR_W).saturating_sub(pw).max(1),
-        h.saturating_sub(TOOLBAR_H + TABSTRIP_H).max(1),
+        h.saturating_sub(TOOLBAR_H + TABSTRIP_H + find_bar_h())
+            .max(1),
     )
 }
 
@@ -2568,8 +2602,7 @@ fn ensure_sheet_view(
     let view = WebViewBuilder::new()
         .with_environment(ctx.env.clone())
         .with_bounds(Rect {
-            position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
-                .into(),
+            position: PhysicalPosition::new(SIDEBAR_W as f64, content_top()).into(),
             size: PhysicalSize::new(cw, chh).into(),
         })
         .with_initialization_script(ctx.init.to_string())
@@ -2754,7 +2787,10 @@ fn materialize_tab(
     // Build at the exact content-area size the layout pass would push when the
     // side panel is closed, and record it, so a new tab needs no SetBounds.
     let init_w = s.width.saturating_sub(SIDEBAR_W).max(1);
-    let init_h = s.height.saturating_sub(TOOLBAR_H + TABSTRIP_H).max(1);
+    let init_h = s
+        .height
+        .saturating_sub(TOOLBAR_H + TABSTRIP_H + find_bar_h())
+        .max(1);
     let tabs_cl = tabs.clone();
     let ch_cl = chrome_slot.clone();
     let sheet_cl = sheet.clone();
@@ -2765,8 +2801,7 @@ fn materialize_tab(
     let builder = WebViewBuilder::new()
         .with_environment(ctx.env.clone())
         .with_bounds(Rect {
-            position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
-                .into(),
+            position: PhysicalPosition::new(SIDEBAR_W as f64, content_top()).into(),
             size: PhysicalSize::new(init_w, init_h).into(),
         })
         .with_initialization_script(init_owned)
@@ -3111,7 +3146,7 @@ fn materialize_tab(
                             && let (Ok(px), Ok(py)) = (xs.parse::<f64>(), ys.parse::<f64>()) {
                                 let (ww, wh) = tabs_cl.borrow().win;
                                 let wx = ((SIDEBAR_W as f64 + px) / ww.max(1) as f64).clamp(0.0, 1.0);
-                                let wy = (((TOOLBAR_H + TABSTRIP_H) as f64 + py) / wh.max(1) as f64).clamp(0.0, 1.0);
+                                let wy = ((content_top() + py) / wh.max(1) as f64).clamp(0.0, 1.0);
                                 let chrome = ch_cl.borrow().clone();
                                 if let Some(c) = chrome {
                                     let _ = c.evaluate_script(&format!(
@@ -3126,7 +3161,7 @@ fn materialize_tab(
                             && let (Ok(px), Ok(py)) = (xs.parse::<f64>(), ys.parse::<f64>()) {
                                 let (ww, wh) = tabs_cl.borrow().win;
                                 let wx = ((SIDEBAR_W as f64 + px) / ww.max(1) as f64).clamp(0.0, 1.0);
-                                let wy = (((TOOLBAR_H + TABSTRIP_H) as f64 + py) / wh.max(1) as f64).clamp(0.0, 1.0);
+                                let wy = ((content_top() + py) / wh.max(1) as f64).clamp(0.0, 1.0);
                                 let chrome = ch_cl.borrow().clone();
                                 if let Some(c) = chrome {
                                     let _ = c.evaluate_script(&format!(
@@ -3236,8 +3271,7 @@ fn resize_layout(tabs: &Shared<TabsState>, sheet: &SharedSheet, w: u32, h: u32, 
         // SetBounds / SetIsVisible is a synchronous cross-process WebView2 call.
         if t.bounds != (cw, chh) {
             let _ = v.set_bounds(Rect {
-                position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
-                    .into(),
+                position: PhysicalPosition::new(SIDEBAR_W as f64, content_top()).into(),
                 size: PhysicalSize::new(cw, chh).into(),
             });
             t.bounds = (cw, chh);
@@ -3257,8 +3291,7 @@ fn resize_layout(tabs: &Shared<TabsState>, sheet: &SharedSheet, w: u32, h: u32, 
     if let Some(sv) = sh.view.clone() {
         if sh.bounds != (cw, chh) {
             let _ = sv.set_bounds(Rect {
-                position: PhysicalPosition::new(SIDEBAR_W as f64, (TOOLBAR_H + TABSTRIP_H) as f64)
-                    .into(),
+                position: PhysicalPosition::new(SIDEBAR_W as f64, content_top()).into(),
                 size: PhysicalSize::new(cw, chh).into(),
             });
             sh.bounds = (cw, chh);

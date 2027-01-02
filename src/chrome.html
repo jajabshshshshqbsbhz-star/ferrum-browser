@@ -362,28 +362,37 @@
   .zoomchip[hidden] { display: none; }
   @keyframes chipIn { from { opacity: 0; transform: translateY(4px) scale(.82); } to { opacity: 1; transform: none; } }
 
-  /* ---------- find in page (floats over the right end of the tab strip) ---------- */
+  /* ---------- find in page: its own strip under the tabs (page slides down) ---------- */
   .findbar {
-    position: absolute; top: 47px; right: 8px; z-index: 12;
-    height: 26px; padding: 0 3px 0 8px;
-    display: flex; align-items: center; gap: 2px;
-    background: rgba(27,31,37,.97);
-    border: 1px solid var(--line); border-radius: 9px;
-    box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05), 0 0 22px rgba(201,107,74,.10);
+    position: fixed; top: 74px; left: 48px; right: 0; height: 38px; z-index: 12;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 18px;
+    background: linear-gradient(180deg, #171b21 0%, #13161b 100%);
+    border-bottom: 1px solid var(--line);
+    box-shadow: 0 10px 22px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.03);
     opacity: 0; visibility: hidden; pointer-events: none;
-    transform: translateY(-4px) scale(.97); transform-origin: right top;
-    transition: opacity .16s var(--ease-acc), transform .18s var(--ease-acc), visibility 0s linear .18s;
+    transition: opacity .16s var(--ease-acc), visibility 0s linear .16s;
   }
-  .findbar.open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity .16s var(--ease-std), transform .3s var(--ease-dec), visibility 0s; }
-  .findbar:focus-within {
-    border-color: rgba(201,107,74,.55);
-    box-shadow: 0 6px 18px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.05), 0 0 20px rgba(201,107,74,.18);
+  .findbar.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .16s var(--ease-std), visibility 0s; }
+  .findbar.open .ffield { animation: ffieldIn .24s var(--ease-dec) both; }
+  @keyframes ffieldIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: none; } }
+  /* Fe Control panel open: the strip stops at the panel edge (same as the page) */
+  body.panel-open .findbar { right: 300px; }
+  .findbar .ffield {
+    flex: 0 1 420px; min-width: 150px; height: 28px; margin-right: 2px;
+    display: flex; align-items: center; gap: 8px; padding: 0 10px;
+    background: rgba(9,11,14,.72); border: 1px solid var(--line); border-radius: 9px;
+    transition: border-color .16s var(--ease-std), box-shadow .16s var(--ease-std), background .16s var(--ease-std);
   }
-  .findbar > svg { width: 13px; height: 13px; stroke: var(--muted); fill: none; stroke-width: 2; flex: none; margin-right: 3px; transition: stroke .2s var(--ease-std), transform .3s var(--ease-spring); }
-  .findbar:focus-within > svg { stroke: var(--oxide-hi); }
+  .findbar .ffield:focus-within {
+    border-color: var(--oxide); background: rgba(9,11,14,.92);
+    box-shadow: 0 0 0 3px rgba(201,107,74,.13), 0 0 18px rgba(201,107,74,.15);
+  }
+  .findbar .ffield svg { width: 14px; height: 14px; stroke: var(--muted); fill: none; stroke-width: 2; stroke-linecap: round; flex: none; transition: stroke .2s var(--ease-std), transform .3s var(--ease-spring); }
+  .findbar .ffield:focus-within svg { stroke: var(--oxide-hi); }
   .findbar input {
-    width: 156px; flex: none; background: transparent; border: none; outline: none;
-    font: 12px Consolas, "Cascadia Mono", monospace; color: var(--bone);
+    flex: 1; min-width: 0; width: 100%; background: transparent; border: none; outline: none;
+    font: 12.5px Consolas, "Cascadia Mono", monospace; color: var(--bone);
   }
   .findbar input::placeholder { color: var(--muted); }
   /* match count pill: fixed height (an empty inline span collapsed to a 4px
@@ -398,10 +407,11 @@
   .findbar .fcount:empty { display: none; }
   .findbar .fcount.warn { color: var(--warn); border-color: rgba(224,120,104,.42); background: rgba(224,120,104,.12); }
   @keyframes fcountIn { from { opacity: 0; transform: translateX(3px) scale(.94); } to { opacity: 1; transform: none; } }
-  .findbar .fbtn { width: 22px; height: 20px; border-radius: 6px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
-  .findbar .fbtn svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s var(--ease); }
-  .findbar .fbtn:hover { background: var(--steel-hi); color: var(--bone); box-shadow: none; }
+  .findbar .fbtn { width: 26px; height: 26px; border-radius: 7px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .findbar .fbtn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s var(--ease); }
+  .findbar .fbtn:hover { background: rgba(255,255,255,.07); color: var(--bone); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
   .findbar .fbtn:active svg { transform: scale(.85); }
+  .findbar #findClose { margin-left: 2px; }
 
   /* ---------- fullscreen toast (right end of the tab strip, auto-hides) ---------- */
   /* ---------- narrow windows: keep the toolbar on one line ---------- */
@@ -413,7 +423,7 @@
     .ram { display: none; } /* RAM is still in Fe Control + the pill's tooltip */
     .nav { gap: 3px; }
     .bar { gap: 6px; padding-left: 6px; }
-    .findbar input { width: 120px; }
+    .findbar .ffield { flex-basis: 260px; }
   }
 
   .win { display: flex; flex: none; align-self: stretch; margin-left: 2px; border-left: 1px solid rgba(255,255,255,.055); padding-left: 1px; }
@@ -998,8 +1008,10 @@
   </div>
 
   <div class="findbar" id="findbar" role="search" aria-label="Find in page" aria-hidden="true">
-    <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-    <input id="findq" type="text" spellcheck="false" autocomplete="off" placeholder="Find in page" aria-label="Find in page">
+    <label class="ffield">
+      <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+      <input id="findq" type="text" spellcheck="false" autocomplete="off" placeholder="Find in page" aria-label="Find in page">
+    </label>
     <span class="fcount" id="findcount"></span>
     <button class="fbtn" id="findPrev" title="Previous match (Shift+Enter)" aria-label="Previous match"><svg viewBox="0 0 24 24"><path d="M6 14l6-6 6 6"/></svg></button>
     <button class="fbtn" id="findNext" title="Next match (Enter)" aria-label="Next match"><svg viewBox="0 0 24 24"><path d="M6 10l6 6 6-6"/></svg></button>
@@ -1687,6 +1699,7 @@
     var was = panel.classList.contains('open');
     clearTimeout(panelOpenAnim);
     panel.classList.toggle('open', open);
+    document.body.classList.toggle('panel-open', open);
     if (open && !was) {
       panel.classList.add('opening');
       panelOpenAnim = setTimeout(function () { panel.classList.remove('opening'); }, 600);
@@ -2434,7 +2447,10 @@
     findOpen = true;
     findUrl = addr.value;
     findbar.classList.add('open');
+    document.body.classList.add('finding');
     findbar.setAttribute('aria-hidden', 'false');
+    // Rust slides the page/sheet webview down to make room for the find strip
+    send('findbar|1');
     findq.focus();
     findq.select();
   }
@@ -2442,9 +2458,11 @@
     if (!findOpen) return;
     findOpen = false;
     findbar.classList.remove('open');
+    document.body.classList.remove('finding');
     findbar.setAttribute('aria-hidden', 'true');
     findcount.textContent = '';
     findcount.classList.remove('warn');
+    send('findbar|0');
     if (clear !== false) send('find|close');
   }
   function findStep(dir) {
