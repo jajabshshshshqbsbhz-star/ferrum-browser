@@ -392,6 +392,8 @@
     background: rgba(10,13,16,.55); overflow: hidden; }
   .ck-top { display: flex; align-items: center; gap: 10px; padding: 10px 12px;
     border-bottom: 1px solid var(--line); }
+  /* no cookies yet: the filter / Delete all bar hides and the empty line is the whole panel */
+  .ck-top[hidden] { display: none; }
   .ck-q { flex: 1; min-width: 0; height: 30px; padding: 0 12px; border-radius: 8px;
     background: rgba(10,13,16,.7); border: 1px solid var(--line); color: var(--bone);
     font: 12.5px "Segoe UI", system-ui, sans-serif; outline: none; }
@@ -997,6 +999,7 @@
   var cookieBtn = document.getElementById('cookieBtn');
   var ckList = document.getElementById('ckList');
   var ckEmpty = document.getElementById('ckEmpty');
+  var ckTop = cookieBox.querySelector('.ck-top');
   var ckTotal = document.getElementById('ckTotal');
   var ckq = document.getElementById('ckq');
   var ckAll = document.getElementById('ckAll');
@@ -1026,6 +1029,12 @@
     ckEmpty.hidden = shown !== 0;
     if (shown) {
       ckEmpty.classList.remove('scanning');
+    } else if (ckSites.length) {
+      // cookies exist, the filter just excludes every site: never claim the
+      // jar is empty while the toolbar above counts sites
+      var qf = ckq.value.trim();
+      ckEmpty.textContent = qf ? ('No sites match "' + qf + '".') : 'No sites match the filter.';
+      ckEmpty.classList.remove('scanning');
     } else {
       ckEmpty.textContent = ckLoaded
         ? 'No cookies yet — sites you visit will keep them here.'
@@ -1033,6 +1042,7 @@
       ckEmpty.classList.toggle('scanning', !ckLoaded);
     }
     ckAll.disabled = !ckSites.length;
+    if (ckTop) ckTop.hidden = ckLoaded && !ckSites.length;
     ckTotal.textContent = ckSites.length
       ? ckSites.length + (ckSites.length === 1 ? ' site' : ' sites') + ' · ' + cookies + (cookies === 1 ? ' cookie' : ' cookies')
       : '';
@@ -1068,6 +1078,7 @@
     if (cookieBox.hidden) {
       cookieBox.classList.remove('closing');
       cookieBox.hidden = false;
+      if (ckq.value) ckq.value = ''; // each open starts with the full list
       ckLoaded = false; // fresh scan on every open — it only costs when you look
       send('cookies|list');
       // paint the scanning state NOW (rows from the last view can stay
