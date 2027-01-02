@@ -438,7 +438,7 @@
   /* Fe Control panel open: the strip stops at the panel edge (same as the page) */
   body.panel-open .findbar { right: 300px; }
   .findbar .ffield {
-    flex: 0 1 420px; min-width: 150px; height: 28px; margin-right: 2px;
+    flex: 0 1 420px; min-width: 0; height: 28px; margin-right: 2px;
     display: flex; align-items: center; gap: 8px; padding: 0 10px;
     background: rgba(9,11,14,.72); border: 1px solid var(--line); border-radius: 9px;
     transition: border-color .16s var(--ease-std), box-shadow .16s var(--ease-std), background .16s var(--ease-std);
@@ -466,7 +466,7 @@
   .findbar .fcount:empty { display: none; }
   .findbar .fcount.warn { color: var(--warn); border-color: rgba(224,120,104,.42); background: rgba(224,120,104,.12); }
   @keyframes fcountIn { from { opacity: 0; transform: translateX(3px) scale(.94); } to { opacity: 1; transform: none; } }
-  .findbar .fbtn { width: 26px; height: 26px; border-radius: 7px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .findbar .fbtn { flex: none; width: 26px; height: 26px; border-radius: 7px; padding: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); }
   .findbar .fbtn svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; transition: transform .15s var(--ease); }
   .findbar .fbtn:hover { background: rgba(255,255,255,.07); color: var(--bone); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); }
   .findbar .fbtn:active svg { transform: scale(.85); }
@@ -486,6 +486,23 @@
     .nav { gap: 3px; }
     .bar { gap: 6px; padding-left: 6px; }
     .findbar .ffield { flex-basis: 260px; }
+  }
+  /* Fe Control open on a narrow window: the find strip shares the page column
+     with the 300 px panel, so tighten it before the count pill and buttons run
+     out of room (buttons never shrink below their hit size) */
+  @media (max-width: 700px) {
+    body.panel-open .findbar { gap: 4px; padding: 0 8px; }
+    body.panel-open .findbar .ffield { flex: 1 1 auto; min-width: 0; margin-right: 0; padding: 0 8px; gap: 6px; }
+    body.panel-open .findbar .fcount { min-width: 0; margin: 0; padding: 0 6px; font-size: 10.5px; }
+    body.panel-open .findbar .fbtn { width: 24px; height: 24px; }
+    body.panel-open .findbar #findClose { margin-left: 0; }
+  }
+  /* panel open on an even tighter window: drop the count pill and the field
+     icon so the query field keeps room to type and all three buttons fit */
+  @media (max-width: 620px) {
+    body.panel-open .findbar .ffield { padding: 0 7px; }
+    body.panel-open .findbar .ffield svg { display: none; }
+    body.panel-open .findbar .fcount { display: none; }
   }
 
   .win { display: flex; flex: none; align-self: stretch; margin-left: 2px; border-left: 1px solid rgba(255,240,230,.07); padding-left: 1px; }
