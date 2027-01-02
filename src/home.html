@@ -164,6 +164,13 @@
   .bm-chip:hover { transform: translateY(-2px) scale(1.02); border-color: var(--oxide); background: rgba(31,36,43,.65); box-shadow: 0 6px 18px rgba(0,0,0,.38), 0 0 14px rgba(201,107,74,.28); }
   .bm-chip:active { transform: scale(.96); transition-duration: .06s; }
   .bm-chip:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
+  /* removing a bookmark: the chip collapses in place (width pinned in JS) so
+     the chips after it glide over instead of jumping on the rebuild */
+  .bm-chip.bye { pointer-events: none; animation: bmOut .19s var(--ease-acc) both; }
+  @keyframes bmOut {
+    from { opacity: 1; transform: none; padding-left: 7px; padding-right: 8px; border-left-width: 1px; border-right-width: 1px; margin-right: 0; }
+    to { opacity: 0; transform: translateY(-4px) scale(.9); width: 0; padding-left: 0; padding-right: 0; border-left-width: 0; border-right-width: 0; margin-right: -8px; }
+  }
   .bm-chip .bfav { width: 22px; height: 22px; border-radius: 6px; flex: none; position: relative; overflow: hidden; background: var(--steel-lo); display: flex; align-items: center; justify-content: center; }
   .bm-chip .bfav .bfb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 11px "Segoe UI", system-ui, sans-serif; }
   .bm-chip .bt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1022,7 +1029,12 @@
       a.onclick = function (e) {
         if (e.target.closest('.bx')) {
           e.preventDefault(); e.stopPropagation();
-          send('bookmarks|del\t' + b.u);
+          // play the collapse first, then ask Rust to drop it - the rebuild
+          // lands after the chip is already gone from view
+          if (a.classList.contains('bye')) return;
+          a.style.width = a.offsetWidth + 'px';
+          a.classList.add('bye');
+          setTimeout(function () { send('bookmarks|del\t' + b.u); }, 190);
           return;
         }
         e.preventDefault();

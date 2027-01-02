@@ -525,11 +525,15 @@
     from { opacity: 0; transform: translateY(-7px) scale(.86); }
     to { opacity: 1; transform: none; }
   }
-  /* closing tab shrinks away (Material exit) */
-  .tab.closing { pointer-events: none; animation: tabOut .19s var(--ease-acc) both; }
+  /* closing tab collapses in place: its width is pinned in JS before this
+     class is added, then the keyframes shrink it to zero while it lifts and
+     fades - the neighbours glide over to fill the gap (no snap at the end).
+     The -2px end margins cancel the flex gap either side so the row settles
+     at exactly the spacing it has once the node is removed. */
+  .tab.closing { pointer-events: none; overflow: hidden; min-width: 0; animation: tabOut .21s var(--ease-acc) both; }
   @keyframes tabOut {
-    from { opacity: 1; transform: none; }
-    to { opacity: 0; transform: translateY(-5px) scale(.8); }
+    from { opacity: 1; transform: none; padding-left: 5px; padding-right: 4px; margin-left: 0; margin-right: 0; }
+    to { opacity: 0; transform: translateY(-5px) scale(.86); width: 0; padding-left: 0; padding-right: 0; margin-left: -2px; margin-right: -2px; }
   }
   .tab:hover { background: rgba(255,255,255,.05); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); color: var(--bone); }
   .tab:active { transform: scale(.96); transition-duration: .05s; }
@@ -740,14 +744,15 @@
     padding: 8px 8px 8px 14px;
     display: flex; flex-direction: column; gap: 3px;
     transform: translateX(100%);
+    opacity: 0;
     visibility: hidden; /* keeps the blurred shadow off the compositor while closed */
-    transition: transform .22s var(--ease-acc), visibility 0s linear .22s;
+    transition: transform .22s var(--ease-acc), opacity .16s var(--ease-acc), visibility 0s linear .22s;
     overflow-y: auto;
   }
   /* children keep their own height: without this a tall panel (window shrunk,
      or another limiter added) squashes flex items instead of scrolling */
   .panel > * { flex-shrink: 0; }
-  .panel.open { transform: none; visibility: visible; transition: transform .34s var(--ease-dec), visibility 0s; }
+  .panel.open { transform: none; opacity: 1; visibility: visible; transition: transform .34s var(--ease-dec), opacity .24s var(--ease-std) .03s, visibility 0s; }
   /* panel content eases in with a small stagger when the panel opens
      (backwards fill only — no lingering transform override after the anim) */
   @keyframes panelIn {
@@ -1952,6 +1957,16 @@
   window.ferrumTabs = function (tabs) {
     var keep = {};
     activeTabId = 0;
+    // FLIP: when tabs are being added, remember where the existing ones sit
+    // right now, so they can glide into their new slots after the DOM update
+    // (without this they snapped right the instant a tab was created)
+    var prevLeft = null;
+    if (tabs.some(function (t) { return !tabEls[t.id]; })) {
+      prevLeft = {};
+      Array.prototype.forEach.call(strip.querySelectorAll('.tab:not(.closing)'), function (el) {
+        if (el.dataset.id !== undefined) prevLeft[el.dataset.id] = el.offsetLeft;
+      });
+    }
     tabs.forEach(function (t) {
       keep[t.id] = true;
       if (t.active) activeTabId = t.id;
@@ -2005,13 +2020,22 @@
     });
     Object.keys(tabEls).forEach(function (id) {
       if (!keep[id]) {
-        // animate the closed tab out, then drop it from the DOM
+        // collapse the closed tab in place, then drop it from the DOM: pin
+        // its pixel width first so the tabOut keyframes have a start value
         var gone = tabEls[id].el;
         if (tabDrag && tabDrag.el === gone) cancelTabDrag();
         delete tabEls[id];
         delete loadingTabs[id];
-        gone.classList.add('closing');
-        setTimeout(function () { gone.remove(); updateTabInd(); updateStripFade(); }, 190);
+        if (!gone.classList.contains('closing')) {
+          gone.style.width = gone.offsetWidth + 'px';
+          // remember the neighbour it collapses in front of: the order sync
+          // below would otherwise shuffle it to the end of the row mid-collapse
+          var nx = gone.nextElementSibling;
+          while (nx && nx.classList && nx.classList.contains('closing')) nx = nx.nextElementSibling;
+          gone._closeBefore = nx || document.getElementById('newtab');
+          gone.classList.add('closing');
+          setTimeout(function () { gone.remove(); updateTabInd(); updateStripFade(); }, 225);
+        }
       }
     });
     // keep DOM order identical to the model, without moving nodes needlessly
@@ -2030,8 +2054,45 @@
       // scrolled row), never before a tab
       var nb = document.getElementById('newtab');
       if (nb && strip.lastElementChild !== nb) strip.appendChild(nb);
+      // closing tabs keep collapsing in their own slot: the sync above inserts
+      // the surviving tabs before them (pushing them to the row's end), so put
+      // each one back in front of the neighbour it had when it started
+      Array.prototype.forEach.call(strip.querySelectorAll('.tab.closing'), function (gone) {
+        var anchor = gone._closeBefore;
+        if (anchor && anchor !== gone && anchor.parentNode === strip && gone.nextElementSibling !== anchor) {
+          strip.insertBefore(gone, anchor);
+        }
+      });
       // make sure the active tab is fully visible inside the strip
       keepActiveTabVisible();
+    }
+    // FLIP glide: existing tabs animate from their old slot to the new one
+    // (a new tab opening at the start/middle pushes them right smoothly)
+    if (prevLeft) {
+      var flip = [];
+      tabs.forEach(function (t) {
+        var rec = tabEls[t.id];
+        var old = prevLeft[String(t.id)];
+        if (!rec || old === undefined || rec.el.classList.contains('closing')) return;
+        var dx = old - rec.el.offsetLeft;
+        if (Math.abs(dx) > 0.5) flip.push({ el: rec.el, dx: dx });
+      });
+      if (flip.length) {
+        flip.forEach(function (o) {
+          o.el.style.transition = 'none';
+          o.el.style.transform = 'translateX(' + o.dx + 'px)';
+        });
+        void strip.offsetWidth;
+        requestAnimationFrame(function () {
+          flip.forEach(function (o) {
+            o.el.style.transition = 'transform .28s cubic-bezier(.05,.7,.1,1)';
+            o.el.style.transform = '';
+          });
+          setTimeout(function () {
+            flip.forEach(function (o) { o.el.style.transition = ''; o.el.style.transform = ''; });
+          }, 300);
+        });
+      }
     }
     updateStripFade();
     updateTabInd();
