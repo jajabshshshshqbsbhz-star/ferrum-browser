@@ -626,39 +626,38 @@
   .rail {
     grid-area: 3 / 1;
     display: flex; flex-direction: column; align-items: center;
-    margin: 8px 3px 9px 2px;
-    padding: 8px 0 9px; gap: 6px;
+    margin: 6px 3px 7px 3px;
+    padding: 9px 0 9px; gap: 5px;
     border-radius: 21px;
-    border: 1px solid rgba(255,255,255,.17);
-    /* Liquid glass built from static layers only (no backdrop-filter pass):
-       top specular bloom + diagonal gleam + cool-to-white refracting lens band
-       on the right rim + fine grain + a very light tint, so the Home shader
-       (or the static body stage off-Home) glows straight through the glass. */
+    border: 1px solid rgba(255,242,234,.11);
+    /* Glass tuned to blend with the page behind it (no backdrop-filter pass):
+       the tint is nearly clear in the middle so the Home shader - or the
+       warm-ember / slate stage off-Home - carries the colour, with only
+       warm-white speculars along the rim and a faint grain on top. */
     background:
-      radial-gradient(120% 22% at 30% 0%, rgba(255,255,255,.28), transparent 70%),
-      linear-gradient(112deg, transparent 40%, rgba(255,255,255,.035) 48%, transparent 56%),
-      linear-gradient(90deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,0) 9%, rgba(255,255,255,0) 64%, rgba(186,214,255,.07) 81%, rgba(210,228,255,.16) 92%, rgba(255,255,255,.58) 100%),
-      linear-gradient(180deg, rgba(255,255,255,.10) 0%, rgba(255,255,255,0) 7%, rgba(255,255,255,0) 91%, rgba(255,255,255,.08) 100%),
-      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.035'/%3E%3C/svg%3E"),
-      linear-gradient(180deg, rgba(64,72,92,.24) 0%, rgba(20,24,32,.10) 42%, rgba(6,8,12,.28) 100%);
-    background-size: auto, auto, auto, auto, 120px 120px, auto;
-    background-repeat: no-repeat, no-repeat, no-repeat, no-repeat, repeat, no-repeat;
+      radial-gradient(110% 18% at 34% 0%, rgba(255,238,226,.20), transparent 72%),
+      linear-gradient(90deg, rgba(255,240,230,.09) 0%, rgba(255,240,230,0) 8%, rgba(255,240,230,0) 66%, rgba(255,240,230,.05) 84%, rgba(255,240,230,.10) 93%, rgba(255,246,240,.34) 100%),
+      linear-gradient(180deg, rgba(255,240,230,.06) 0%, rgba(255,240,230,0) 6%, rgba(255,240,230,0) 92%, rgba(255,240,230,.05) 100%),
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)' opacity='0.022'/%3E%3C/svg%3E"),
+      linear-gradient(180deg, rgba(26,24,26,.22) 0%, rgba(14,13,15,.06) 42%, rgba(6,6,8,.24) 100%);
+    background-size: auto, auto, auto, 120px 120px, auto;
+    background-repeat: no-repeat, no-repeat, no-repeat, repeat, no-repeat;
     box-shadow:
-      inset 0 1px 0 rgba(255,246,238,.42),
-      inset 0 -1px 0 rgba(255,255,255,.12),
-      inset 1px 0 0 rgba(255,255,255,.12),
-      inset -1px 0 0 rgba(255,255,255,.16),
-      inset 0 0 22px rgba(255,255,255,.04),
-      inset 0 -22px 26px -20px rgba(0,0,0,.55),
-      0 12px 30px rgba(0,0,0,.58),
-      0 2px 8px rgba(0,0,0,.5),
-      0 0 28px rgba(201,107,74,.12);
+      inset 0 1px 0 rgba(255,240,230,.26),
+      inset 0 -1px 0 rgba(255,240,230,.08),
+      inset 1px 0 0 rgba(255,240,230,.07),
+      inset -1px 0 0 rgba(255,240,230,.10),
+      inset 0 0 18px rgba(255,240,230,.022),
+      inset 0 -18px 22px -18px rgba(0,0,0,.40),
+      0 10px 26px rgba(0,0,0,.48),
+      0 2px 6px rgba(0,0,0,.40),
+      0 0 22px rgba(201,107,74,.08);
     position: relative;
     overflow-y: auto; overflow-x: hidden;
     scrollbar-width: none;
   }
   .rail::-webkit-scrollbar { display: none; }
-  .rail-sites { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+  .rail-sites { display: flex; flex-direction: column; align-items: center; gap: 4px; }
   .rail-spacer { flex: 1 1 auto; min-height: 6px; }
   .rail-sep {
     flex: none; width: 22px; height: 1px; margin: 2px 0;
@@ -718,13 +717,13 @@
     width: 34px; height: 34px; border-radius: 10px; padding: 0;
     display: flex; align-items: center; justify-content: center;
     color: #aab1b9; overflow: hidden;
-    background: linear-gradient(180deg, rgba(255,255,255,.075), rgba(255,255,255,.03));
-    border: 1px solid rgba(255,255,255,.11);
-    box-shadow: inset 0 1px 0 rgba(255,255,255,.10), 0 1px 4px rgba(0,0,0,.2);
+    background: linear-gradient(180deg, rgba(255,255,255,.055), rgba(255,255,255,.02));
+    border: 1px solid rgba(255,240,230,.09);
+    box-shadow: inset 0 1px 0 rgba(255,240,230,.07), 0 1px 3px rgba(0,0,0,.18);
     transition: color .16s var(--ease), background .16s var(--ease), border-color .16s var(--ease), box-shadow .16s var(--ease), transform .2s var(--ease-spring);
   }
   .rail-util svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  .rail-util:hover { color: var(--bone); border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.12); transform: translateY(-1px); }
+  .rail-util:hover { color: var(--bone); border-color: rgba(255,240,230,.18); background: rgba(255,255,255,.10); transform: translateY(-1px); }
   .rail-util:active { transform: scale(.93); }
   .rail-util.active {
     color: var(--oxide-hi); border-color: rgba(201,107,74,.42);
