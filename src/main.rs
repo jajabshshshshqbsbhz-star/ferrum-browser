@@ -8598,4 +8598,32 @@ mod tests {
             assert!(h.contains(needle), "home.html missing {needle}");
         }
     }
+
+    #[test]
+    fn motion_pass_two_tweaks_are_wired() {
+        // find bar drops in / lifts away as a strip, the Undo pill pulses once
+        // as the toast lands, and a freshly added Home bookmark chip pops in
+        // on its own while the existing chips stay put
+        let ch = include_str!("chrome.html");
+        for needle in [
+            "transform: translateY(-6px);",
+            "transition: opacity .14s var(--ease-acc), transform .14s var(--ease-acc), visibility 0s linear .16s;",
+            ".findbar.open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity .2s var(--ease-std), transform .24s var(--ease-dec), visibility 0s; }",
+            "animation: ffieldIn .24s var(--ease-dec) both;",
+            ".undo-toast.show .ut-go { animation: undoPulse .8s var(--ease-dec) .16s; }",
+            "@keyframes undoPulse {",
+        ] {
+            assert!(ch.contains(needle), "chrome.html missing {needle}");
+        }
+        let h = include_str!("home.html");
+        for needle in [
+            ".bm-chip.fresh { animation: bmFresh .36s var(--ease-spring) backwards; }",
+            "@keyframes bmFresh { from { opacity: 0; transform: translateY(7px) scale(.82); } }",
+            "var fresh = !first && !!prev && !prev[b.u]; // added since the last paint",
+            "a.className = 'bm-chip' + (fresh ? ' fresh' : '');",
+            "else if (!fresh) a.style.animation = 'none'; // add/remove edits update instantly, no replay",
+        ] {
+            assert!(h.contains(needle), "home.html missing {needle}");
+        }
+    }
 }

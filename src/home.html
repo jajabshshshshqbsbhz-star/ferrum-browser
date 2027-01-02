@@ -179,6 +179,10 @@
     from { opacity: 1; transform: none; padding-left: 7px; padding-right: 8px; border-left-width: 1px; border-right-width: 1px; margin-right: 0; }
     to { opacity: 0; transform: translateY(-4px) scale(.9); width: 0; padding-left: 0; padding-right: 0; border-left-width: 0; border-right-width: 0; margin-right: -8px; }
   }
+  /* a bookmark added while the strip is already showing springs in on its
+     own - the existing chips stay put (only the new one gets .fresh) */
+  .bm-chip.fresh { animation: bmFresh .36s var(--ease-spring) backwards; }
+  @keyframes bmFresh { from { opacity: 0; transform: translateY(7px) scale(.82); } }
   .bm-chip .bfav { width: 22px; height: 22px; border-radius: 6px; flex: none; position: relative; overflow: hidden; background: var(--steel-lo); display: flex; align-items: center; justify-content: center; }
   .bm-chip .bfav .bfb { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 600 11px "Segoe UI", system-ui, sans-serif; }
   .bm-chip .bt { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1090,6 +1094,7 @@
   var bmSig = '';
   var showBm = {{SHOW_BOOKMARKS}};
   var bmList = [];
+  var bmUrlsPrev = null; // URLs on the strip last time, to spot freshly added ones
   window.ferrumBookmarks = function (list) {
     bmList = list || [];
     // tab switches / pageshow re-ask for bookmarks: only rebuild when the list
@@ -1099,17 +1104,21 @@
     if (sig === bmSig) return;
     bmSig = sig;
     var first = bm.hidden; // stagger the chips only when the strip first appears
+    var prev = bmUrlsPrev, cur = {};
+    bmList.forEach(function (b) { cur[b.u] = true; });
+    bmUrlsPrev = cur;
     bmRow.innerHTML = '';
     if (!showBm || !bmList.length) { bm.hidden = true; return; }
     bmList.forEach(function (b, i) {
       var host = b.h || '';
       var a = document.createElement('div');
-      a.className = 'bm-chip';
+      var fresh = !first && !!prev && !prev[b.u]; // added since the last paint
+      a.className = 'bm-chip' + (fresh ? ' fresh' : '');
       a.setAttribute('role', 'link');
       a.tabIndex = 0;
       a.title = (b.t || host) + '\n' + b.u;
       if (first) a.style.animationDelay = Math.min(i, 8) * 35 + 'ms';
-      else a.style.animation = 'none'; // add/remove edits update instantly, no replay
+      else if (!fresh) a.style.animation = 'none'; // add/remove edits update instantly, no replay
       var hue = 0;
       for (var j = 0; j < host.length; j++) hue = (hue * 31 + host.charCodeAt(j)) % 360;
       // local coloured letter tile (no remote favicon request per bookmark)

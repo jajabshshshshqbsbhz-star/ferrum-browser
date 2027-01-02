@@ -439,11 +439,14 @@
     border-bottom: 1px solid rgba(255,240,230,.07);
     box-shadow: 0 10px 22px rgba(0,0,0,.30), inset 0 1px 0 rgba(255,240,230,.06);
     opacity: 0; visibility: hidden; pointer-events: none;
-    transition: opacity .16s var(--ease-acc), visibility 0s linear .16s;
+    transform: translateY(-6px);
+    transition: opacity .14s var(--ease-acc), transform .14s var(--ease-acc), visibility 0s linear .16s;
   }
-  .findbar.open { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .16s var(--ease-std), visibility 0s; }
+  /* the strip drops in from under the tabs (and lifts away on close) while
+     the field settles a beat behind it */
+  .findbar.open { opacity: 1; visibility: visible; pointer-events: auto; transform: none; transition: opacity .2s var(--ease-std), transform .24s var(--ease-dec), visibility 0s; }
   .findbar.open .ffield { animation: ffieldIn .24s var(--ease-dec) both; }
-  @keyframes ffieldIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: none; } }
+  @keyframes ffieldIn { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
   /* Fe Control panel open: the strip stops at the panel edge (same as the page) */
   body.panel-open .findbar { right: 300px; }
   .findbar .ffield {
@@ -1002,6 +1005,12 @@
   }
   .undo-toast:hover .ut-go, .undo-toast:focus-visible .ut-go { background: var(--oxide); border-color: var(--oxide-hi); }
   .undo-toast:active .ut-go { transform: scale(.9); }
+  /* one soft glow pulse on the Undo pill as the toast lands, then rest */
+  .undo-toast.show .ut-go { animation: undoPulse .8s var(--ease-dec) .16s; }
+  @keyframes undoPulse {
+    0%, 100% { background: rgba(201,107,74,.30); border-color: rgba(232,151,122,.45); box-shadow: 0 0 0 rgba(201,107,74,0); }
+    40% { background: rgba(201,107,74,.62); border-color: var(--oxide-hi); box-shadow: 0 0 10px rgba(201,107,74,.45); }
+  }
   .undo-toast:focus-visible { outline: 1px solid var(--oxide); outline-offset: 2px; }
 
   /* ---------- Fe Control panel ---------- */
