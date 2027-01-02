@@ -416,8 +416,10 @@
     animation: chipIn .28s var(--ease-spring) backwards;
   }
   .zoomchip:hover { background: rgba(201,107,74,.24); color: var(--bone); box-shadow: var(--glow), var(--bloom-soft); }
+  .zoomchip.out { animation: chipOut .17s var(--ease-acc) forwards; pointer-events: none; }
   .zoomchip[hidden] { display: none; }
   @keyframes chipIn { from { opacity: 0; transform: translateY(4px) scale(.82); } to { opacity: 1; transform: none; } }
+  @keyframes chipOut { to { opacity: 0; transform: translateY(3px) scale(.86); } }
 
   /* ---------- find in page: its own strip under the tabs (page slides down) ---------- */
   .findbar {
@@ -2656,19 +2658,38 @@
 
   // ---------- zoom chip ----------
   var zoomChip = document.getElementById('zoomChip');
-  var zoomHideTimer = 0;
+  var zoomHideTimer = 0, zoomOutTimer = 0;
+  function hideZoomChip() {
+    clearTimeout(zoomOutTimer);
+    zoomChip.classList.remove('out');
+    zoomChip.hidden = true;
+  }
+  // fade/lift the chip away instead of blinking it off; a zoom arriving
+  // mid-fade cancels the exit and keeps the chip on screen
+  function fadeZoomChip() {
+    if (zoomChip.hidden || zoomChip.classList.contains('out')) return;
+    zoomChip.classList.remove('out');
+    void zoomChip.offsetWidth; // restart the exit cleanly
+    zoomChip.classList.add('out');
+    zoomOutTimer = setTimeout(function () {
+      zoomChip.hidden = true;
+      zoomChip.classList.remove('out');
+    }, 170);
+  }
   // flash = the user just zoomed (Ctrl+wheel / + / - / 0): always show the
   // value stepping past, 100% included, then let 100% settle away after a
   // short pause. Without flash (passive tab-switch sync) 100% stays hidden.
   window.ferrumZoom = function (z, flash) {
     var pct = Math.round((+z || 1) * 100);
     clearTimeout(zoomHideTimer);
+    clearTimeout(zoomOutTimer);
+    zoomChip.classList.remove('out');
     var txt = pct + '%';
     if (zoomChip.textContent !== txt) zoomChip.textContent = txt;
-    if (pct === 100 && !flash) { zoomChip.hidden = true; return; }
+    if (pct === 100 && !flash) { hideZoomChip(); return; }
     zoomChip.hidden = false;
     if (pct === 100) {
-      zoomHideTimer = setTimeout(function () { zoomChip.hidden = true; }, 1800);
+      zoomHideTimer = setTimeout(fadeZoomChip, 1800);
     }
   };
   zoomChip.onclick = function () { send('zoom|reset'); };
