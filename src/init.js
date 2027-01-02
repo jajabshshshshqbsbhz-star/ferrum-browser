@@ -109,12 +109,19 @@
     function report() {
       post('findresult|' + (lastQ ? matches.length : 0) + '|' + idx);
     }
+    // Block-level tags: text is matched within one block container, so a query
+    // can span inline markup (Home's "Fe<span>rrum</span>" brand, <b>word</b>
+    // emphasis) without ever matching across paragraphs or sections.
+    var BLOCK = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|BODY|DD|DETAILS|DIALOG|DIV|DL|DT|FIELDSET|FIGCAPTION|FIGURE|FOOTER|FORM|H[1-6]|HEADER|HGROUP|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|TABLE|TBODY|TD|TFOOT|TH|THEAD|TR|UL)$/;
+    function blockOf(el) {
+      while (el && el !== document.body && !BLOCK.test(el.tagName)) el = el.parentElement;
+      return el || document.body;
+    }
     function build(q) {
       clear();
       lastQ = q;
       if (!q || !canHL || !document.body) return;
       ensureStyle();
-      var ql = q.toLowerCase();
       var walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT, {
         acceptNode: function (n) {
           if (!n.nodeValue) return NodeFilter.FILTER_REJECT;
@@ -125,20 +132,43 @@
           return NodeFilter.FILTER_ACCEPT;
         }
       });
-      var n;
-      while ((n = walker.nextNode()) && matches.length < 800) {
-        var text = n.nodeValue.toLowerCase();
-        var from = 0;
-        while (matches.length < 800) {
-          var at = text.indexOf(ql, from);
-          if (at === -1) break;
-          try {
-            var r = document.createRange();
-            r.setStart(n, at);
-            r.setEnd(n, at + ql.length);
-            matches.push(r);
-          } catch (e) {}
-          from = at + ql.length;
+      // group text nodes by nearest block container, then search each block's
+      // concatenated text so a match can cross inline element boundaries
+      var groups = [], groupOf = new Map(), n;
+      while ((n = walker.nextNode())) {
+        var owner = blockOf(n.parentElement);
+        var g = groupOf.get(owner);
+        if (!g) { g = []; groupOf.set(owner, g); groups.push(g); }
+        g.push(n);
+      }
+      var re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+      for (var gi = 0; gi < groups.length && matches.length < 800; gi++) {
+        var nodes = groups[gi], flat = '', spans = [];
+        for (var i = 0; i < nodes.length; i++) {
+          var v = nodes[i].nodeValue;
+          spans.push([flat.length, flat.length + v.length, nodes[i]]);
+          flat += v;
+        }
+        re.lastIndex = 0;
+        var m;
+        while (matches.length < 800 && (m = re.exec(flat))) {
+          var at = m.index, end = at + m[0].length;
+          if (end === at) { re.lastIndex++; continue; }
+          re.lastIndex = end;
+          var sNode = null, sOff = 0, eNode = null, eOff = 0;
+          for (var k = 0; k < spans.length; k++) {
+            var sp = spans[k];
+            if (!sNode && at < sp[1]) { sNode = sp[2]; sOff = at - sp[0]; }
+            if (end <= sp[1]) { eNode = sp[2]; eOff = end - sp[0]; break; }
+          }
+          if (sNode && eNode) {
+            try {
+              var r = document.createRange();
+              r.setStart(sNode, sOff);
+              r.setEnd(eNode, eOff);
+              matches.push(r);
+            } catch (e) {}
+          }
         }
       }
       try { CSS.highlights.set('fe-find', new Highlight(...matches)); } catch (e) {}
